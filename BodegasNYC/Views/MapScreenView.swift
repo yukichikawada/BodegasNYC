@@ -4,17 +4,14 @@ import UIKit
 
 /// The map screen's `Map` content: bodega pins/clusters (`BodegaMapViewModel`)
 /// and the opt-in streets-walked heatmap overlay (`StreetsWalkedViewModel`).
-/// Owned inside `BrowseView`'s single `NavigationStack` — see that file for
-/// the map/list toggle chrome and navigation wiring. Reports bodega
-/// selection via `onSelectBodega` rather than navigating directly, keeping
-/// this view decoupled from `NavigationPath`/the container's routing.
+/// Owned inside `BrowseView`'s single `NavigationStack`; see that file for
+/// the navigation wiring. Reports bodega selection via `onSelectBodega`
+/// rather than navigating directly, keeping this view decoupled from
+/// `NavigationPath`/the container's routing.
 ///
 /// `viewModel`/`cameraPosition` are received already-built rather than
 /// constructed here, unlike a plain single-screen view: `BrowseView` owns
-/// them alongside the list's. This view itself stays mounted on both tabs
-/// (#23): the List tab is a page laid over it, so `showsToolbar` is false
-/// there, which hides the map-only toolbar items and stops camera settles
-/// from refetching or reclustering under the page.
+/// them alongside the search view model (#213).
 struct MapScreenView: View {
     static let newYorkCityDefault = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 40.7128, longitude: -74.0060),
@@ -35,10 +32,6 @@ struct MapScreenView: View {
     @State var showingClearConfirmation = false
     @State var historyExport = HistoryExportPresentation() // #180, `MapScreenView+WalkHistoryFile.swift`
     @State var historyImportUI = HistoryImportPresentation() // #180 PR 2, `MapScreenView+WalkHistoryImport.swift`
-    /// A settle held back under the List tab, and the last data region
-    /// delivered: the held one is replayed on return only if it changed.
-    @State var pendingSettledFrame: SettledFrame?
-    @State var deliveredRegion: MKCoordinateRegion?
     /// Pin labels (#67, see `MapScreenView+PinLabels.swift`).
     @State var isCameraMoving = false
     @State var lastSettledCamera: MapCamera?
@@ -84,17 +77,21 @@ struct MapScreenView: View {
     @Binding var isPlacingBodega: Bool
     private let onConfirmPlacement: (CLLocationCoordinate2D) -> Void
     private let onSelectBodega: (Bodega) -> Void
-    private let onClearFilters: () -> Void
+    /// The cards' Clear Filters, Clear Search and Retry (#57, #213).
+    private let cardActions: CardActions
+    /// Whether the Filters sheet's search could match a bodega anywhere in the
+    /// city (`BodegaSearchViewModel.mayHaveMatches`): a search-only filter
+    /// that hides every loaded pin shows the search-miss card only when it
+    /// cannot (#213 design review, "Map cards").
+    private let searchMayHaveMatches: Bool
     /// Whether the tutorial's Add tip may take the bottom slot. `BrowseView`
     /// computes it (the four `shouldOfferAddTip` inputs plus TipKit's own
     /// verdict), so the slot never shows an empty card.
     private let showsAddTip: Bool
     /// Pin drop phases, the first-add card, the settle signal (#25).
     let addCompletion: AddCompletionCoordinator?
-    /// False under the List tab: no Locate Me / Streets Walked, settles held.
-    let showsToolbar: Bool
-    /// The List tab or a pushed detail is up (live, from `BrowseView`): a
-    /// pending Locate Me is cancelled (#84).
+    /// A pushed detail is up (live, from `BrowseView`): a pending Locate Me
+    /// is cancelled (#84).
     let hasLeftMap: Bool
     /// The map is frontmost in the window (`BrowseView.isMapForeground`):
     /// the Streets Walked intro may present only then (#126).
@@ -112,10 +109,10 @@ struct MapScreenView: View {
         isPlacingBodega: Binding<Bool>,
         onConfirmPlacement: @escaping (CLLocationCoordinate2D) -> Void,
         onSelectBodega: @escaping (Bodega) -> Void,
-        onClearFilters: @escaping () -> Void,
+        cardActions: CardActions = CardActions(),
+        searchMayHaveMatches: Bool = true,
         showsAddTip: Bool = false,
         addCompletion: AddCompletionCoordinator? = nil,
-        showsToolbar: Bool = true,
         hasLeftMap: Bool = false,
         isForeground: Bool = false,
         firstRunState: FirstRunState? = nil,
@@ -129,10 +126,10 @@ struct MapScreenView: View {
         _isPlacingBodega = isPlacingBodega
         self.onConfirmPlacement = onConfirmPlacement
         self.onSelectBodega = onSelectBodega
-        self.onClearFilters = onClearFilters
+        self.cardActions = cardActions
+        self.searchMayHaveMatches = searchMayHaveMatches
         self.showsAddTip = showsAddTip
         self.addCompletion = addCompletion
-        self.showsToolbar = showsToolbar
         self.hasLeftMap = hasLeftMap
         self.isForeground = isForeground
         self.firstRunState = firstRunState
@@ -156,7 +153,10 @@ struct MapScreenView: View {
                 browseMode: viewModel.browseMode,
                 isLoadedEmpty: viewModel.isLoadedEmpty,
                 isFilteredEmpty: viewModel.isFilteredEmpty,
-                isBlockZoom: viewModel.pinLabels.isBlockZoom
+                isBlockZoom: viewModel.pinLabels.isBlockZoom,
+                isLoadFailed: viewModel.isLoadFailed,
+                filter: viewModel.filter,
+                searchMayHaveMatches: searchMayHaveMatches
             ),
             addTip: showsAddTip,
             streets: streetsWalkedViewModel.map {
@@ -178,9 +178,6 @@ struct MapScreenView: View {
             // (never covered by the card). Recorder problems are a bottom
             // card (#123 design DS1).
             walkedBlockTriggers(locateMeEvents(pinLabelTriggers(map(proxy), proxy: proxy)), proxy: proxy)
-                .onChange(of: showsToolbar) { _, isMapTab in
-                    if isMapTab { mapTabDidReturn(proxy) }
-                }
                 .overlay { PinTransitionAnchor(proxy: proxy) }
                 // An overlay, not a safe-area inset, so the map doesn't shift
                 // when a card or the placement card comes or goes (#58, #23).
@@ -197,7 +194,8 @@ struct MapScreenView: View {
                     )
                 }
         }
-        // The List tab's search keyboard must never resize the covered map.
+        // No keyboard (the Filters sheet's search, the add form) ever
+        // resizes the map under it.
         .ignoresSafeArea(.keyboard)
         .onChange(of: isPlacingBodega) { _, isPlacing in
             guard !isPlacing else { return }
@@ -212,11 +210,8 @@ struct MapScreenView: View {
             await streetsWalkedViewModel?.refreshWalkedBlocks()
         }
         .toolbar {
-            // Map-only items, innermost in the trailing group so Account and
-            // Add keep their place when the List tab drops these (#23).
-            if showsToolbar {
-                mapToolbarItems
-            }
+            // Innermost in the trailing group, before Account and Add (#23).
+            mapToolbarItems
         }
         // Clear History's confirmation is in `MapScreenView+WalkHistoryFile.swift` (#180 DS3).
     }
@@ -271,10 +266,9 @@ struct MapScreenView: View {
         .onMapCameraChange(frequency: .onEnd) { cameraDidSettle($0, proxy: proxy) }
         .onChange(of: selectedItemID) { _, newValue in
             guard let newValue else { return }
-            // Cleared at once so every tap is a change. MapKit reports taps late:
-            // one landing after the List tab covers the map is ignored.
+            // Cleared at once so every tap is a change.
             selectedItemID = nil
-            guard !isPlacingBodega, showsToolbar else { return }
+            guard !isPlacingBodega else { return }
             if let cluster = pinMotion.tapped(newValue, among: viewModel.displayItems, onPush: onSelectBodega) {
                 zoom(into: cluster)
             }
@@ -286,7 +280,11 @@ struct MapScreenView: View {
         case .emptyState(.noneNearby), .emptyState(.noneOnBlock), .emptyState(.noBodegas), .addTip:
             isPlacingBodega = true
         case .emptyState(.noFilterMatches):
-            onClearFilters()
+            cardActions.clearFilters()
+        case .emptyState(.noSearchMatches):
+            cardActions.clearSearch()
+        case .emptyState(.loadFailed):
+            cardActions.retryLoad()
         case .firstAdd:
             addCompletion?.dismissFirstAddCard()
         case .recorder(let problem):
@@ -311,6 +309,18 @@ struct MapScreenView: View {
             return
         }
         cameraPosition = .camera(BodegaMapViewModel.clusterZoomCamera(from: settled, to: cluster.coordinate))
+    }
+}
+
+// MARK: - Card actions (#57, #213)
+
+extension MapScreenView {
+    /// What the bottom cards ask of `BrowseView`, which owns the filter and
+    /// the search view model.
+    struct CardActions {
+        var clearFilters: () -> Void = {}
+        var clearSearch: () -> Void = {}
+        var retryLoad: () -> Void = {}
     }
 }
 

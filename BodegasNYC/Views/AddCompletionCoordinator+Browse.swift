@@ -5,21 +5,22 @@ import SwiftUI
 /// `BrowseView.swift` so that file stays within its length budget.
 extension AddCompletionCoordinator {
     /// The coordinator `BrowseView` owns, holding the same view models the
-    /// view keeps: inserts go to both (R6), the highlight to the map's (R7),
+    /// view keeps: inserts go to both (R6, the search's since #213), the
+    /// highlight to the map's (R7),
     /// and the first add ends the tutorial (#22). The camera move is bound
     /// later with `cameraMove`, once the view's camera state exists. The new
     /// pin is never selected after an add, since selecting navigates (DD11).
     static func forBrowsing(
         _ firstRunState: FirstRunState,
         _ mapViewModel: BodegaMapViewModel,
-        _ listViewModel: BodegaListViewModel,
+        _ searchViewModel: BodegaSearchViewModel,
         _ telemetry: Telemetry
     ) -> AddCompletionCoordinator {
         AddCompletionCoordinator(
             firstRunState: firstRunState,
             insert: { bodega in
                 mapViewModel.bodegaWasAdded(bodega)
-                listViewModel.bodegaWasAdded(bodega)
+                searchViewModel.bodegaWasAdded(bodega)
             },
             moveCamera: { _ in },
             setHighlighted: { mapViewModel.highlightedBodegaID = $0 },
@@ -54,27 +55,24 @@ extension AddCompletionCoordinator {
 extension BrowseView {
     /// Opens a duplicate-prompt match (#20) once the add sheet has closed.
     /// The match goes into both view models first (an idempotent upsert),
-    /// so a bodega added since launch is on the map and list after Back and
+    /// so a bodega added since launch is on the map and in search after Back and
     /// an Edit from its detail lands somewhere (eng R6). No coordinator,
     /// highlight, camera move or first-add: nothing was added. The push is
     /// standard, not the pin zoom (`detailOpenedFromAddFlow`).
     func openExisting(_ bodega: Bodega) {
         telemetry.capture(.duplicateChosen)
         mapViewModel.bodegaWasAdded(bodega)
-        listViewModel.bodegaWasAdded(bodega)
+        searchViewModel.bodegaWasAdded(bodega)
         detailOpenedFromAddFlow = bodega.id
         path.append(bodega)
     }
 
-    /// The detail destination's zoom gate: from the pin on the Map tab,
-    /// except for a detail opened from the duplicate prompt, which gets a
-    /// standard push since its pin may be clustered, off screen or not yet
-    /// loaded and iOS 26 would zoom from the screen centre (#20). Cleared
-    /// when the path empties. Reads the tab the detail was opened from, not
-    /// the live one: Show on Map switches a list-opened detail's tab to Map
-    /// under it before the pop (#150 R5).
+    /// The detail destination's zoom gate: from the pin, except for a detail
+    /// opened from the duplicate prompt, which gets a standard push since its
+    /// pin may be clustered, off screen or not yet loaded and iOS 26 would
+    /// zoom from the screen centre (#20). Cleared when the path empties.
     func zoomsFromPin(to bodega: Bodega) -> Bool {
-        Self.opensFromPin(origin: zoomOrigin(), addFlowBodegaID: detailOpenedFromAddFlow, bodegaID: bodega.id)
+        Self.opensFromPin(addFlowBodegaID: detailOpenedFromAddFlow, bodegaID: bodega.id)
     }
 }
 
@@ -121,7 +119,7 @@ extension View {
     /// Hooks `coordinator` up to the browse screen: binds its camera move
     /// to `camera` on appear, plays the success haptic when the pin drops
     /// (D8), and cancels what's left of an add (no card, no late haptic)
-    /// when the user leaves the map: a detail push or the List tab.
+    /// when the user leaves the map: a detail push.
     func addCompletion(
         _ coordinator: AddCompletionCoordinator,
         camera: Binding<MapCameraPosition>,

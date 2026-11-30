@@ -8,40 +8,12 @@ import SwiftUI
 /// `Animation` are not inspectable, so each decision is a small value type
 /// the views map to SwiftUI transitions.
 ///
-/// PR 1 ("map stays put") adds `ListTransition`, `BottomSlot` and
-/// `crosshairY`; PR 2 ("zoom from the pin") adds `PinToDetail` here.
+/// PR 1 ("map stays put") adds `BottomSlot` and `crosshairY`; PR 2 ("zoom
+/// from the pin") adds `PinToDetail` here. #213 removed the List tab's slide
+/// and the list's reorder cross-fade with the List.
 nonisolated enum BrowseMotion {
     // Styles sit at this level, not inside their decision, to stay within
     // SwiftLint's one level of type nesting.
-
-    // MARK: List over the live map (#23 T2)
-
-    enum ListStyle: Equatable, Sendable {
-        case slide
-        case fade
-    }
-
-    /// How the List tab's page enters and leaves over the always-mounted
-    /// map: a slide from the bottom edge with no opacity (the page is opaque,
-    /// so the map never ghosts through it), or a plain fade when the user has
-    /// Reduce Motion or Prefer Cross-Fade Transitions on.
-    enum ListTransition {
-        static let slideSeconds: TimeInterval = 0.3
-        static let fadeSeconds: TimeInterval = 0.25
-
-        static func style(reduceMotion: Bool, crossFade: Bool) -> ListStyle {
-            reduceMotion || crossFade ? .fade : .slide
-        }
-
-        /// Also how long placement waits after leaving the List tab, so the
-        /// list is gone before the crosshair lands (design review 3A).
-        static func duration(reduceMotion: Bool, crossFade: Bool) -> TimeInterval {
-            switch style(reduceMotion: reduceMotion, crossFade: crossFade) {
-            case .slide: slideSeconds
-            case .fade: fadeSeconds
-            }
-        }
-    }
 
     // MARK: The map's bottom slot (#23 T3)
 
@@ -93,21 +65,11 @@ nonisolated enum BrowseMotion {
 
     // MARK: Distances (#68)
 
-    /// A list row's or the detail header's distance fades into its reserved
+    /// A result row's or the detail header's distance fades into its reserved
     /// slot, and out of it, with an opacity-only `easeOut` (DESIGN.md Motion:
     /// small state flips; design D2). A value that changes is not animated.
     enum Distance {
         static let appearSeconds: TimeInterval = 0.2
-    }
-
-    // MARK: List order (#81)
-
-    /// The list's order changing (a fix adopted or lost, or the order chosen
-    /// in the Filters sheet) cross-fades the rows in place, `easeInOut`, with
-    /// no row movement (DESIGN.md Motion: content swaps 0.25s; design D4).
-    /// Instant under Reduce Motion.
-    enum ListOrder {
-        static let reorderSeconds: TimeInterval = 0.25
     }
 
     // MARK: Pin labels (#67)
@@ -160,8 +122,8 @@ nonisolated enum PinToDetailMotion {
         case releasing(Bodega)
         /// Show on Map (#150 R2): the detail's bodega (the event's payload,
         /// so post-edit) is the map's one focused pin, drawn in the selected
-        /// look and kept out of clusters until a pin or cluster tap, the
-        /// List tab, placement or an add.
+        /// look and kept out of clusters until a pin or cluster tap,
+        /// placement or an add.
         case spotlit(Bodega)
 
         /// The held or spotlit pin, in every phase but `idle`.
@@ -189,7 +151,7 @@ nonisolated enum PinToDetailMotion {
         /// cancelled swipe never changes `path`, so never sends this.
         case detailDismissed
         case releaseElapsed(Bodega.ID)
-        /// Placement mode entered, the List tab chosen or an add submitted.
+        /// Placement mode entered or an add submitted.
         case interrupted
         /// The detail's Show on Map or its map preview (#150), with the
         /// bodega as the detail shows it.
@@ -244,7 +206,8 @@ nonisolated enum PinToDetailMotion {
     private static func reduceShowOnMap(_ phase: Phase, _ event: Event) -> (Phase, [Effect]) {
         switch (phase, event) {
         // A spotlight still up under a detail the add flow's duplicate
-        // prompt opened (no pin tap, no List tab) moves to the new bodega.
+        // prompt opened (no pin tap) moves to the new bodega; a Filters
+        // sheet result row (#213) flies from idle or a spotlight.
         case (.idle, .showOnMap(let bodega)), (.spotlit, .showOnMap(let bodega)):
             return (.spotlit(bodega), [.moveCamera(bodega)])
         case (.presented, .showOnMap(let bodega)):
@@ -263,14 +226,12 @@ nonisolated enum PinToDetailMotion {
 
 extension View {
     /// The pushed detail's transition: the zoom from the held pin's anchor
-    /// (`MapScreenView`) for a push from the Map tab, the standard push for a
-    /// list row. Not applied unconditionally (spec R5): on iOS 26 a zoom with
-    /// no live source still zooms, out of the screen's centre, instead of
-    /// falling back to the push. `fromMap` cannot change while a detail is up
-    /// (the tab control is not on the detail, and Show on Map's tab switch
-    /// under a list-opened detail is read through the captured
-    /// `BrowseView.detailOrigin`, #150 R5), so the modifier is never swapped
-    /// mid-push or mid-pop.
+    /// (`MapScreenView`) for a push from a pin, the standard push for the add
+    /// flow's duplicate prompt. Not applied unconditionally (spec R5): on iOS
+    /// 26 a zoom with no live source still zooms, out of the screen's centre,
+    /// instead of falling back to the push. `fromMap` cannot change while a
+    /// detail is up (`BrowseView.detailOpenedFromAddFlow` is cleared only when
+    /// the path empties), so the modifier is never swapped mid-push or mid-pop.
     @ViewBuilder
     func pinToDetailTransition(sourceID: Bodega.ID, in namespace: Namespace.ID, fromMap: Bool) -> some View {
         if BrowseMotion.PinToDetail.zoomEnabled, fromMap {

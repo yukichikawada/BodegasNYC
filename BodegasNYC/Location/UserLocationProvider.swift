@@ -12,16 +12,16 @@ nonisolated struct UserFix: Hashable, Sendable {
     var timestamp: Date
 }
 
-/// The user's position for the List tab's and the detail header's distances
-/// (#68, eng D6). Reads a fix only when location is already authorized and
+/// The user's position for the Filters sheet's result rows and the detail
+/// header's distances (#68, eng D6; #213). Reads a fix only when location is already authorized and
 /// never prompts: the map's Locate Me stays the one way in (PRD §4.2).
 ///
-/// `BrowseView` owns it and calls `refresh()` whenever the List tab is
-/// shown, the navigation path changes, authorization changes, or the app
-/// returns to the foreground with the list or a detail on screen. A fresh fix
+/// `BrowseView` owns it and calls `refresh()` whenever the Filters sheet
+/// opens, the navigation path changes, authorization changes, or the app
+/// returns to the foreground with the sheet or a detail on screen. A fresh fix
 /// on those events is the contract, not continuous tracking, and expiry is
-/// evaluated only inside `refresh()`, never by a timer (a list that blanks
-/// mid-read is worse; design review mechanics).
+/// evaluated only inside `refresh()`, never by a timer (rows that blank
+/// mid-read are worse; design review mechanics).
 ///
 /// No permission, a coarse fix, an expired fix and Precise Location off are
 /// all silent: `usableFix` is `nil` and the views show no distance, no error.

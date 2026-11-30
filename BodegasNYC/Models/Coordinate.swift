@@ -31,7 +31,7 @@ nonisolated extension Coordinate {
     }
 
     /// How far this point is from the user's fix (#68), `nil` without a fix.
-    /// One helper so the list row and the detail header compute it the same
+    /// One helper so a search result row and the detail header compute it the same
     /// way; the fix's accuracy gates "Around the corner" (design D3).
     func blockDistance(from fix: UserFix?) -> BlockDistance? {
         guard let fix else { return nil }

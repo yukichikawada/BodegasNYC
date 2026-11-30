@@ -67,19 +67,14 @@ extension BrowseView {
 
 // MARK: - Browse events (#147)
 
-/// `browse_tab_switched` on each change of tab, and `filter_applied` on each
-/// change of the required amenities. Search text is not an amenity, so
-/// typing never emits.
+/// `filter_applied` on each change of the required amenities. Search text
+/// is not an amenity, so typing never emits.
 struct BrowseTelemetryEvents: ViewModifier {
     let telemetry: Telemetry
-    let activeTab: BrowseView.Tab
     let filter: BodegaFilter
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: activeTab) { _, tab in
-                telemetry.capture(.tabSwitched(tab: tab == .map ? .map : .list))
-            }
             .onChange(of: filter.requiredAmenities) { _, amenities in
                 telemetry.capture(.filterApplied(amenityCount: amenities.count))
             }

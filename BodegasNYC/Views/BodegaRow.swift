@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A bodega's name over its address, the List tab's row, with how far it is
-/// from the user when location is authorized (#68). Also the match row in
+/// A bodega's name over its address, the Filters sheet's search result row
+/// (#213, the List tab's row before it), with how far it is from the user
+/// when location is authorized (#68). Also the match row in
 /// `DuplicateBodegaSheet` (#20), so the two stay identical: fix it here,
 /// never fork it. The sheet calls `BodegaRow(bodega:)`, so its rows show no
 /// distance and reserve no slot (a distance from the user would mislead

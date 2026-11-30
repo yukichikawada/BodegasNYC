@@ -249,24 +249,20 @@ extension EnvironmentValues {
 
 extension View {
     /// Feeds the held pin the events that come from outside the map: the pop
-    /// (`path` emptied by the back button or a completed swipe), entering
-    /// placement, and choosing the List tab. Show on Map's `.showOnMap` is
-    /// sent by `BrowseView.showOnMap`, before the pop's `.detailDismissed`,
-    /// which the spotlight then ignores.
+    /// (`path` emptied by the back button or a completed swipe) and entering
+    /// placement. Show on Map's `.showOnMap` is sent by `BrowseView.showOnMap`,
+    /// before the pop's `.detailDismissed`, which the spotlight then ignores;
+    /// a Filters sheet result row sends it once the sheet is gone (#213).
     func pinMotionEvents(
         _ motion: PinMotionState,
         presentedBodegaID: Bodega.ID?,
-        isPlacing: Bool,
-        showsMap: Bool
+        isPlacing: Bool
     ) -> some View {
         onChange(of: presentedBodegaID) { oldValue, newValue in
             if oldValue != nil, newValue == nil { motion.send(.detailDismissed) }
         }
         .onChange(of: isPlacing) { _, isPlacing in
             if isPlacing { motion.send(.interrupted) }
-        }
-        .onChange(of: showsMap) { _, showsMap in
-            if !showsMap { motion.send(.interrupted) }
         }
     }
 }

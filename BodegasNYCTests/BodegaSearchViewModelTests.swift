@@ -1,13 +1,15 @@
 //
-//  BodegaListViewModelTests.swift
+//  BodegaSearchViewModelTests.swift
 //  BodegasNYCTests
 //
-//  Same pattern as BodegaMapViewModelTests: real BodegaService +
+//  The Filters sheet's search source (#213 eng R1; the List's view model
+//  before it). Same pattern as BodegaMapViewModelTests: real BodegaService +
 //  MockURLProtocol, nested under NetworkingTests since it touches the
 //  shared stub queue.
 //
 
 import Foundation
+import MapKit
 import Testing
 
 @testable import BodegasNYC
@@ -16,7 +18,7 @@ extension NetworkingTests {
 
 @Suite
 @MainActor
-struct BodegaListViewModelTests {
+struct BodegaSearchViewModelTests {
     private static func bodegaJSON(id: UUID = UUID(), name: String, hasCat: Bool = false) -> String {
         """
         {
@@ -41,8 +43,13 @@ struct BodegaListViewModelTests {
         """
     }
 
-    private func makeViewModel() -> BodegaListViewModel {
-        BodegaListViewModel(bodegaService: BodegaService(postgrest: makeTestPostgrestClient()))
+    private func makeViewModel() -> BodegaSearchViewModel {
+        BodegaSearchViewModel(bodegaService: BodegaService(postgrest: makeTestPostgrestClient()))
+    }
+
+    /// The rows `results(from:)` shows, or nil for any other state.
+    private static func rows(_ results: BodegaSearchViewModel.Results) -> [String]? {
+        if case .rows(let bodegas) = results { bodegas.map(\.name) } else { nil }
     }
 
     @Test func loadInitialIfNeededFetchesAllBodegas() async throws {
@@ -126,7 +133,7 @@ struct BodegaListViewModelTests {
 
     /// protects: the load-failed state's Retry actually reloads.
     /// fails_when: retry leaves `.failed` in place or never fetches again.
-    /// no_claim: the button wiring in `BodegaListView`.
+    /// no_claim: the button wiring in `BodegaSearchResultsSection`.
     @Test func retryAfterAFailedLoadRefetchesAndLoadsTheRows() async throws {
         MockURLProtocol.reset()
         MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
@@ -165,7 +172,10 @@ struct BodegaListViewModelTests {
         #expect(requestCount.get() == 1)
     }
 
-    @Test func settingAFilterNarrowsFilteredBodegasWithoutRefetching() async throws {
+    /// protects=result rows honour the whole filter (search text and Must Have) and a filter change never
+    /// refetches (#213 design review: rows and pins agree); fails_when=rows ignore a switch, or typing refetches;
+    /// no_claim=the map's pins (BodegaMapViewModelTests).
+    @Test func settingAFilterNarrowsTheResultsWithoutRefetching() async throws {
         MockURLProtocol.reset()
         let requestCount = Captured(0)
         let body = "[\(Self.bodegaJSON(name: "Cat Deli", hasCat: true)),\(Self.bodegaJSON(name: "Plain Deli"))]"
@@ -175,19 +185,20 @@ struct BodegaListViewModelTests {
         let viewModel = makeViewModel()
         viewModel.loadInitialIfNeeded()
         await viewModel.waitForPendingFetchForTesting()
-        #expect(viewModel.filteredBodegas.count == 2)
 
-        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat])
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Cat Deli"])
-        // The unfiltered set is untouched, so the view can still tell "no
-        // matches" apart from "nothing loaded".
+        viewModel.filter = BodegaFilter(searchText: "deli")
+        #expect(Self.rows(viewModel.results(from: nil)) == ["Cat Deli", "Plain Deli"])
+
+        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat], searchText: "deli")
+        #expect(Self.rows(viewModel.results(from: nil)) == ["Cat Deli"])
+        // The unfiltered set is untouched.
         #expect(viewModel.bodegas.count == 2)
 
         viewModel.filter = BodegaFilter(searchText: "plain")
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Plain Deli"])
+        #expect(Self.rows(viewModel.results(from: nil)) == ["Plain Deli"])
 
         viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat], searchText: "plain")
-        #expect(viewModel.filteredBodegas.isEmpty)
+        #expect(viewModel.results(from: nil) == .filterMiss)
 
         await viewModel.waitForPendingFetchForTesting()
         #expect(viewModel.loadState == .loaded)
@@ -204,8 +215,8 @@ struct BodegaListViewModelTests {
         let viewModel = makeViewModel()
         viewModel.loadInitialIfNeeded()
         await viewModel.waitForPendingFetchForTesting()
-        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat])
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Cat Deli"])
+        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat], searchText: "deli")
+        #expect(Self.rows(viewModel.results(from: nil)) == ["Cat Deli"])
         var edited = try #require(viewModel.bodegas.last)
         edited.name = "Plain Deli (now with cat)"
         edited.hasCat = true
@@ -214,7 +225,7 @@ struct BodegaListViewModelTests {
         await viewModel.waitForPendingFetchForTesting()
 
         #expect(viewModel.bodegas.map(\.name) == ["Cat Deli", "Plain Deli (now with cat)"])
-        #expect(viewModel.filteredBodegas.count == 2)
+        #expect(Self.rows(viewModel.results(from: nil))?.count == 2)
         #expect(requestCount.get() == 1)
     }
 
@@ -290,9 +301,7 @@ struct BodegaListViewModelTests {
 
     /// The first fetch failing after an add: `loadState` must settle on
     /// `.failed` (not stay `.loading`), and the optimistic row stays held.
-    /// The list has no way to refetch once past `.idle`, so the buffer being
-    /// cleared on failure is exercised by the `BodegaMapViewModelTests`
-    /// counterpart, which can trigger a second fetch.
+    /// Only Retry refetches once past `.idle`.
     @Test func bodegaWasAddedDuringAFailingInitialFetchSettlesOnFailed() async throws {
         MockURLProtocol.reset()
         MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
@@ -330,17 +339,17 @@ struct BodegaListViewModelTests {
         #expect(viewModel.bodegas.map(\.name) == ["El Sol"])
     }
 
-    // MARK: List order (#81)
+    // MARK: Order (#81, kept for search by #213 eng R1)
 
     /// The fix every ordering test measures from (Washington Square).
     private static let here = Coordinate(latitude: 40.7291, longitude: -73.9965)
     private static let referenceDate = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private static func fix(latitude: Double = 40.7291, ageSeconds: TimeInterval = 0) -> UserFix {
+    private static func fix(latitude: Double = 40.7291) -> UserFix {
         UserFix(
             coordinate: Coordinate(latitude: latitude, longitude: -73.9965),
             horizontalAccuracy: 10,
-            timestamp: referenceDate.addingTimeInterval(-ageSeconds)
+            timestamp: referenceDate
         )
     }
 
@@ -364,10 +373,15 @@ struct BodegaListViewModelTests {
         return bodega
     }
 
-    /// Loads `bodegas` in this fetch order with no network: each local add
-    /// prepends, so they are added back to front.
-    private func makeLoadedViewModel(_ bodegas: [Bodega]) -> BodegaListViewModel {
+    /// A loaded view model holding `bodegas` in this fetch order: an empty
+    /// fetch lands, then each local add prepends, so they are added back to
+    /// front.
+    private func makeLoadedViewModel(_ bodegas: [Bodega]) async -> BodegaSearchViewModel {
+        MockURLProtocol.reset()
+        MockURLProtocol.stub(body: Data("[]".utf8))
         let viewModel = makeViewModel()
+        viewModel.loadInitialIfNeeded()
+        await viewModel.waitForPendingFetchForTesting()
         for bodega in bodegas.reversed() { viewModel.bodegaWasAdded(bodega) }
         return viewModel
     }
@@ -388,216 +402,166 @@ struct BodegaListViewModelTests {
         let tieLow = try Self.bodega("Tie low", metersNorth: 300, createdMinutesAgo: 10, id: lowID)
         let fetched = [far, tieHigh, nearOld, tieLow, nearNew]
 
-        let ordered = BodegaListViewModel.ordered(fetched, by: .nearest, from: Self.fix())
+        let ordered = BodegaSearchViewModel.ordered(fetched, from: Self.fix())
 
         #expect(ordered.map(\.name) == ["Near new", "Near old", "Tie low", "Tie high", "Far"])
     }
 
-    /// protects: without a fix, and under newest first, the list keeps the
-    /// fetch order (local additions in front), with no client-side sort
-    /// (eng F1).
-    /// fails_when: a nil fix sorts, or newest first re-sorts by `createdAt`.
+    /// protects: without a fix the rows keep the fetch order (newest first,
+    /// local additions in front), with no client-side sort (eng F1).
+    /// fails_when: a nil fix sorts.
     /// no_claim: none beyond protects.
-    @Test func nearestWithoutAFixAndNewestKeepTheFetchOrder() throws {
+    @Test func withoutAFixTheFetchOrderIsKept() throws {
         // Deliberately not in createdAt order: insertion order is the contract.
         let fetched = [
             try Self.bodega("A", metersNorth: 900, createdMinutesAgo: 50),
             try Self.bodega("B", metersNorth: 100, createdMinutesAgo: 5),
             try Self.bodega("C", metersNorth: 500, createdMinutesAgo: 20)
         ]
-        #expect(BodegaListViewModel.ordered(fetched, by: .nearest, from: nil).map(\.name) == ["A", "B", "C"])
-        #expect(BodegaListViewModel.ordered(fetched, by: .newest, from: Self.fix()).map(\.name) == ["A", "B", "C"])
+        #expect(BodegaSearchViewModel.ordered(fetched, from: nil).map(\.name) == ["A", "B", "C"])
     }
 
-    /// protects: the list orders first and filters second, so a filter keeps
-    /// the matching rows' nearest order and never re-sorts (spec AC 8).
-    /// fails_when: filtering drops the nearest order.
-    /// no_claim: none beyond protects.
-    @Test func filteredBodegasOrdersBeforeFiltering() throws {
-        let viewModel = makeLoadedViewModel([
-            try Self.bodega("Far cat", metersNorth: 900, createdMinutesAgo: 1, hasCat: true),
-            try Self.bodega("Mid", metersNorth: 400, createdMinutesAgo: 2),
-            try Self.bodega("Near cat", metersNorth: 100, createdMinutesAgo: 3, hasCat: true)
-        ])
-        viewModel.pinOrderingFix(Self.fix(), now: Self.referenceDate)
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near cat", "Mid", "Far cat"])
-
-        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat])
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near cat", "Far cat"])
-    }
-
-    /// protects: a bodega added under nearest first lands at its distance
-    /// position, not at the top (spec AC 9).
-    /// fails_when: `bodegaWasAdded`'s prepend leaks through under `.nearest`.
-    /// no_claim: the pin drop and the add flow (live QA).
-    @Test func bodegaWasAddedUnderNearestLandsByDistance() throws {
-        let viewModel = makeLoadedViewModel([
-            try Self.bodega("Near", metersNorth: 100, createdMinutesAgo: 10),
-            try Self.bodega("Far", metersNorth: 900, createdMinutesAgo: 20)
-        ])
-        viewModel.pinOrderingFix(Self.fix(), now: Self.referenceDate)
-
-        viewModel.bodegaWasAdded(try Self.bodega("New mid", metersNorth: 500, createdMinutesAgo: 0))
-
-        #expect(viewModel.bodegas.first?.name == "New mid")
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near", "New mid", "Far"])
-    }
-
-    /// protects: only a fix at most `maxFixAge` old is pinned (eng R1), so an
-    /// hour-old kept fix never anchors a visit; exactly 10 minutes still
-    /// pins; nil pins nil.
-    /// fails_when: the age check is removed, inverted or off by minutes.
-    /// no_claim: the provider's timing; `now` is injected.
-    @Test func pinOrderingFixKeepsANineMinuteFixAndDropsAnElevenMinuteFix() {
+    /// protects=result rows come from the fetch of every bodega (`/rest/v1/bodegas`, never the nearby RPC) and
+    /// show only while the trimmed text is not empty (#213 eng R1, DS4); fails_when=rows come from another
+    /// request, or an empty or blank search shows a Results section; no_claim=the sheet's rendering (UI test).
+    @Test func resultsComeFromTheFetchOfEveryBodegaAndHideForBlankText() async throws {
+        MockURLProtocol.reset()
+        let capturedRequest = Captured<URLRequest?>(nil)
+        let body = "[\(Self.bodegaJSON(name: "El Sol")),\(Self.bodegaJSON(name: "La Luna"))]"
+        MockURLProtocol.stub(body: Data(body.utf8)) { capturedRequest.set($0) }
         let viewModel = makeViewModel()
-        let nineMinutes = Self.fix(ageSeconds: 9 * 60)
-        viewModel.pinOrderingFix(nineMinutes, now: Self.referenceDate)
-        #expect(viewModel.orderingFix == nineMinutes)
+        viewModel.loadInitialIfNeeded()
+        await viewModel.waitForPendingFetchForTesting()
 
-        // The boundary is inclusive, like the provider's own expiry check.
-        let tenMinutes = Self.fix(ageSeconds: UserLocationProvider.maxFixAge)
-        viewModel.pinOrderingFix(tenMinutes, now: Self.referenceDate)
-        #expect(viewModel.orderingFix == tenMinutes)
-
-        viewModel.pinOrderingFix(Self.fix(ageSeconds: 11 * 60), now: Self.referenceDate)
-        #expect(viewModel.orderingFix == nil)
-
-        viewModel.pinOrderingFix(Self.fix(), now: Self.referenceDate)
-        viewModel.pinOrderingFix(nil, now: Self.referenceDate)
-        #expect(viewModel.orderingFix == nil)
+        #expect(try #require(capturedRequest.get()).url?.path == "/rest/v1/bodegas")
+        #expect(viewModel.results(from: nil) == .hidden)
+        viewModel.filter = BodegaFilter(searchText: "   ")
+        #expect(viewModel.results(from: nil) == .hidden)
+        viewModel.filter = BodegaFilter(searchText: " sol ")
+        #expect(Self.rows(viewModel.results(from: nil)) == ["El Sol"])
     }
 
-    /// protects: the first fix after an unpinned start is adopted, later
-    /// fixes are ignored while pinned, a lost fix un-pins, and a pin after
-    /// that takes the current fix (spec D2).
-    /// fails_when: `noteFix` replaces a pinned fix (rows move under the
-    /// reader), ignores the first fix, or keeps a lost one.
-    /// no_claim: which SwiftUI events call it (live QA AC 4 to 7).
-    @Test func noteFixAdoptsWhenUnpinnedIgnoresWhenPinnedAndUnpinsOnNil() {
-        let viewModel = makeViewModel()
-        let first = Self.fix()
-        let moved = Self.fix(latitude: 40.74)
-
-        viewModel.noteFix(first)
-        #expect(viewModel.orderingFix == first)
-
-        viewModel.noteFix(moved)
-        #expect(viewModel.orderingFix == first)
-
-        viewModel.noteFix(nil)
-        #expect(viewModel.orderingFix == nil)
-
-        viewModel.noteFix(first)
-        viewModel.pinOrderingFix(moved, now: Self.referenceDate)
-        #expect(viewModel.orderingFix == moved)
-    }
-
-    /// protects: a fix adopted mid-scroll waits for the scroll to rest
-    /// (design D4), a newer one replaces it, a pin or a loss drops it, and
-    /// only an applied adoption is recorded for VoiceOver, with the first
-    /// row it displaced (design D3).
-    /// fails_when: the order changes while scrolling, a stale pending fix is
-    /// applied after a pin or a loss, or a pin is announced as automatic.
-    /// no_claim: that `BodegaListView` reports the real scroll phase (live QA).
-    @Test func anAdoptionWaitsForTheScrollToRest() throws {
-        let viewModel = makeLoadedViewModel([
-            try Self.bodega("Far", metersNorth: 900, createdMinutesAgo: 1),
-            try Self.bodega("Near", metersNorth: 100, createdMinutesAgo: 2)
+    /// protects=rows are nearest first from a fix and in fetch order (newest first) without one, ordering only the
+    /// matches (#213 eng R1); fails_when=a fix is ignored, a missing fix sorts, or a non-match is listed;
+    /// no_claim=which fix `BrowseView` passes (live QA), distance rendering (BodegaRowTests).
+    @Test func resultsAreNearestFirstWithAFixAndFetchOrderWithout() async throws {
+        let viewModel = await makeLoadedViewModel([
+            try Self.bodega("Far Deli", metersNorth: 900, createdMinutesAgo: 1),
+            try Self.bodega("Mid Grocery", metersNorth: 400, createdMinutesAgo: 2),
+            try Self.bodega("Near Deli", metersNorth: 100, createdMinutesAgo: 3)
         ])
-        let farID = viewModel.bodegas[0].id
+        viewModel.filter = BodegaFilter(searchText: "deli")
 
-        viewModel.scrollPhaseDidChange(isIdle: false)
-        viewModel.noteFix(Self.fix(latitude: 40.75))
-        viewModel.noteFix(Self.fix())
-        #expect(viewModel.orderingFix == nil)
-        #expect(viewModel.lastAutomaticReorder == nil)
+        #expect(Self.rows(viewModel.results(from: Self.fix())) == ["Near Deli", "Far Deli"])
+        #expect(Self.rows(viewModel.results(from: nil)) == ["Far Deli", "Near Deli"])
 
-        viewModel.scrollPhaseDidChange(isIdle: true)
-        #expect(viewModel.orderingFix == Self.fix())
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near", "Far"])
-        #expect(viewModel.lastAutomaticReorder == .init(serial: 1, previousFirstID: farID))
-
-        // A loss drops a pending adoption.
-        viewModel.noteFix(nil)
-        viewModel.scrollPhaseDidChange(isIdle: false)
-        viewModel.noteFix(Self.fix())
-        viewModel.noteFix(nil)
-        viewModel.scrollPhaseDidChange(isIdle: true)
-        #expect(viewModel.orderingFix == nil)
-
-        // So does a pin, which is never recorded as automatic.
-        viewModel.scrollPhaseDidChange(isIdle: false)
-        viewModel.noteFix(Self.fix())
-        viewModel.pinOrderingFix(nil, now: Self.referenceDate)
-        viewModel.scrollPhaseDidChange(isIdle: true)
-        #expect(viewModel.orderingFix == nil)
-        #expect(viewModel.lastAutomaticReorder?.serial == 1)
+        viewModel.bodegaWasAdded(try Self.bodega("New Deli", metersNorth: 500, createdMinutesAgo: 0))
+        #expect(Self.rows(viewModel.results(from: Self.fix())) == ["Near Deli", "New Deli", "Far Deli"])
+        #expect(Self.rows(viewModel.results(from: nil)) == ["New Deli", "Far Deli", "Near Deli"])
     }
 
-    /// protects: the cross-fade key changes exactly when the order can (a
-    /// pin, an adoption, a loss, an order change) and not on a value-only
-    /// fix, a filter change, or any fix under newest first (design D4).
-    /// fails_when: a later fix or a filter change would cross-fade the list,
-    /// or an adoption would not.
-    /// no_claim: the animation itself (live QA).
-    @Test func reorderKeyChangesOnlyWhenTheOrderCan() {
+    /// protects=each Results state (#213 design review table): loading before the fetch lands, the search-only
+    /// miss with the trimmed query, the miss with Must Have on, and failed; fails_when=a state is mislabelled, a
+    /// Must Have miss reads as a search miss, or a failure reads as a miss; no_claim=the 0.5 s spinner delay and
+    /// the rendering (UI test, live QA).
+    @Test func resultsStatesFollowTheLoadAndTheFilter() async throws {
+        MockURLProtocol.reset()
+        MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
+        MockURLProtocol.stub(body: Data("[\(Self.bodegaJSON(name: "El Sol"))]".utf8))
         let viewModel = makeViewModel()
-        var key = viewModel.reorderKey
+        viewModel.filter = BodegaFilter(searchText: " zaragoza ")
+        viewModel.loadInitialIfNeeded()
+        #expect(viewModel.results(from: nil) == .loading)
+        await viewModel.waitForPendingFetchForTesting()
+        #expect(viewModel.results(from: nil) == .failed)
 
-        viewModel.noteFix(Self.fix())
-        #expect(viewModel.reorderKey != key, "adopt")
-        key = viewModel.reorderKey
+        viewModel.retry()
+        await viewModel.waitForPendingFetchForTesting()
+        #expect(viewModel.results(from: nil) == .searchMiss(query: "zaragoza"))
 
-        viewModel.noteFix(Self.fix(latitude: 40.74))
-        #expect(viewModel.reorderKey == key, "value-only fix")
-
-        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat])
-        #expect(viewModel.reorderKey == key, "filter change")
-
-        viewModel.pinOrderingFix(Self.fix(latitude: 40.74), now: Self.referenceDate)
-        #expect(viewModel.reorderKey != key, "pin")
-        key = viewModel.reorderKey
-
-        viewModel.noteFix(nil)
-        #expect(viewModel.reorderKey != key, "loss")
-        key = viewModel.reorderKey
-
-        viewModel.order = .newest
-        #expect(viewModel.reorderKey != key, "order change")
-        key = viewModel.reorderKey
-
-        let announced = viewModel.lastAutomaticReorder
-        viewModel.noteFix(Self.fix())
-        #expect(viewModel.reorderKey == key, "fix under newest first")
-        #expect(viewModel.lastAutomaticReorder == announced, "no announcement under newest first")
+        viewModel.filter = BodegaFilter(requiredAmenities: [.hasCat], searchText: "zaragoza")
+        #expect(viewModel.results(from: nil) == .filterMiss)
     }
 
-    /// protects: the nearest sort is cached (review item 5): reads, a
-    /// value-only fix and a filter change reuse it; a pin, an order change or
-    /// new rows recompute it.
-    /// fails_when: `filteredBodegas` sorts on every read, or a cached order
-    /// goes stale after the rows or the pin change.
-    /// no_claim: render cost; counts sorts through a DEBUG-only counter.
-    @Test func theNearestSortIsCachedUntilItsInputsChange() throws {
-        let viewModel = makeLoadedViewModel([
-            try Self.bodega("Far", metersNorth: 900, createdMinutesAgo: 1),
-            try Self.bodega("Near", metersNorth: 100, createdMinutesAgo: 2)
-        ])
-        viewModel.pinOrderingFix(Self.fix(), now: Self.referenceDate)
-        let sorts = viewModel.distanceSortCountForTesting
+    /// protects=a bodega far from the camera is found by search after Locate Me put the map in `.nearby`, whose
+    /// fetch holds only the bodegas around the camera (#213 eng finding 1); fails_when=search reads the map's
+    /// loaded rows, so the far bodega has no row; no_claim=the map's own pins and cards (MapBottomCardTests).
+    @Test func aFarBodegaIsFoundAfterTheMapIsInNearbyMode() async throws {
+        MockURLProtocol.reset()
+        let near = Self.bodegaJSON(name: "Corner Deli")
+        let far = """
+        {"id": "\(UUID().uuidString)", "created_by": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+         "name": "Zaragoza Deli", "latitude": 40.5795, "longitude": -74.1502, "address": null,
+         "has_cat": false, "serves_hot_food": false, "sells_cigarettes": false, "sells_beer": false,
+         "sells_lotto": false, "has_atm": false, "has_bathroom": false, "hours": null, "is_hidden": false,
+         "created_at": "2026-07-21T18:30:00.123456+00:00", "updated_at": "2026-07-22T00:15:59.000042+00:00"}
+        """
+        let service = BodegaService(postgrest: makeTestPostgrestClient())
+        let map = BodegaMapViewModel(bodegaService: service)
+        let search = BodegaSearchViewModel(bodegaService: service)
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 40.7291, longitude: -73.9965),
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        )
 
-        _ = viewModel.filteredBodegas
-        _ = viewModel.filteredBodegas
-        viewModel.noteFix(Self.fix(latitude: 40.74))
-        viewModel.filter = BodegaFilter(searchText: "ar")
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near", "Far"])
-        #expect(viewModel.distanceSortCountForTesting == sorts)
+        // The nearby RPC answers with the corner bodega only.
+        MockURLProtocol.stub(body: Data("[\(near)]".utf8))
+        map.browseModeDidChange(.nearby, currentRegion: region)
+        await map.waitForPendingFetchForTesting()
+        MockURLProtocol.stub(body: Data("[\(near),\(far)]".utf8))
+        search.loadInitialIfNeeded()
+        await search.waitForPendingFetchForTesting()
 
-        viewModel.bodegaWasAdded(try Self.bodega("Mid", metersNorth: 500, createdMinutesAgo: 0))
-        #expect(viewModel.distanceSortCountForTesting == sorts + 1)
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near", "Far"])
-        viewModel.filter = .none
-        #expect(viewModel.filteredBodegas.map(\.name) == ["Near", "Mid", "Far"])
+        let filter = BodegaFilter(searchText: "zaragoza")
+        map.filter = filter
+        search.filter = filter
+        #expect(map.browseMode == .nearby)
+        #expect(map.isFilteredEmpty, "the map's nearby rows do not hold the far bodega")
+        #expect(Self.rows(search.results(from: nil)) == ["Zaragoza Deli"])
+        #expect(search.mayHaveMatches)
+    }
+
+    /// protects=the map's search-miss card input says no only when a loaded fetch has no match, and a failed
+    /// fetch leaves the map to decide (#213 design review, "Map cards"); fails_when=a loading fetch or an
+    /// existing far match says no (a miss card over a real match), or a loaded miss says yes; no_claim=the card
+    /// selection itself (MapBottomCardTests).
+    @Test func mayHaveMatchesIsFalseOnlyForALoadedMissOrAFailure() async throws {
+        MockURLProtocol.reset()
+        MockURLProtocol.stub(body: Data("[\(Self.bodegaJSON(name: "El Sol"))]".utf8))
+        let viewModel = makeViewModel()
+        viewModel.filter = BodegaFilter(searchText: "luna")
+        #expect(viewModel.mayHaveMatches, "idle")
+        viewModel.loadInitialIfNeeded()
+        #expect(viewModel.mayHaveMatches, "loading")
+        await viewModel.waitForPendingFetchForTesting()
+        #expect(!viewModel.mayHaveMatches, "a loaded miss")
+        viewModel.filter = BodegaFilter(searchText: "sol")
+        #expect(viewModel.mayHaveMatches, "a loaded match")
+
+        MockURLProtocol.reset()
+        MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
+        let failing = makeViewModel()
+        failing.filter = BodegaFilter(searchText: "sol")
+        failing.loadInitialIfNeeded()
+        await failing.waitForPendingFetchForTesting()
+        #expect(!failing.mayHaveMatches, "failed")
+    }
+
+    /// protects=a result row tap clears the search text, keeps every Must Have switch, and sends the map Show on
+    /// Map's event for that bodega, which flies to and spotlights its pin (#213 DS5); fails_when=the text stays,
+    /// a switch is dropped, or the event is anything but `.showOnMap(bodega)`; no_claim=that `BrowseView` sends it
+    /// after the sheet closes (UI test), the flight itself (BrowseMotionTests).
+    @Test func choosingARowClearsTheTextKeepsMustHaveAndShowsItOnTheMap() throws {
+        let bodega = try makeTestBodega(name: "Zaragoza Deli")
+        let filter = BodegaFilter(requiredAmenities: [.hasCat, .hasAtm], searchText: "zaragoza")
+
+        let choice = BodegaSearchViewModel.choosing(bodega, from: filter)
+
+        #expect(choice.filter == BodegaFilter(requiredAmenities: [.hasCat, .hasAtm]))
+        #expect(choice.event == .showOnMap(bodega))
+        let (phase, effects) = PinToDetailMotion.reduce(.idle, choice.event)
+        #expect(phase == .spotlit(bodega))
+        #expect(effects == [.moveCamera(bodega)])
     }
 }
 

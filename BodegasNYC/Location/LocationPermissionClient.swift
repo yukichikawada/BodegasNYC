@@ -39,8 +39,8 @@ final class LocationPermissionClient: NSObject, CLLocationManagerDelegate {
     private var pendingContinuations: [UUID: CheckedContinuation<CLAuthorizationStatus, Never>] = [:]
     /// Same rationale as `pendingContinuations`, for `requestCurrentFix()`
     /// callers — e.g. Add-a-Bodega's placement-mode auto-pan and "Use Current
-    /// Location" shortcut could plausibly race, and the list's distances
-    /// (#68) refresh on every tab switch and navigation change.
+    /// Location" shortcut could plausibly race, and the result rows' distances
+    /// (#68) refresh on every Filters sheet open and navigation change.
     private var pendingLocationContinuations: [UUID: CheckedContinuation<CLLocation?, Never>] = [:]
 
     /// An authorization request (Locate Me's When-In-Use ask, Start

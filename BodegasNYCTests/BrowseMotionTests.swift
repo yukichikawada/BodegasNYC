@@ -2,13 +2,11 @@
 //  BrowseMotionTests.swift
 //  BodegasNYCTests
 //
-//  The browse session's pure motion decisions (#23): how the List tab's page
-//  moves over the live map, which occupant the map's bottom slot shows and
-//  how it moves, where the placement crosshair sits, and the reducer behind
+//  The browse session's pure motion decisions (#23): which occupant the
+//  map's bottom slot shows and how it moves, where the placement crosshair sits, and the reducer behind
 //  pin → hold → zoom push → pop → release.
 //
-//  protects: the list slides (0.3s) by default and fades (0.25s) when either
-//  Reduce Motion or Prefer Cross-Fade Transitions is on; placement outranks
+//  protects: placement outranks
 //  every bottom card; the slot fades in place under Reduce Motion; the
 //  crosshair is centred in the band above the placement card and never sits
 //  on or below the card's top edge; a pin tap holds before pushing, only the
@@ -16,8 +14,7 @@
 //  or an interruption cancels a hold so no detail opens, the pop starts the
 //  release, and a tap during the release starts a fresh hold (one held pin at
 //  a time); the pin hold and release lengths match DESIGN.md.
-//  fails_when: either accessibility switch alone stops producing the fade or
-//  its duration; a card shows while placing, or `.empty` replaces a card;
+//  fails_when: a card shows while placing, or `.empty` replaces a card;
 //  the slot keeps its slide under Reduce Motion; the crosshair centres on the
 //  whole map (ignoring the card) or goes negative for a tall card; a stale
 //  timer pushes or releases the wrong pin, a cluster tap during the hold
@@ -43,7 +40,6 @@ import Testing
 
 @MainActor
 struct BrowseMotionTests {
-    private typealias ListMotion = BrowseMotion.ListTransition
     private typealias Slot = BrowseMotion.BottomSlot
     private typealias PinMotion = BrowseMotion.PinToDetail
 
@@ -53,37 +49,6 @@ struct BrowseMotionTests {
     init() throws {
         pin = try makeTestBodega(name: "Held Deli")
         otherPin = try makeTestBodega(name: "Other Deli")
-    }
-
-    // MARK: List transition
-
-    struct ListCase: Sendable, CustomTestStringConvertible {
-        let reduceMotion: Bool
-        let crossFade: Bool
-
-        var testDescription: String { "reduceMotion=\(reduceMotion) crossFade=\(crossFade)" }
-    }
-
-    @Test func listSlidesForThreeTenthsByDefault() {
-        #expect(ListMotion.style(reduceMotion: false, crossFade: false) == .slide)
-        #expect(ListMotion.duration(reduceMotion: false, crossFade: false) == 0.3)
-    }
-
-    @Test(arguments: [
-        ListCase(reduceMotion: true, crossFade: false),
-        ListCase(reduceMotion: false, crossFade: true),
-        ListCase(reduceMotion: true, crossFade: true)
-    ])
-    func listFadesWhenEitherSwitchIsOn(_ testCase: ListCase) {
-        #expect(ListMotion.style(reduceMotion: testCase.reduceMotion, crossFade: testCase.crossFade) == .fade)
-    }
-
-    @Test(arguments: [
-        ListCase(reduceMotion: true, crossFade: false),
-        ListCase(reduceMotion: false, crossFade: true)
-    ])
-    func listFadeTakesAQuarterSecond(_ testCase: ListCase) {
-        #expect(ListMotion.duration(reduceMotion: testCase.reduceMotion, crossFade: testCase.crossFade) == 0.25)
     }
 
     // MARK: Bottom slot
@@ -209,7 +174,7 @@ struct BrowseMotionTests {
     // post-edit value), flies at once from idle, releases first from a
     // pin-opened detail and flies only on that release's own timer, opens
     // the bodega on a pin tap, and clears on a cluster tap or an
-    // interruption (List tab, placement, an add).
+    // interruption (placement, an add).
     // fails_when: the spotlight keeps a stale held value, flies during the
     // pop, ignores its release, or survives a cluster tap or interruption.
     // no_claim: the pop's look, the camera's path, VoiceOver focus (live QA).
@@ -250,7 +215,7 @@ struct BrowseMotionTests {
     }
 
     /// A spotlight still up under a detail opened from the add flow's
-    /// duplicate prompt (no pin tap or List tab in between) moves on.
+    /// duplicate prompt (no pin tap in between) moves on.
     @Test func showOnMapWhileSpotlitMovesTheSpotlight() {
         let (phase, effects) = PinMotion.reduce(.spotlit(pin), .showOnMap(otherPin))
         #expect(phase == .spotlit(otherPin))
@@ -445,26 +410,16 @@ struct BrowseMotionTests {
     }
 
     /// protects: a detail counts as pin-opened (zoom transition, Show on
-    /// Map's `from_map`) only from the Map tab and never when the add flow's
-    /// duplicate prompt opened it with a standard push (#20, #150 R4).
-    /// fails_when: a duplicate-prompt detail on the Map tab reports
-    /// `from_map = true`, or a list-opened detail counts as pin-opened.
-    /// no_claim: that `BrowseView` passes the captured origin (live QA).
-    @Test func opensFromPinExcludesTheListAndTheDuplicatePrompt() {
+    /// Map's and `bodega_opened`'s `from_map`) unless the add flow's duplicate
+    /// prompt opened it with a standard push (#20, #150 R4).
+    /// fails_when: a duplicate-prompt detail reports `from_map = true`, or a
+    /// detail opened after another bodega's prompt loses its zoom.
+    /// no_claim: that `BrowseView` records the prompt's bodega (live QA).
+    @Test func opensFromPinExcludesTheDuplicatePrompt() {
         let opens = BrowseView.opensFromPin
-        #expect(opens(.map, nil, pin.id))
-        #expect(opens(.map, otherPin.id, pin.id))
-        #expect(!opens(.map, pin.id, pin.id))
-        #expect(!opens(.list, nil, pin.id))
-    }
-
-    /// protects: the list order cross-fade runs DESIGN.md's content-swap
-    /// duration (#81 design D4).
-    /// fails_when: the constant drifts from 0.25s.
-    /// no_claim: that BodegaListView applies it, or drops it under Reduce
-    /// Motion (live QA).
-    @Test func listReorderIsAQuarterSecond() {
-        #expect(BrowseMotion.ListOrder.reorderSeconds == 0.25)
+        #expect(opens(nil, pin.id))
+        #expect(opens(otherPin.id, pin.id))
+        #expect(!opens(pin.id, pin.id))
     }
 
     @Test func holdIsAQuarterSecond() {

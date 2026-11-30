@@ -6,7 +6,7 @@ import SwiftUI
 /// library picker in the gallery, and Flag-an-Issue (the bodega via a
 /// button, a review or photo via its context menu).
 ///
-/// Unlike `MapScreenView`/`BodegaListView`, this view legitimately owns its
+/// Unlike `MapScreenView`, this view legitimately owns its
 /// `@State private var viewModel` rather than receiving one already-built —
 /// each detail visit is a fresh `.navigationDestination` push with no
 /// toggle-and-back scenario, so re-fetching current reviews/photos on every

@@ -93,6 +93,20 @@ final class BodegaMapViewModel {
             && !loadedBodegas.contains(where: filter.matches)
     }
 
+    /// The last fetch failed (#213 eng R3): the map's load-failed card, with
+    /// Retry, until a fetch succeeds.
+    var isLoadFailed: Bool {
+        if case .failed = loadState { true } else { false }
+    }
+
+    /// The load-failed card's Retry (#213 eng R3): refetches in the current
+    /// mode around the last region. A no-op unless the last fetch failed, so
+    /// a stray tap can't restart a load in progress.
+    func retry() {
+        guard case .failed = loadState else { return }
+        refetch(mode: browseMode, region: lastRegion)
+    }
+
     /// The filter the map card's Clear Filters should apply (#57), judged
     /// against everything loaded: see `BodegaFilter.clearingForMapCard(in:)`.
     func clearedFilterForMapCard(from filter: BodegaFilter) -> BodegaFilter {

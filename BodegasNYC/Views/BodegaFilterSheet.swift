@@ -1,34 +1,58 @@
 import SwiftUI
 
-/// The toolbar filter button's sheet: one toggle per data point (AND
-/// semantics — see `BodegaFilter`), the list's order, and a Clear Filters
-/// action. Edits `filter` and `order` live rather than staging changes behind
-/// an Apply button, so the map/list underneath updates as toggles flip.
+/// The toolbar Filters button's sheet (#213 DS4): Search, then Results
+/// (only while the trimmed search text is not empty), then Must Have, one
+/// toggle per data point (AND semantics, see `BodegaFilter`), and a Clear
+/// Filters action that clears the text and the switches. Edits `filter` live
+/// rather than staging changes behind an Apply button, so the pins update as
+/// the text changes and toggles flip. The badge rule is unchanged: each
+/// switch and a non-blank search count one.
 ///
-/// Sections, top to bottom (#81 design D1): Must Have, List Order, Search.
-/// List Order is an inline picker (two checkmark rows that wrap at every
-/// Dynamic Type size) with exactly one footer line, chosen by
-/// `ListOrder.sheetFooter` from `isNearestOrdered` (the list holds a pinned
-/// fix, eng R4) and `canBePromptedForLocation` (the tips' mirror), and
-/// updated live while the sheet is open. The order is not a filter: Clear
-/// Filters leaves it alone, and it never counts toward the badge. The sheet
-/// never offers Locate Me or a Settings link (design D2; PRD §4.2).
+/// Search: a text field with a leading `magnifyingglass`, its section header
+/// "Search" as its visible label, prompt "Name or address", a clear button,
+/// no autocorrection or auto-capitalisation (bodega names are proper nouns
+/// and slang, #60). The sheet opens unfocused; focusing the field raises it
+/// to `.large`; the keyboard's Search key only drops the keyboard.
 ///
-/// The search text itself is edited via the list's `.searchable` field;
-/// it's only surfaced here (when non-blank) so a search typed on the List
-/// tab is visible — and clearable — from the Map tab too, which has no
-/// search field of its own.
+/// Results are `BodegaRow`s with distance, honouring the whole filter so
+/// rows and pins agree (`BodegaSearchViewModel.results(from:)`). A row tap
+/// runs `onChoose` (DS5: `BrowseView` clears the text, closes the sheet and
+/// flies to the pin). The other states are `BodegaSearchResultsSection`'s.
 struct BodegaFilterSheet: View {
     @Binding var filter: BodegaFilter
-    @Binding var order: ListOrder
-    var isNearestOrdered = false
-    var canBePromptedForLocation = false
+    var results: BodegaSearchViewModel.Results = .hidden
+    var userFix: UserFix?
+    var reservesDistanceSlot = false
+    var onRetry: () -> Void = {}
+    var onChoose: (Bodega) -> Void = { _ in }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @FocusState private var isSearchFocused: Bool
+    @State private var detent: PresentationDetent = .medium
+    /// The loading state's spinner row waits 0.5 s (design review states).
+    @State private var showsSpinner = false
+
+    /// UI-test identifiers.
+    static let searchFieldID = "filters.search"
+    static let resultRowID = "filters.searchResult"
+    /// The loading state's delay before its spinner row.
+    static let spinnerDelay: Duration = .milliseconds(500)
 
     var body: some View {
         NavigationStack {
             Form {
+                searchSection
+                if showsResultsSection {
+                    BodegaSearchResultsSection(
+                        results: results,
+                        userFix: userFix,
+                        reservesDistanceSlot: reservesDistanceSlot,
+                        onRetry: onRetry,
+                        onClearAmenities: { filter = filter.clearingAmenities() },
+                        onChoose: onChoose
+                    )
+                }
                 Section("Must Have") {
                     ForEach(BodegaFilter.Amenity.allCases) { amenity in
                         Toggle(isOn: binding(for: amenity)) {
@@ -39,12 +63,6 @@ struct BodegaFilterSheet: View {
                 }
                 // iOS switches ignore the AccentColor asset (DESIGN.md Colors).
                 .tint(.accentColor)
-                listOrderSection
-                if !filter.trimmedSearchText.isEmpty {
-                    Section("Search") {
-                        LabeledContent("Name or address contains", value: filter.trimmedSearchText)
-                    }
-                }
             }
             .navigationTitle("Filters")
             .navigationBarTitleDisplayMode(.inline)
@@ -60,31 +78,69 @@ struct BodegaFilterSheet: View {
         }
         // At accessibility sizes a half sheet shows little more than the
         // title (the DuplicateBodegaSheet precedent, design D5).
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+            selection: detentSelection
+        )
+        .onChange(of: isSearchFocused) { _, isFocused in
+            if isFocused { detent = .large }
+        }
+        .task(id: results == .loading) {
+            showsSpinner = false
+            guard results == .loading else { return }
+            guard (try? await Task.sleep(for: Self.spinnerDelay)) != nil else { return }
+            showsSpinner = true
+        }
     }
 
-    private var listOrderSection: some View {
+    private var searchSection: some View {
         Section {
-            Picker(AppCopy.listOrderSectionLabel.copy.text, selection: $order) {
-                ForEach(ListOrder.allCases) { order in
-                    Text(order.label.copy.text).tag(order)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Name or address", text: $filter.searchText)
+                    .focused($isSearchFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    // Return only drops the keyboard (DS4): no other action.
+                    .submitLabel(.search)
+                    .accessibilityLabel(AppCopy.searchSectionLabel.copy.text)
+                    .accessibilityIdentifier(Self.searchFieldID)
+                if !filter.searchText.isEmpty {
+                    Button {
+                        filter = filter.clearingSearch()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(AppCopy.clearTextAction.copy.text)
                 }
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
         } header: {
-            Text(AppCopy.listOrderSectionLabel.copy.text)
-        } footer: {
-            if let footer = ListOrder.sheetFooter(
-                for: order,
-                isNearestOrdered: isNearestOrdered,
-                canBePromptedForLocation: canBePromptedForLocation
-            ) {
-                Text(footer.copy.text)
-            }
+            Text(AppCopy.searchSectionLabel.copy.text)
         }
-        // The checkmarks in Deli Green; form controls ignore the asset.
-        .tint(.accentColor)
+    }
+
+    /// No section for empty text, and none for the loading state's first
+    /// 0.5 s, so a fast load never flashes a spinner.
+    private var showsResultsSection: Bool {
+        switch results {
+        case .hidden: false
+        case .loading: showsSpinner
+        case .rows, .searchMiss, .filterMiss, .failed: true
+        }
+    }
+
+    /// The live detent, `.large` alone at accessibility sizes.
+    private var detentSelection: Binding<PresentationDetent> {
+        Binding(
+            get: { dynamicTypeSize.isAccessibilitySize ? .large : detent },
+            set: { detent = $0 }
+        )
     }
 
     private func binding(for amenity: BodegaFilter.Amenity) -> Binding<Bool> {
