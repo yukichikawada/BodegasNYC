@@ -57,7 +57,7 @@ struct DuplicateBodegaSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The List tab's row plus a chevron; names are never tinted (DS1). The
+    /// The search result row (`BodegaRow`) plus a chevron; names are never tinted (DS1). The
     /// chevron is decoration, so VoiceOver reads one button: name, address,
     /// and the footnote as its hint (DS3, DS9).
     private func matchRow(_ bodega: Bodega) -> some View {

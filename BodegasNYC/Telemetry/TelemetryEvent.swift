@@ -18,16 +18,13 @@ nonisolated enum TelemetryValue: Equatable, Sendable {
 }
 
 /// The app's only named events (16 after design DS3, 18 with #150's two, 20 with #177's
-/// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`). The SDK adds its own
+/// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`, one fewer since
+/// #213 dropped `browse_tab_switched` with the List tab). The SDK adds its own
 /// lifecycle events and default properties; nothing else leaves the app.
 /// `bodega_id` (the public row UUID) appears on `bodega_opened` only: the
 /// authorship events carry no id, so no vendor can tie an account to what
 /// it added (eng E4).
 nonisolated enum TelemetryEvent: Equatable, Sendable {
-    nonisolated enum Tab: String, Sendable {
-        case map
-        case list
-    }
 
     /// How the add sheet was reached (eng E6).
     nonisolated enum AddRoute: String, Sendable {
@@ -55,7 +52,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
             /// Onboarding's "Add a Bodega You Know" is starting placement.
             mutating func onboardingStartsPlacement() { placementFromOnboarding = true }
 
-            /// Drop a Pin (or the List tab's add): an ordinary placement.
+            /// Drop a Pin or a map card's Add a Bodega: an ordinary placement.
             mutating func userStartsPlacement() { placementFromOnboarding = false }
 
             /// `isPlacingBodega` went false, by confirm or cancel.
@@ -73,7 +70,6 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     }
 
     case onboardingCompleted(wantsToAdd: Bool)
-    case tabSwitched(tab: Tab)
     case filterApplied(amenityCount: Int)
     case locateMeTapped
     case bodegaOpened(id: UUID, fromMap: Bool)
@@ -112,7 +108,6 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     var name: String {
         switch self {
         case .onboardingCompleted: "onboarding_completed"
-        case .tabSwitched: "browse_tab_switched"
         case .filterApplied: "filter_applied"
         case .locateMeTapped: "locate_me_tapped"
         case .bodegaOpened: "bodega_opened"
@@ -140,8 +135,6 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         switch self {
         case .onboardingCompleted(let wantsToAdd):
             ["wants_to_add": .bool(wantsToAdd)]
-        case .tabSwitched(let tab):
-            ["tab": .string(tab.rawValue)]
         case .filterApplied(let amenityCount):
             ["amenity_count": .int(amenityCount)]
         case .bodegaOpened(let id, let fromMap):

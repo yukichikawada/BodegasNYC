@@ -630,16 +630,14 @@ struct AppCopyVoiceTests {
         }
     }
 
-    /// protects: the Distances tip's copy and its kinds (design D4).
-    /// fails_when: the wording drifts from the design review.
-    /// no_claim: when the tip shows (TutorialTipsTests, QA).
-    @Test func distancesTipCopy() {
-        #expect(AppCopy.distancesTipTitle.copy == CopyString(kind: .title, text: "Distances come in blocks."))
-        #expect(
-            AppCopy.distancesTipBody.copy
-                == CopyString(kind: .body, text: "Tap Locate Me on the map and the list measures the way you do.")
-        )
-        #expect(AppCopy.showMapAction.copy == CopyString(kind: .label, text: "Show Map"))
+    /// protects=the Filters sheet's search copy and its kinds (#213 design review); fails_when=a label,
+    /// hint or action drifts from the review or changes kind; no_claim=where the sheet and card place them.
+    @Test func filtersSearchCopy() {
+        #expect(AppCopy.searchSectionLabel.copy == CopyString(kind: .label, text: "Search"))
+        #expect(AppCopy.searchResultsLabel.copy == CopyString(kind: .label, text: "Results"))
+        #expect(AppCopy.clearSearchAction.copy == CopyString(kind: .label, text: "Clear Search"))
+        #expect(AppCopy.clearTextAction.copy == CopyString(kind: .label, text: "Clear Text"))
+        #expect(AppCopy.searchResultHint.copy == CopyString(kind: .body, text: "Shows it on the map."))
     }
 
     // MARK: Photos (#107)

@@ -2,51 +2,20 @@ import MapKit
 import SwiftUI
 import TipKit
 
-/// The map/list toggle container: owns the single `NavigationStack` for the
-/// whole browse session (previously `MapScreenView` wrapped itself in its
-/// own, as a stopgap — see its prior doc comment), the map↔list tab
-/// selection, and navigation to `BodegaDetailView`.
+/// The browse container: owns the single `NavigationStack` for the whole
+/// browse session (previously `MapScreenView` wrapped itself in its own, as
+/// a stopgap) and navigation to `BodegaDetailView`.
 ///
-/// Also owns `mapViewModel`/`listViewModel`/`cameraPosition` — constructing
+/// Also owns `mapViewModel`/`searchViewModel`/`cameraPosition`, constructing
 /// them here, once, and handing them down as `let`/`Binding` rather than
-/// letting each child view build its own is what makes switching tabs not
-/// re-trigger a fetch: the list page is inserted and removed on every tab
-/// switch, which would otherwise discard its already-loaded data. The map
-/// itself is always mounted under the list (#23, `BrowseView+Content.swift`).
+/// letting each child view build its own. The map is the only browse surface
+/// since #213 removed the List tab; search lives in the Filters sheet, fed by
+/// `searchViewModel`'s fetch of every bodega (eng R1).
 struct BrowseView: View {
-    enum Tab: String, CaseIterable, Identifiable {
-        case map
-        case list
-
-        var id: Self { self }
-
-        var label: String {
-            switch self {
-            case .map: "Map"
-            case .list: "List"
-            }
-        }
-
-        var systemImage: String {
-            switch self {
-            case .map: "map"
-            case .list: "list.bullet"
-            }
-        }
-    }
-
-    @State var activeTab: Tab = .map
     @State var path: [Bodega] = []
     @State var cameraPosition: MapCameraPosition = .region(MapScreenView.newYorkCityDefault)
     @State var mapViewModel: BodegaMapViewModel
-    @State var listViewModel: BodegaListViewModel
-    /// The list's top row, kept here so a Map → List round trip with the
-    /// same query lands on the same row (#23).
-    @State var listScrollID: Bodega.ID?
-    @FocusState var isSearchFocused: Bool
-    /// The window's own bottom inset (home indicator), which the covered map
-    /// keeps on both tabs instead of the List tab's search-bar inset (#23).
-    @State var deviceBottomInset: CGFloat = 0
+    @State var searchViewModel: BodegaSearchViewModel
     @State var showingSignIn = false
     @State var showingAccount = false // the Account sheet (#127)
     @AccessibilityFocusState var accountMenuFocused: Bool // back here after it closes (DS7)
@@ -55,22 +24,13 @@ struct BrowseView: View {
     @State private var addBodegaViewModel: AddBodegaViewModel?
     @State private var existingToOpen: Bodega? // a duplicate-prompt match (#20)
     @State var detailOpenedFromAddFlow: Bodega.ID? // see `zoomsFromPin(to:)`
-    @State var detailOrigin: Tab? // the pushed detail's tab (#150 R5), see `zoomOrigin()`
-    @State var showOnMapPending = false // the List path's deferred pop (#150), see `showOnMap`
     @State private var isResolvingCurrentLocation = false
-    /// The single source of truth for filter/search across both tabs —
-    /// pushed into both view models via `.onChange` below, so switching
-    /// Map↔List never loses or desyncs it.
+    /// The single source of truth for filter and search, pushed into both
+    /// view models via `.onChange` below so pins and result rows agree.
     @State var filter: BodegaFilter = .none
     @State var showingFilters = false
-    /// The list's order (#81), remembered across launches; an unreadable
-    /// stored value falls back to nearest.
-    @AppStorage("listOrder") var listOrder: ListOrder = .nearest
-    /// With `browseWidth`, picks `modePicker`'s form: see `BrowseModePickerStyle` (#44, #143).
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var browseWidth: CGFloat = 0
-    /// Read by `BrowseView+ModePicker` and `BrowseView+Content` (#160).
-    var modePickerStyle: BrowseModePickerStyle { .resolve(dynamicTypeSize: dynamicTypeSize, width: browseWidth) }
+    /// A result row's flight (#213 DS5), sent once the Filters sheet is gone.
+    @State var pendingSearchFlight: PinToDetailMotion.Event?
 
     private let bodegaService: BodegaService
     private let reviewService: ReviewService
@@ -114,10 +74,10 @@ struct BrowseView: View {
         self.telemetry = telemetry
         _showingOnboarding = showingOnboarding
         let mapViewModel = BodegaMapViewModel(bodegaService: bodegaService, telemetry: telemetry)
-        let listViewModel = BodegaListViewModel(bodegaService: bodegaService, telemetry: telemetry)
+        let searchViewModel = BodegaSearchViewModel(bodegaService: bodegaService, telemetry: telemetry)
         _mapViewModel = State(initialValue: mapViewModel)
-        _listViewModel = State(initialValue: listViewModel)
-        _addCompletion = State(initialValue: .forBrowsing(firstRunState, mapViewModel, listViewModel, telemetry))
+        _searchViewModel = State(initialValue: searchViewModel)
+        _addCompletion = State(initialValue: .forBrowsing(firstRunState, mapViewModel, searchViewModel, telemetry))
         _userLocation = State(initialValue: UserLocationProvider(client: locationPermissionClient))
         self.bodegaService = bodegaService
         self.reviewService = reviewService
@@ -133,18 +93,11 @@ struct BrowseView: View {
         NavigationStack(path: $path) {
             content
                 .toolbar {
-                    // The switch's centre forms; the wide one is in `content` (#160).
-                    if !modePickerStyle.isInTrailingGroup {
-                        ToolbarItem(placement: .principal) {
-                            modePicker(modePickerStyle)
-                        }
-                    }
                     ToolbarItem(placement: .topBarLeading) {
                         filterButton
                     }
-                    // The wide-layout switch, Account and Add: see `content`.
+                    // Account and Add: see `content`.
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { browseWidth = $0 }
                 .navigationDestination(for: Bodega.self) { bodega in
                     // `path` is deliberately left holding the pre-edit
                     // `Bodega` after an edit: the detail screen renders
@@ -163,37 +116,33 @@ struct BrowseView: View {
                         onShowOnMap: showOnMap
                     ) { updatedBodega in
                         mapViewModel.bodegaWasUpdated(updatedBodega)
-                        listViewModel.bodegaWasUpdated(updatedBodega)
+                        searchViewModel.bodegaWasUpdated(updatedBodega)
                     }
                     .pinToDetailTransition(sourceID: bodega.id, in: detailTransition, fromMap: zoomsFromPin(to: bodega))
                     .task {
-                        telemetry.capture(.bodegaOpened(id: bodega.id, fromMap: activeTab == .map))
+                        telemetry.capture(.bodegaOpened(id: bodega.id, fromMap: zoomsFromPin(to: bodega)))
                         await addTipState.donateDidOpenBodegaDetail()
                     }
                 }
                 .sheet(isPresented: $showingSignIn) {
                     SignInView(sessionStore: sessionStore)
                 }
-                .sheet(isPresented: $showingFilters) { filterSheet }
+                .sheet(isPresented: $showingFilters, onDismiss: flyToChosenResult) { filterSheet }
                 .onChange(of: filter) { _, newFilter in
                     mapViewModel.filter = newFilter
-                    listViewModel.filter = newFilter
-                    // A different query has a different top row.
-                    listScrollID = nil
+                    searchViewModel.filter = newFilter
                 }
-                .modifier(BrowseTelemetryEvents(telemetry: telemetry, activeTab: activeTab, filter: filter))
+                .modifier(BrowseTelemetryEvents(telemetry: telemetry, filter: filter))
                 // The add sheet and everything after a successful add (#25).
                 .addBodegaFlow($addBodegaViewModel, sessionStore: sessionStore, completion: addCompletion,
                                existingToOpen: $existingToOpen, openExisting: openExisting) {
-                    activeTab = .map
                     pinMotion.send(.interrupted) // an add clears a Show on Map spotlight (#150 R2)
                 }
                 .onChange(of: path.isEmpty) {
                     if path.isEmpty { detailOpenedFromAddFlow = nil }
-                    detailOrigin = path.isEmpty ? nil : activeTab
                 }
                 .modifier(spotlightWiring)
-                .modifier(HistoryFileLanding(activeTab: $activeTab, path: $path, onboarding: showingOnboarding))
+                .modifier(HistoryFileLanding(path: $path, onboarding: showingOnboarding))
                 .onChange(of: showingOnboarding) { _, isShowing in
                     syncTipParameters()
                     guard !isShowing else { return }
@@ -207,15 +156,15 @@ struct BrowseView: View {
                         landAfterOnboarding()
                     }
                     syncTipParameters()
-                    // Preloaded so the List tab's first slide carries rows,
-                    // not a spinner (#23).
-                    listViewModel.loadInitialIfNeeded()
+                    // Preloaded so a search's first keystroke finds rows,
+                    // not a spinner (#213).
+                    searchViewModel.loadInitialIfNeeded()
                 }
                 .addCompletion(
                     addCompletion,
                     camera: $cameraPosition,
                     motion: pinMotion,
-                    hasLeftMap: !path.isEmpty || activeTab == .list
+                    hasLeftMap: !path.isEmpty
                 )
                 .onChange(of: isPlacingBodega) { _, isPlacing in
                     syncTipParameters()
@@ -224,7 +173,6 @@ struct BrowseView: View {
                 .onChange(of: firstRunState.hasAddedFirstBodega) { syncTipParameters() }
                 .task { await addTipState.observe() }
                 .modifier(userLocationRefresh)
-                .modifier(listOrderSync)
                 // Popover tips (the placement tip) inherit this; the inline
                 // tips set their own inline variant.
                 .tipViewStyle(BodegaTipStyle())
@@ -237,9 +185,8 @@ struct BrowseView: View {
     }
 
     /// Account and Add. Declared by `content` after `MapScreenView`, so the
-    /// map-only Locate Me and Streets Walked come before them: innermost in
-    /// the trailing group, and Account and Add keep their place when the
-    /// List tab drops those two (#23).
+    /// map's Locate Me and Streets Walked come before them, innermost in the
+    /// trailing group (#23).
     @ToolbarContentBuilder
     var trailingToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
@@ -264,8 +211,7 @@ struct BrowseView: View {
 
     /// "Use Current Location" toolbar shortcut: skips placement mode
     /// entirely when a fast GPS fix is available, falling back to manual
-    /// placement mode (on the Map tab) if permission is missing or the fix
-    /// times out.
+    /// placement mode if permission is missing or the fix times out.
     private func useCurrentLocationShortcut() async {
         isResolvingCurrentLocation = true
         defer { isResolvingCurrentLocation = false }
@@ -291,23 +237,17 @@ struct BrowseView: View {
     }
 }
 
-// MARK: - List order (#81)
+// MARK: - Foreground
 
 extension BrowseView {
-    /// Whether the list is the frontmost thing on screen: nothing pushed
-    /// and nothing presented over it (Filters, Sign In, Add Bodega, the
-    /// duplicate prompt, the Account sheet). The automatic re-sort's
-    /// VoiceOver announcement and focus move wait on it (design D3). Here, not
-    /// in `BrowseView+Content.swift`, because the presentation flags are private.
-    var isListForeground: Bool {
-        path.isEmpty && !showingFilters && !showingSignIn && addBodegaViewModel == nil
-            && existingToOpen == nil && !showingAccount
-    }
-
-    /// The map is frontmost (Map tab, the above, no location wait, no
-    /// onboarding): the Streets Walked intro presents only then (#126).
+    /// The map is frontmost: nothing pushed and nothing presented over it
+    /// (Filters, Sign In, Add Bodega, the duplicate prompt, the Account
+    /// sheet), no location wait and no onboarding. The Streets Walked intro
+    /// presents only then (#126). Here, not in `BrowseView+Content.swift`,
+    /// because the presentation flags are private.
     var isMapForeground: Bool {
-        isListForeground && !isResolvingCurrentLocation && activeTab == .map && !showingOnboarding
+        path.isEmpty && !showingFilters && !showingSignIn && addBodegaViewModel == nil
+            && existingToOpen == nil && !showingAccount && !isResolvingCurrentLocation && !showingOnboarding
     }
 }
 
@@ -315,14 +255,13 @@ extension BrowseView {
 
 extension BrowseView {
     /// The single landing rule for every onboarding exit, first run or
-    /// replay: the Map tab, in placement mode only when the user chose "Add
-    /// a Bodega You Know" (the pending request is consumed here, once), and
+    /// replay: the map, in placement mode only when the user chose "Add a
+    /// Bodega You Know" (the pending request is consumed here, once), and
     /// out of any placement left over from before a replay otherwise.
     /// `browseMode` and location are left alone. A no-op while the overlay
     /// is still up; the `onChange` in `body` runs it when it closes.
     private func landAfterOnboarding() {
         guard !showingOnboarding else { return }
-        activeTab = .map
         if firstRunState.pendingTutorialAdd { addRoute.onboardingStartsPlacement() }
         isPlacingBodega = firstRunState.pendingTutorialAdd
         firstRunState.pendingTutorialAdd = false
@@ -334,9 +273,7 @@ extension BrowseView {
 extension BrowseView {
     /// The Add tip takes the map's bottom slot only when the pure gating
     /// agrees (no first add yet, onboarding gone, not placing, a detail
-    /// opened) and TipKit itself would render it. On the List tab the map
-    /// (and its slot) is covered and VoiceOver-hidden, so the tip is never
-    /// seen there.
+    /// opened) and TipKit itself would render it.
     var showsAddTip: Bool {
         TutorialTips.shouldOfferAddTip(
             hasAddedFirstBodega: firstRunState.hasAddedFirstBodega,
@@ -348,7 +285,6 @@ extension BrowseView {
 
     /// Mirrors the state the tips' rules read into their TipKit parameters.
     func syncTipParameters() {
-        TutorialTips.canBePromptedForLocation = locationPermissionClient.authorizationStatus == .notDetermined
         TutorialTips.hasAddedFirstBodega = firstRunState.hasAddedFirstBodega
         TutorialTips.isOnboardingVisible = showingOnboarding
         TutorialTips.isPlacingBodega = isPlacingBodega

@@ -3,11 +3,11 @@ import MapKit
 import SwiftUI
 
 /// One Locate Me tap (#84 eng R1). The fix can come back up to 10 s after
-/// the tap, by which time the user may have panned, tapped again, chosen the
-/// List tab, opened a detail or entered or left placement; the result must
-/// not take the camera back from them. A newer tap replaces the request; the
-/// List tab, a pushed detail and any placement change cancel it from live
-/// state (`MapScreenView.locateMeEvents`); a camera move is checked here.
+/// the tap, by which time the user may have panned, tapped again, opened a
+/// detail or entered or left placement; the result must not take the camera
+/// back from them. A newer tap replaces the request; a pushed detail and any
+/// placement change cancel it from live state
+/// (`MapScreenView.locateMeEvents`); a camera move is checked here.
 nonisolated struct LocateRequest: Equatable, Sendable {
     let id = UUID()
     /// `MapScreenView.cameraTakeoverCount` at the tap.
@@ -78,7 +78,7 @@ extension MapScreenView {
         }
         if let kept = userLocation?.latestFix, Self.landsAtOnce(on: kept, now: Date()) {
             locateRequest = nil
-            // The dot obstacle and the list's fix stay fresh on every tap.
+            // The dot obstacle and the distances' fix stay fresh on every tap.
             userLocation?.requestRefresh()
             land(on: kept.coordinate)
             return
@@ -112,8 +112,8 @@ extension MapScreenView {
         return Coordinate(fix.coordinate)
     }
 
-    /// Drops the pending request and its pulse: the List tab, a pushed
-    /// detail or a placement change since the tap.
+    /// Drops the pending request and its pulse: a pushed detail or a
+    /// placement change since the tap.
     func cancelLocateRequest() {
         locateRequest = nil
         isLocating = false

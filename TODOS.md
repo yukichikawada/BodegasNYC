@@ -22,7 +22,7 @@
 
 ### Check the zoom swipe-back on a physical iPhone
 
-**What:** After PR 2 is on `main`, run pin → detail → swipe-back five times on a device and confirm the pin stays visible and aligned. Then, once #150 is on `main`, pin → detail → Show on Map: the page shrinks into the pin where it is, then the camera centres it (eng review R3). Also from the List: Show on Map five times, no frozen search field over the map (the pop runs one main-actor turn after the tab switch; timing-sensitive). While there, open a detail with Xcode's memory gauge on `main` and on the #150 build: on the simulator the live preview added ~45 MB to the first detail open (~36 MB kept) and ~10 MB per later visit, over the eng review's 40 MB gate; the owner shipped it (R1 reopened 2026-11-02). If the device shows the detail pushing memory, swap the preview for an `MKMapSnapshotter` image: it is one file, `BodegaDetailMap.swift`.
+**What:** After PR 2 is on `main`, run pin → detail → swipe-back five times on a device and confirm the pin stays visible and aligned. Then, once #150 is on `main`, pin → detail → Show on Map: the page shrinks into the pin where it is, then the camera centres it (eng review R3). While there, open a detail with Xcode's memory gauge on `main` and on the #150 build: on the simulator the live preview added ~45 MB to the first detail open (~36 MB kept) and ~10 MB per later visit, over the eng review's 40 MB gate; the owner shipped it (R1 reopened 2026-11-02). If the device shows the detail pushing memory, swap the preview for an `MKMapSnapshotter` image: it is one file, `BodegaDetailMap.swift`.
 
 **Why:** Apple forum thread 807715 reports the source view vanishing only on device, which simulator QA cannot see. Simulator RSS overstates device memory, so the preview's real cost is unknown until measured there.
 
@@ -191,18 +191,6 @@
 **Effort:** S
 **Priority:** P3
 **Depends on:** #150 merged
-
-### List tab width rule on wide layouts
-
-**What:** A width rule for the List tab on landscape phones and the iPhone Duo's unfolded panel: a centred column or a maximum row width, so rows and the search field do not run edge to edge at 874 pt.
-
-**Why:** DESIGN.md caps floating overlays at 480 pt and onboarding content at 560 pt but has no rule for the list page; on a wide window a row's name and its trailing distance value sit far apart, and the search field spans the whole screen.
-
-**Context:** Raised in the #160 design review (DS6, 2026-11-06) and kept out of that PR, which is the toolbar only. Start in `BodegaListView.swift` and `BodegaRow.swift` with the Duo unfolded (`--display=3`) and the 17 Pro in landscape once #160 is on `main`; the `{components.card.maxWidth}` and onboarding `maxWidth: 560pt` rules are the precedents. The Duo screenshot set (#140 post-launch list) will hit this.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** #160
 
 ### Far-field clamp for the walked trail under pitch
 

@@ -115,7 +115,6 @@ extension MapScreenView {
         let file: Int?
         let scenePhase: ScenePhase
         let isForeground: Bool
-        let showsToolbar: Bool
         let canReceive: Bool
     }
 
@@ -124,7 +123,6 @@ extension MapScreenView {
             file: sharedWalkInbox?.pendingHistoryFile?.id,
             scenePhase: scenePhase,
             isForeground: isForeground,
-            showsToolbar: showsToolbar,
             canReceive: streetsWalkedViewModel?.canReceiveHistoryFile ?? true
         )
     }
@@ -148,7 +146,7 @@ extension MapScreenView {
     /// Sheets with input (Add Bodega, photos, a review, Account, sign-in)
     /// are presentations, so the file waits for them (D8).
     private func mayClaimHistoryFile() -> Bool {
-        guard scenePhase == .active, isForeground, showsToolbar else { return false }
+        guard scenePhase == .active, isForeground else { return false }
         guard !historyExport.isPresenting, !showingClearConfirmation, !historyImportUI.isPicking,
               !historyImportUI.isShowingUnavailable, sharedWalkInbox?.pending == nil
         else { return false }

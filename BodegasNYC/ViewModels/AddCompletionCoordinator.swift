@@ -201,7 +201,7 @@ final class AddCompletionCoordinator {
         beginDrop(of: id)
     }
 
-    /// A navigation push or a switch to the List tab: every step not yet
+    /// A navigation push: every step not yet
     /// taken is skipped (no card, no haptic if it hasn't fired), the drop
     /// state and highlight are cleared if they belong to this add, and the
     /// card goes away. The insert has already happened and stays.

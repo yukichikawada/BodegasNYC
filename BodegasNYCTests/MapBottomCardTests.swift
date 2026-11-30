@@ -147,6 +147,81 @@ struct MapBottomCardTests {
         #expect(state == nil)
     }
 
+    // MARK: Search miss and load failure (#213)
+
+    /// protects=a search alone that hides every loaded pin and matches nothing anywhere is the search-miss card
+    /// with the trimmed query, and a Must Have switch, with or without a search, keeps "Nothing with all of
+    /// that." (#213 spec 5, AC 3); fails_when=a search-only miss shows Clear Filters, or a switch shows the
+    /// search-miss card; no_claim=the live inputs MapScreenView passes (UI test, live QA).
+    @Test(arguments: [BrowseMode.all, .nearby])
+    func aSearchOnlyMissIsTheSearchMissCardAndMustHaveKeepsNoFilterMatches(_ mode: BrowseMode) {
+        let searchOnly = Card.bodegaEmptyState(
+            browseMode: mode, isLoadedEmpty: false, isFilteredEmpty: true, isBlockZoom: false,
+            filter: BodegaFilter(searchText: " zaragoza "), searchMayHaveMatches: false
+        )
+        #expect(searchOnly == .noSearchMatches(query: "zaragoza"))
+
+        let withMustHave = Card.bodegaEmptyState(
+            browseMode: mode, isLoadedEmpty: false, isFilteredEmpty: true, isBlockZoom: false,
+            filter: BodegaFilter(requiredAmenities: [.hasCat], searchText: "zaragoza"), searchMayHaveMatches: false
+        )
+        #expect(withMustHave == .noFilterMatches)
+
+        let mustHaveOnly = Card.bodegaEmptyState(
+            browseMode: mode, isLoadedEmpty: false, isFilteredEmpty: true, isBlockZoom: false,
+            filter: BodegaFilter(requiredAmenities: [.hasCat]), searchMayHaveMatches: false
+        )
+        #expect(mustHaveOnly == .noFilterMatches)
+    }
+
+    /// protects=a search that matches a bodega outside the map's loaded rows (or before the search fetch lands)
+    /// shows no miss card (#213 design review, "Map cards"); fails_when=a real match elsewhere in the city
+    /// produces "Nothing called ..."; no_claim=that the search view model reports it (BodegaSearchViewModelTests).
+    @Test func aSearchThatMayMatchElsewhereShowsNoCard() {
+        let state = Card.bodegaEmptyState(
+            browseMode: .nearby, isLoadedEmpty: false, isFilteredEmpty: true, isBlockZoom: false,
+            filter: BodegaFilter(searchText: "zaragoza"), searchMayHaveMatches: true
+        )
+        #expect(state == nil)
+    }
+
+    /// protects=the search-miss card's copy and Clear Search, and that Clear Search drops only the text, which
+    /// brings every pin back while no switch is on (#213 AC 3); fails_when=the card reads other copy, offers
+    /// Clear Filters or a close, or Clear Search keeps the text or drops a switch; no_claim=the tap wiring (UI
+    /// test).
+    @Test func theSearchMissCardOffersClearSearchWhichDropsOnlyTheText() throws {
+        let content = MapBottomCard.Content.emptyState(.noSearchMatches(query: "Deli"))
+        #expect(Card.select(isPlacing: false, firstAdd: nil, emptyState: .noSearchMatches(query: "Deli"),
+                            addTip: true, streets: true) == content)
+        #expect(AppCopy.clearSearchAction.copy.text == "Clear Search")
+
+        let filter = BodegaFilter(requiredAmenities: [.hasBathroom], searchText: "deli")
+        #expect(filter.clearingSearch() == BodegaFilter(requiredAmenities: [.hasBathroom]))
+        #expect(BodegaFilter(searchText: "deli").clearingSearch() == .none)
+        let bodega = try makeTestBodega(name: "Fixture Deli")
+        #expect(BodegaFilter(searchText: "zaragoza").clearingSearch().matches(bodega))
+    }
+
+    /// protects=a failed map fetch is the load-failed card, at the bodega empty-state rank: over every other
+    /// bodega banner and the tip and streets cards, under placement, the first-add card and a recorder problem
+    /// (#213 eng R3); fails_when=a failure shows a bodega banner or nothing, or outranks a higher card;
+    /// no_claim=the rendering and Retry's refetch (BodegaMapViewModelRetryTests, UI test).
+    @Test func aFailedLoadIsTheLoadFailedCardAtTheEmptyStateRank() {
+        let state = Card.bodegaEmptyState(
+            browseMode: .nearby, isLoadedEmpty: true, isFilteredEmpty: true, isBlockZoom: true,
+            isLoadFailed: true, filter: BodegaFilter(searchText: "zaragoza"), searchMayHaveMatches: false
+        )
+        #expect(state == .loadFailed)
+        #expect(Card.select(isPlacing: false, firstAdd: nil, emptyState: .loadFailed, addTip: true, streets: true,
+                            zoomInForBlocks: true) == .emptyState(.loadFailed))
+        #expect(Card.select(isPlacing: false, firstAdd: Self.firstAdd, emptyState: .loadFailed, addTip: false,
+                            streets: false) == .firstAdd(Self.firstAdd))
+        #expect(Card.select(isPlacing: false, firstAdd: nil, recorder: .denied, emptyState: .loadFailed,
+                            addTip: false, streets: false) == .recorder(.denied))
+        #expect(Card.select(isPlacing: true, firstAdd: nil, emptyState: .loadFailed, addTip: false,
+                            streets: false) == nil)
+    }
+
     // MARK: usesStackedLayout (QA bug 1: AX sizes overflowed the grid)
 
     @Test(arguments: [DynamicTypeSize.xSmall, .large, .xxxLarge])

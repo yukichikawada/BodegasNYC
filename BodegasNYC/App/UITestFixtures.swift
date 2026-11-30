@@ -158,7 +158,8 @@ nonisolated private final class FixtureAuthStorage: AuthLocalStorage, @unchecked
 }
 
 /// Answers every request locally: `bodegas` GETs and the
-/// `nearby_bodegas` RPC return the fixture row, `photos` GETs the three
+/// `nearby_bodegas` RPC return the fixture row (after any forced failures,
+/// `-UITestBodegaFailures`), `photos` GETs the three
 /// fixture photo rows, public photo objects a small JPEG, any other GET an
 /// empty JSON array. Writes: a Storage photo upload succeeds once per path
 /// and answers a repeat with Storage's "already exists"; a `photos` insert
@@ -274,7 +275,9 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
         var statusCode = 200
         var contentType = "application/json"
         if (method == "GET" && path.hasSuffix("/rest/v1/bodegas")) || path.hasSuffix("/rpc/nearby_bodegas") {
-            body = Data(Self.bodegaJSON.utf8)
+            let answer = Self.bodegaResponse() // `UITestFixtures+BodegaFailures.swift` (#213)
+            statusCode = answer.status
+            body = answer.body
         } else if method == "GET" && path.hasSuffix("/rest/v1/photos") {
             body = Data(Self.photosJSON.utf8)
         } else if method == "GET" && path.contains("/storage/v1/object/public/photos/") {

@@ -44,7 +44,7 @@ final class BodegaDetailViewModel {
 
     /// Safe to call on every view appearance — a no-op once `loadState` has
     /// moved past `.idle`. No fetch-generation guard needed here (unlike
-    /// `BodegaMapViewModel`/`BodegaListViewModel`): `bodega.id` is fixed
+    /// `BodegaMapViewModel`/`BodegaSearchViewModel`): `bodega.id` is fixed
     /// for this ViewModel's lifetime (`bodegaWasUpdated(_:)` only swaps in
     /// a newer copy of the same row), so there's no re-triggerable parameter
     /// that could cause two overlapping fetches to race — the `loadState`

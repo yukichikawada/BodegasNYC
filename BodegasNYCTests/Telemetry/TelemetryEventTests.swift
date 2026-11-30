@@ -20,7 +20,6 @@ struct TelemetryEventTests {
     /// row here.
     private static let fixtures: [TelemetryEvent] = [
         .onboardingCompleted(wantsToAdd: true),
-        .tabSwitched(tab: .list),
         .filterApplied(amenityCount: 3),
         .locateMeTapped,
         .bodegaOpened(id: bodegaID, fromMap: true),
@@ -46,7 +45,6 @@ struct TelemetryEventTests {
     private static func expected(for event: TelemetryEvent) -> (name: String, keys: Set<String>) {
         switch event {
         case .onboardingCompleted: ("onboarding_completed", ["wants_to_add"])
-        case .tabSwitched: ("browse_tab_switched", ["tab"])
         case .filterApplied: ("filter_applied", ["amenity_count"])
         case .locateMeTapped: ("locate_me_tapped", [])
         case .bodegaOpened: ("bodega_opened", ["bodega_id", "from_map"])
@@ -72,15 +70,16 @@ struct TelemetryEventTests {
 
     /// protects=the declared contract: 21 events (no `telemetry_disabled`,
     /// DS3; #150 R4 added `directions_opened` and `show_on_map`, #177
-    /// `walk_shared` and `shared_walk_opened`, #180 `walk_history_exported`), each with
+    /// `walk_shared` and `shared_walk_opened`, #180 `walk_history_exported`
+    /// and `walk_history_imported`; #213 removed `browse_tab_switched`), each with
     /// its table name and exactly its table keys, and no `bodega_id` on the
     /// authorship events (E4); fails_when=a case is renamed, gains or loses a
-    /// key, or a 23rd event appears without a row;
+    /// key, or a 22nd event appears without a row;
     /// no_claim=what the SDK adds on its own (lifecycle events, default
     /// properties), which only the live dashboard shows.
     @Test func everyEventMatchesTheTable() {
-        #expect(Self.fixtures.count == 22)
-        #expect(Set(Self.fixtures.map(\.name)).count == 22)
+        #expect(Self.fixtures.count == 21)
+        #expect(Set(Self.fixtures.map(\.name)).count == 21)
         for event in Self.fixtures {
             let expected = Self.expected(for: event)
             #expect(event.name == expected.name)

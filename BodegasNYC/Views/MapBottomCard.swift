@@ -14,9 +14,9 @@ import TipKit
 /// optional trailing close, optional action row under the text, max 480pt
 /// wide.
 struct MapBottomCard: View {
-    /// The empty states the map can show. The first three are bodega
-    /// banners; `noStreets` and `zoomInForBlocks` are Streets Walked's,
-    /// lowest in precedence.
+    /// The empty states the map can show. Up to `loadFailed` they are
+    /// bodega banners; `noStreets` and `zoomInForBlocks` are Streets
+    /// Walked's, lowest in precedence.
     nonisolated enum EmptyState: Hashable, Sendable {
         case noneNearby
         /// `noneNearby` at block zoom (#84 design D3): the 200 m radius is
@@ -24,6 +24,13 @@ struct MapBottomCard: View {
         case noneOnBlock
         case noBodegas
         case noFilterMatches
+        /// A search alone hides every pin and matches nothing in the whole
+        /// city either (#213): the Filters sheet's search-miss copy and Clear
+        /// Search.
+        case noSearchMatches(query: String)
+        /// The map's fetch failed (#213 eng R3): Retry, no close, since
+        /// closing would remove the only recovery.
+        case loadFailed
         case noStreets
         /// More walked runs are in view than the map draws, so the layer is
         /// hidden (#108 design D3). Title only, not dismissible: zooming in
@@ -47,8 +54,9 @@ struct MapBottomCard: View {
     }
 
     /// Precedence (#123 design DS2): placement bar (nil) > first-add card >
-    /// recorder problem > bodega empty state (noneNearby, noBodegas,
-    /// noFilterMatches) > add tip > streets banner > zoom in for blocks
+    /// recorder problem > bodega empty state (loadFailed, noneNearby,
+    /// noBodegas, noFilterMatches, noSearchMatches) > add tip > streets
+    /// banner > zoom in for blocks
     /// (#108 design D3, lowest).
     ///
     /// - Parameters:
@@ -79,22 +87,32 @@ struct MapBottomCard: View {
         return nil
     }
 
-    /// Which bodega banner the map's data calls for. Nearby and all-mode
-    /// banners need a load that came back with zero rows; the filter
-    /// banner needs rows that the filter hides entirely. An empty nearby
-    /// load at block zoom is `noneOnBlock`.
+    /// Which bodega banner the map's data calls for. A failed fetch is
+    /// `loadFailed` (#213 eng R3). Nearby and all-mode banners need a load
+    /// that came back with zero rows; an empty nearby load at block zoom is
+    /// `noneOnBlock`. When the filter hides every loaded pin: with a Must Have
+    /// switch on it is `noFilterMatches`; a search alone (`filter` has text
+    /// and no switch) is `noSearchMatches` only when the search matches
+    /// nothing anywhere (`searchMayHaveMatches` false), so a match outside
+    /// the loaded area never shows a miss card (#213 design review).
     nonisolated static func bodegaEmptyState(
         browseMode: BrowseMode,
         isLoadedEmpty: Bool,
         isFilteredEmpty: Bool,
-        isBlockZoom: Bool
+        isBlockZoom: Bool,
+        isLoadFailed: Bool = false,
+        filter: BodegaFilter = .none,
+        searchMayHaveMatches: Bool = true
     ) -> EmptyState? {
+        if isLoadFailed { return .loadFailed }
         if isLoadedEmpty {
             guard browseMode == .nearby else { return .noBodegas }
             return isBlockZoom ? .noneOnBlock : .noneNearby
         }
-        if isFilteredEmpty { return .noFilterMatches }
-        return nil
+        guard isFilteredEmpty else { return nil }
+        let query = filter.trimmedSearchText
+        guard filter.requiredAmenities.isEmpty, !query.isEmpty else { return .noFilterMatches }
+        return searchMayHaveMatches ? nil : .noSearchMatches(query: query)
     }
 
     /// The streets banner shows while tracking is on, a count has finished
@@ -119,9 +137,9 @@ struct MapBottomCard: View {
     }
 
     let content: Content
-    /// The card's action: the empty state's Add a Bodega or Clear Filters,
-    /// the add tip's Add a Bodega, the first-add card's Done, or the
-    /// recorder card's Open Settings.
+    /// The card's action: the empty state's Add a Bodega, Clear Filters,
+    /// Clear Search or Retry, the add tip's Add a Bodega, the first-add
+    /// card's Done, or the recorder card's Open Settings.
     let onAction: () -> Void
     /// The close button, shown only for dismissible content (`noStreets`,
     /// every recorder problem).
@@ -131,7 +149,7 @@ struct MapBottomCard: View {
         switch content {
         case .emptyState(let state):
             TextSlotCard(
-                title: state.title.copy.text,
+                title: state.title.text,
                 message: state.body?.copy.text,
                 action: state.action?.copy.text,
                 isDismissible: state.isDismissible,
@@ -170,14 +188,16 @@ struct MapBottomCard: View {
 }
 
 private extension MapBottomCard.EmptyState {
-    var title: AppCopy {
+    var title: CopyString {
         switch self {
-        case .noneNearby: .emptyNoneNearbyTitle
-        case .noneOnBlock: .emptyNoneOnBlockTitle
-        case .noBodegas: .emptyNoBodegasTitle
-        case .noFilterMatches: .emptyNoFilterMatchesTitle
-        case .noStreets: .emptyNoStreetsTitle
-        case .zoomInForBlocks: .zoomInForBlocksTitle
+        case .noneNearby: AppCopy.emptyNoneNearbyTitle.copy
+        case .noneOnBlock: AppCopy.emptyNoneOnBlockTitle.copy
+        case .noBodegas: AppCopy.emptyNoBodegasTitle.copy
+        case .noFilterMatches: AppCopy.emptyNoFilterMatchesTitle.copy
+        case .noSearchMatches(let query): AppCopy.noSearchMatchesTitle(query)
+        case .loadFailed: AppCopy.emptyLoadFailedTitle.copy
+        case .noStreets: AppCopy.emptyNoStreetsTitle.copy
+        case .zoomInForBlocks: AppCopy.zoomInForBlocksTitle.copy
         }
     }
 
@@ -187,6 +207,8 @@ private extension MapBottomCard.EmptyState {
         case .noneOnBlock: .emptyNoneOnBlockBody
         case .noBodegas: .emptyNoBodegasBody
         case .noFilterMatches: .emptyNoFilterMatchesBody
+        case .noSearchMatches: .emptyNoSearchMatchesBody
+        case .loadFailed: .emptyLoadFailedBody
         case .noStreets: .emptyNoStreetsBody
         case .zoomInForBlocks: nil
         }
@@ -196,12 +218,15 @@ private extension MapBottomCard.EmptyState {
         switch self {
         case .noneNearby, .noneOnBlock, .noBodegas: .addBodegaAction
         case .noFilterMatches: .clearFiltersAction
+        case .noSearchMatches: .clearSearchAction
+        case .loadFailed: .retryAction
         case .noStreets, .zoomInForBlocks: nil
         }
     }
 
     /// Only the streets banner can be closed; the bodega banners have an
-    /// action instead and go away when the data changes.
+    /// action instead and go away when the data changes (the load-failed
+    /// card on a Retry that succeeds).
     var isDismissible: Bool { self == .noStreets }
 }
 
@@ -272,7 +297,7 @@ struct CardCloseButton: View {
 
 /// The empty-state cat (spec D2/D11, cat use 1 of 2): the `cat` symbol in
 /// `.catPin`, breathing three times (design DD14, bounded) and not at all
-/// under Reduce Motion. Shared by the list's and the map's noBodegas state.
+/// under Reduce Motion. The map's noBodegas card.
 struct EmptyStateCatSymbol: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

@@ -120,6 +120,10 @@ struct EmptyStateSymbol: View {
             Image(systemName: "mappin.slash").foregroundStyle(.secondary)
         case .noFilterMatches:
             Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
+        case .noSearchMatches:
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        case .loadFailed:
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary)
         case .noStreets:
             Image(systemName: "figure.walk").foregroundStyle(.secondary)
         case .zoomInForBlocks:

@@ -23,9 +23,11 @@ App Store: <https://apps.apple.com/us/app/my-bodegas/id6830464647> (released 202
   <img src="docs/readme/streets-walked.png" width="30%" alt="Leave a trail. The map with the streets you have walked drawn in.">
 </p>
 
-- **Map and list of bodegas** near you, with pins clustered at low zoom and
-  capsule labels at block zoom. Tap a pin for the detail screen: the seven
-  signature data points, hours, photos, rating and reviews.
+- **A map of bodegas** near you, with pins clustered at low zoom and
+  capsule labels at block zoom. Filters narrow the pins by data point or by
+  name and address, and a search result flies the map to its pin. Tap a pin
+  for the detail screen: the seven signature data points, hours, photos,
+  rating and reviews.
 - **Add a bodega** by dropping a pin or using your location, with a proximity
   check that catches duplicates before they are saved.
 - **Photos, reviews and flags.** Anyone signed in can add photos (resized and

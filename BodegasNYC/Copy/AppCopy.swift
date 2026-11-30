@@ -132,34 +132,18 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
     case duplicatePromptFootnote
     case duplicateConfirmNewAction
 
-    // MARK: Distances tip (#68, design D4)
+    // MARK: Search in the Filters sheet (#213)
 
-    case distancesTipTitle
-    case distancesTipBody
-    /// The tip's one action: switches to the Map tab, where Locate Me is.
-    case showMapAction
-
-    // MARK: List order (#81)
-
-    /// The Filters sheet section header; says where the order applies,
-    /// since the sheet opens from the Map tab too.
-    case listOrderSectionLabel
-    case listOrderNearestLabel
-    case listOrderNewestLabel
-    /// Footer while the list is nearest-ordered (design D6).
-    case listOrderActiveFootnote
-    /// Footer while Nearest First is chosen, the list is not nearest-ordered
-    /// and the map's Locate Me can still prompt (design D2).
-    case listOrderNeedsLocationBody
-    /// Footer while Nearest First is chosen and the list is not
-    /// nearest-ordered for any other reason: denied, restricted, Precise
-    /// Location off, a fix pending or expired (design D2). "Newest first" and
-    /// "Nearest first" are in sentence case on purpose: the sentence names
-    /// the orders, it does not quote the picker's Title Case labels.
-    case listOrderFallbackBody
-    /// VoiceOver, on an automatic re-sort to nearest while the list is in
-    /// front (design D3, the DD15 precedent).
-    case listOrderNearestAnnouncement
+    /// The search field's section header, its visible label.
+    case searchSectionLabel
+    /// The section of result rows under the field.
+    case searchResultsLabel
+    /// The search field's clear button (VoiceOver).
+    case clearTextAction
+    /// The map's search-miss card action.
+    case clearSearchAction
+    /// Every result row's VoiceOver hint (design review, VoiceOver).
+    case searchResultHint
 
     // MARK: Photos (#107)
 
@@ -333,19 +317,11 @@ nonisolated extension AppCopy {
             CopyString(kind: .body, text: "The map already has something right there. If it's the same place, open it.")
         case .duplicatePromptFootnote: CopyString(kind: .body, text: "Opening one drops what you typed.")
         case .duplicateConfirmNewAction: CopyString(kind: .label, text: "No, It's New")
-        case .distancesTipTitle: CopyString(kind: .title, text: "Distances come in blocks.")
-        case .distancesTipBody:
-            CopyString(kind: .body, text: "Tap Locate Me on the map and the list measures the way you do.")
-        case .showMapAction: CopyString(kind: .label, text: "Show Map")
-        case .listOrderSectionLabel: CopyString(kind: .label, text: "List Order")
-        case .listOrderNearestLabel: CopyString(kind: .label, text: "Nearest First")
-        case .listOrderNewestLabel: CopyString(kind: .label, text: "Newest First")
-        case .listOrderActiveFootnote: CopyString(kind: .body, text: "Sorted from where you opened the list.")
-        case .listOrderNeedsLocationBody:
-            CopyString(kind: .body, text: "Nearest first needs your location. Tap Locate Me on the map.")
-        case .listOrderFallbackBody:
-            CopyString(kind: .body, text: "Newest first for now. Nearest first needs to know where you are.")
-        case .listOrderNearestAnnouncement: CopyString(kind: .body, text: "Nearest first now.")
+        case .searchSectionLabel: CopyString(kind: .label, text: "Search")
+        case .searchResultsLabel: CopyString(kind: .label, text: "Results")
+        case .clearTextAction: CopyString(kind: .label, text: "Clear Text")
+        case .clearSearchAction: CopyString(kind: .label, text: "Clear Search")
+        case .searchResultHint: CopyString(kind: .body, text: "Shows it on the map.")
         case .photosSectionLabel: CopyString(kind: .label, text: "Photos")
         case .addPhotoAction: CopyString(kind: .label, text: "Add Photos")
         case .flagPhotoAction: CopyString(kind: .label, text: "Flag Photo")
@@ -401,7 +377,8 @@ nonisolated extension AppCopy {
         copy.text + "\u{2026}"
     }
 
-    /// The list's search-only no-matches title. `query` is user-typed and
+    /// The search-only no-matches title (the Filters sheet's Results and the
+    /// map's search-miss card). `query` is user-typed and
     /// exempt from the voice rules; the voice test checks the template with
     /// the fixture "Deli". The period sits inside the closing curly quote.
     static func noSearchMatchesTitle(_ query: String) -> CopyString {
@@ -437,7 +414,7 @@ nonisolated extension AppCopy {
 /// The number is data, so these are templates rather than cases; the voice
 /// test runs them over a fixture set covering every branch.
 nonisolated extension AppCopy {
-    /// A list row's trailing value (design D5/D7): "Around the corner",
+    /// A result row's trailing value (design D5/D7): "Around the corner",
     /// "1 block", "2 blocks", "0.6 miles", "1 mile", "2,450 miles".
     static func distanceValue(_ distance: BlockDistance) -> CopyString {
         let text = switch distance {

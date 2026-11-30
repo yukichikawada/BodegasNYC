@@ -74,8 +74,7 @@ extension MapScreenView {
             || abs(camera.pitch - settled.pitch) > 0.1
     }
 
-    /// The camera settled: recluster (held back under the List tab, where
-    /// nothing may refetch or recluster), then place labels on the result.
+    /// The camera settled: recluster, then place labels on the result.
     func cameraDidSettle(_ context: MapCameraUpdateContext, proxy: MapProxy) {
         lastVisibleRegion = context.region
         isCameraMoving = false
@@ -92,10 +91,6 @@ extension MapScreenView {
         let frame = settledFrame(measuredHeight: measured)
         lastSettledFrame = frame
         pinMotion.cameraDidSettle(camera: context.camera) // Show on Map's landing (#150), DS6
-        guard showsToolbar else {
-            pendingSettledFrame = frame
-            return
-        }
         if let frame { deliver(frame) }
         refreshPinLabels(proxy)
         addCompletion?.cameraDidSettle(center: Coordinate(context.region.center))
@@ -105,21 +100,7 @@ extension MapScreenView {
     /// Hands the view model the frame's data region (eng D2), never MapKit's
     /// pitched one, with the pitched nearby radius (design DS4).
     private func deliver(_ frame: SettledFrame) {
-        deliveredRegion = frame.dataRegion
         viewModel.regionDidSettle(frame.dataRegion, nearbyRadiusMeters: frame.nearbyRadiusMeters)
-    }
-
-    /// The Map tab is back: deliver the settle parked under the List tab,
-    /// then always recompute (items, priorities or size may have changed
-    /// while refreshes were suppressed).
-    func mapTabDidReturn(_ proxy: MapProxy) {
-        if let frame = pendingSettledFrame {
-            pendingSettledFrame = nil
-            if !frame.dataRegion.isSameCamera(as: deliveredRegion) {
-                deliver(frame)
-            }
-        }
-        refreshPinLabels(proxy)
     }
 
     /// The last settle with pitch taken out (#156 eng Shape B): the one
@@ -152,7 +133,7 @@ extension MapScreenView {
         // when it does not convert, the map cannot answer yet (before its
         // first layout, and once seen live right after a settle's
         // recluster), so the current labels stay rather than being cleared.
-        guard showsToolbar, mapSize.height > 0,
+        guard mapSize.height > 0,
               let bottom = proxy.convert(CGPoint(x: mapSize.width / 2, y: mapSize.height), from: .local)
         else { return }
         viewModel.pinLabels.placedItemsVersion = viewModel.displayItemsVersion

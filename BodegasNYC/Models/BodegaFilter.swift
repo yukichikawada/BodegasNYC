@@ -1,6 +1,7 @@
 import Foundation
 
-/// What the browse surfaces (map and list) narrow their already-fetched
+/// What the browse surfaces (the map's pins and the Filters sheet's search
+/// results) narrow their already-fetched
 /// bodegas down to: any combination of the seven data points, plus a
 /// free-text name/address search. Applied entirely client-side against the
 /// in-memory set each view model already holds — deliberately not pushed
@@ -8,8 +9,8 @@ import Foundation
 /// `currentFetchGeneration` guards stay exactly as they are.
 ///
 /// Lives alongside `BrowseMode` for the same reason it does: one concept
-/// shared by both browse screens, owned by `BrowseView` so switching tabs
-/// never loses it.
+/// shared by both view models, owned by `BrowseView` so the two never
+/// disagree.
 nonisolated struct BodegaFilter: Equatable, Sendable {
     /// One of `Bodega`'s seven yes/no data points. `allCases` order is the
     /// display order on every surface: the Filters sheet, the Add/Edit
@@ -88,8 +89,8 @@ nonisolated struct BodegaFilter: Equatable, Sendable {
 
     /// AND semantics: a bodega must satisfy *every* amenity in here.
     var requiredAmenities: Set<Amenity> = []
-    /// Raw text as typed — bound directly to `.searchable`, so it must not
-    /// be trimmed on write (the user couldn't type a space between words).
+    /// Raw text as typed, bound directly to the Filters sheet's search field
+    /// (#213), so it must not be trimmed on write (the user couldn't type a space between words).
     /// Matching and `activeCount` use `trimmedSearchText` instead.
     var searchText: String = ""
 
@@ -101,18 +102,18 @@ nonisolated struct BodegaFilter: Equatable, Sendable {
 
     var isActive: Bool { activeCount > 0 }
 
-    /// Each required amenity counts as one, plus one for a non-blank search
-    /// — what the toolbar filter button badges. Search counts because the
-    /// map tab has no search field of its own, so the badge is the only
-    /// signal there that a search from the list is still narrowing pins.
+    /// Each required amenity counts as one, plus one for a non-blank search:
+    /// what the toolbar filter button badges. Search counts because the
+    /// search field lives in the Filters sheet, so once the sheet is closed
+    /// the badge is the only signal that a search is still narrowing pins.
     var activeCount: Int {
         requiredAmenities.count + (trimmedSearchText.isEmpty ? 0 : 1)
     }
 
-    /// What the list's no-matches Clear Filters action applies (design
-    /// DD6): drops every amenity toggle but keeps the search text, so
+    /// What the Filters sheet's no-matches Clear Filters action applies
+    /// (design DD6): drops every amenity toggle but keeps the search text, so
     /// clearing filters never also throws away what the user typed (the
-    /// list's search field is right there). The map card uses
+    /// search field is right there). The map card uses
     /// `clearingForMapCard(in:)` instead.
     func clearingAmenities() -> BodegaFilter {
         var copy = self
@@ -120,10 +121,19 @@ nonisolated struct BodegaFilter: Equatable, Sendable {
         return copy
     }
 
+    /// What the map's search-miss card's Clear Search and a Filters sheet
+    /// result row apply (#213): drops the search text and keeps every Must
+    /// Have switch.
+    func clearingSearch() -> BodegaFilter {
+        var copy = self
+        copy.searchText = ""
+        return copy
+    }
+
     /// What the map's no-matches card's Clear Filters applies (#57),
     /// decided by outcome against the loaded `bodegas`: DD6's
     /// `clearingAmenities()` when that brings back at least one pin, and
-    /// otherwise `.none`. The map has no search field, so a search that
+    /// otherwise `.none`. The map has no search field of its own, so a search that
     /// on its own matches nothing would leave the card stuck after an
     /// amenities-only clear; one tap must always bring pins back.
     func clearingForMapCard(in bodegas: [Bodega]) -> BodegaFilter {

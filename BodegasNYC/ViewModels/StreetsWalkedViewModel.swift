@@ -76,8 +76,8 @@ final class StreetsWalkedViewModel {
     private(set) var motionAuthorization: MotionAuthorization
     /// The map's "No streets yet." card was closed. Deliberately not
     /// persisted: it lives here rather than on `MapScreenView` so it
-    /// survives the Map/List tab switch that rebuilds that view, and resets
-    /// on relaunch (spec #24, eng review).
+    /// survives anything that rebuilds that view, and resets on relaunch
+    /// (spec #24, eng review).
     var isEmptyBannerDismissed = false
     /// Whether any scene is in the foreground; deliveries match only then.
     var isSceneActive: Bool { !activeScenes.isEmpty }
