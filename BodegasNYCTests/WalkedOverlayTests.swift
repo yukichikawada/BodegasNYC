@@ -330,8 +330,10 @@ struct WalkedOverlayTests {
     /// `walked` is cyan #0891B2 light / #5AE3FF dark with Increase Contrast
     /// #066A85 / #A0F0FF; `pin` is Deli Green and equals `AccentColor` in
     /// both appearances; the glow tokens are the bright value in both
-    /// appearances (`pinGlow` #34C77B, `catPinGlow` #FF9F0A); and pin,
-    /// walked and catPin stay pairwise distinct in both appearances.
+    /// appearances (`pinGlow` #34C77B, `catPinGlow` #FF9F0A,
+    /// `bathroomPinGlow` #FF375F); `bathroomPin` is systemPink, #FF2D55
+    /// light / #FF375F dark (#210); and pin, walked, catPin and bathroomPin
+    /// stay pairwise distinct in both appearances.
     /// fails_when: an asset is missing, a slot is missing (it would fall
     /// back to Any) or drifts from the reviewed value, `pin` diverges from
     /// the tint, or any two of the three map colours collide.
@@ -348,6 +350,8 @@ struct WalkedOverlayTests {
         let catPin = try named("catPin")
         let pinGlow = try named("pinGlow")
         let catPinGlow = try named("catPinGlow")
+        let bathroomPin = try named("bathroomPin")
+        let bathroomPinGlow = try named("bathroomPinGlow")
         let light = colorTraits(.light, .normal)
         let dark = colorTraits(.dark, .normal)
 
@@ -358,12 +362,15 @@ struct WalkedOverlayTests {
 
         #expect(hexString(pin, light) == "0A7A43")
         #expect(hexString(pin, dark) == "34C77B")
+        #expect(hexString(bathroomPin, light) == "FF2D55")
+        #expect(hexString(bathroomPin, dark) == "FF375F")
         for traits in [light, dark] {
             #expect(hexString(pin, traits) == hexString(accent, traits))
             #expect(hexString(pinGlow, traits) == "34C77B")
             #expect(hexString(catPinGlow, traits) == "FF9F0A")
-            let mapColours = [hexString(pin, traits), hexString(walked, traits), hexString(catPin, traits)]
-            #expect(Set(mapColours).count == 3, "pin / walked / catPin collide: \(mapColours)")
+            #expect(hexString(bathroomPinGlow, traits) == "FF375F")
+            let mapColours = [pin, walked, catPin, bathroomPin].map { hexString($0, traits) }
+            #expect(Set(mapColours).count == 4, "pin / walked / catPin / bathroomPin collide: \(mapColours)")
         }
     }
 }

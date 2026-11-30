@@ -111,20 +111,51 @@ struct BodegaPinViewTests {
         #expect(selected.inner < selected.outer)
     }
 
-    /// protects=DS1's four-cell glyph rule: white on the light green, black
-    /// on the night green, black on the cat orange in both appearances; and
-    /// DS7's rule that Increase Contrast turns the glow off;
+    /// protects=DS1's glyph rule: white on the light green, black on the
+    /// night green, black on the cat orange and on the bathroom pink (#210)
+    /// in both appearances; and DS7's rule that Increase Contrast turns the
+    /// glow off;
     /// fails_when=any cell takes the other colour (white on night green is
-    /// 2.19:1, white on cat orange 2.06-2.2:1), or the glow shows under
-    /// Increase Contrast or hides at standard contrast;
+    /// 2.19:1, white on cat orange 2.06-2.2:1, white on #FF2D55 3.6:1), or
+    /// the glow shows under Increase Contrast or hides at standard contrast;
     /// no_claim=that the view reads these from the environment, or the
     /// rendered contrast over real tiles.
     @Test func glyphOnColourAndContrastRule() {
-        #expect(BodegaPinView.glyphColor(hasCat: false, colorScheme: .light) == .white)
-        #expect(BodegaPinView.glyphColor(hasCat: false, colorScheme: .dark) == .black)
-        #expect(BodegaPinView.glyphColor(hasCat: true, colorScheme: .light) == .black)
-        #expect(BodegaPinView.glyphColor(hasCat: true, colorScheme: .dark) == .black)
+        #expect(BodegaPinView.glyphColor(kind: .standard, colorScheme: .light) == .white)
+        #expect(BodegaPinView.glyphColor(kind: .standard, colorScheme: .dark) == .black)
+        #expect(BodegaPinView.glyphColor(kind: .cat, colorScheme: .light) == .black)
+        #expect(BodegaPinView.glyphColor(kind: .cat, colorScheme: .dark) == .black)
+        #expect(BodegaPinView.glyphColor(kind: .bathroom, colorScheme: .light) == .black)
+        #expect(BodegaPinView.glyphColor(kind: .bathroom, colorScheme: .dark) == .black)
         #expect(BodegaPinView.showsGlow(contrast: .standard))
         #expect(!BodegaPinView.showsGlow(contrast: .increased))
+    }
+
+    /// protects=#210's pin priority: cat first, then bathroom, then the
+    /// default, so a bodega with both keeps the cat pin; each kind's glyph
+    /// (the bathroom's is the filter's); and VoiceOver reading what the pin
+    /// shows, so a cat bodega with a bathroom reads only the cat;
+    /// fails_when=the bathroom outranks the cat, another data point picks a
+    /// pin, a glyph swaps, or a value is read for the default pin;
+    /// no_claim=how the pins look on the map (QA's light and dark captures).
+    @Test func pinKindPriority() throws {
+        #expect(PinKind(try makeTestBodega(hasCat: true, hasBathroom: true)) == .cat)
+        #expect(PinKind(try makeTestBodega(hasCat: true)) == .cat)
+        #expect(PinKind(try makeTestBodega(hasBathroom: true)) == .bathroom)
+        #expect(PinKind(try makeTestBodega()) == .standard)
+        let others = try makeTestBodega(
+            servesHotFood: true, sellsCigarettes: true, sellsBeer: true, sellsLotto: true, hasAtm: true
+        )
+        #expect(PinKind(others) == .standard)
+
+        #expect(PinKind.cat.symbolName == "cat")
+        #expect(PinKind.bathroom.symbolName == "toilet")
+        #expect(PinKind.bathroom.symbolName == BodegaFilter.Amenity.hasBathroom.systemImage)
+        #expect(PinKind.standard.symbolName == "figure.wave")
+
+        #expect(PinKind.cat.accessibilityValue == .pinHasCatValue)
+        #expect(PinKind.bathroom.accessibilityValue == .pinHasBathroomValue)
+        #expect(PinKind.standard.accessibilityValue == nil)
+        #expect(AppCopy.pinHasBathroomValue.copy.text == BodegaFilter.Amenity.hasBathroom.accessibilityLabel)
     }
 }

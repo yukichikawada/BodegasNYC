@@ -4,7 +4,8 @@ import UIKit
 /// The one pin view for every bodega on the map (spec D10, design DD3), so
 /// the pin that drops in after an add (#25) never looks different from its
 /// neighbours, and #23 has one view to hang matched geometry on. The cat is
-/// the `cat` symbol (D11), swappable for an illustration here later.
+/// the `cat` symbol (D11), swappable for an illustration here later; a
+/// bodega with a bathroom and no cat is the pink `toilet` pin (#210).
 ///
 /// Rendered inside `Annotation(_, coordinate:, anchor: .center)`: the name
 /// label is an overlay above the circle, outside its layout, so showing it
@@ -29,7 +30,8 @@ struct BodegaPinView: View {
 
     /// The blur radii of the pin glow's two layers (#154 design DS3, the
     /// probe board's values): the inner layer at 95% opacity, the outer at
-    /// 60%, in `pinGlow` or `catPinGlow`. Selected grows them with the pin.
+    /// 60%, in `pinGlow`, `catPinGlow` or `bathroomPinGlow`. Selected grows
+    /// them with the pin.
     nonisolated static func glow(isSelected: Bool) -> (inner: CGFloat, outer: CGFloat) {
         isSelected ? (10, 28) : (7, 20)
     }
@@ -39,9 +41,13 @@ struct BodegaPinView: View {
     /// (9.6:1), and black on the cat orange in both appearances (#FF9500
     /// 9.6:1, #FF9F0A 10.2:1), where white is 2.2:1 or less. An explicit
     /// rule, not `.primary`, which would flip the cat glyph to white at night.
-    nonisolated static func glyphColor(hasCat: Bool, colorScheme: ColorScheme) -> Color {
-        if hasCat { return .black }
-        return colorScheme == .dark ? .black : .white
+    /// The bathroom pink takes black in both too (#210): #FF2D55 5.8:1, where
+    /// white is 3.6:1.
+    nonisolated static func glyphColor(kind: PinKind, colorScheme: ColorScheme) -> Color {
+        switch kind {
+        case .cat, .bathroom: .black
+        case .standard: colorScheme == .dark ? .black : .white
+        }
     }
 
     /// Increase Contrast draws the pin's fill, glyph, stroke and black shadow
@@ -146,12 +152,14 @@ struct BodegaPinView: View {
             .onChange(of: phase) { dropIfNeeded() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(bodega.name)
-            .accessibilityValue(bodega.hasCat ? AppCopy.pinHasCatValue.copy.text : "")
+            .accessibilityValue(kind.accessibilityValue?.copy.text ?? "")
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
+    private var kind: PinKind { PinKind(bodega) }
+
     private var circle: some View {
-        PinCircle(hasCat: bodega.hasCat, isSelected: isSelected)
+        PinCircle(kind: kind, isSelected: isSelected)
     }
 
     private var nameLabel: some View {
@@ -182,12 +190,70 @@ struct BodegaPinView: View {
     }
 }
 
-/// The pin's chrome without a `Bodega` (#154): the 28pt circle in `pin` or
-/// `catPin`, the glyph in the fill's on-colour (design DS1), the white
-/// stroke, the black offset shadow, and the coloured glow behind it all
-/// (DS3). `BodegaPinView` draws it for every bodega and `PlacementCrosshair`
-/// draws a resting green one (DS10), so the crosshair previews exactly the
-/// pin that drops.
+/// Which of the map's three pins a bodega gets (#210): the orange cat
+/// first, then the pink bathroom, then the green default. A bodega with a
+/// cat and a bathroom shows the cat.
+nonisolated enum PinKind: Equatable, Sendable {
+    case cat
+    case bathroom
+    case standard
+
+    /// The one place the priority lives.
+    init(hasCat: Bool, hasBathroom: Bool) {
+        if hasCat {
+            self = .cat
+        } else if hasBathroom {
+            self = .bathroom
+        } else {
+            self = .standard
+        }
+    }
+
+    init(_ bodega: Bodega) {
+        self.init(hasCat: bodega.hasCat, hasBathroom: bodega.hasBathroom)
+    }
+
+    var symbolName: String {
+        switch self {
+        case .cat: "cat"
+        case .bathroom: "toilet"
+        case .standard: "figure.wave"
+        }
+    }
+
+    @MainActor var fill: Color {
+        switch self {
+        case .cat: .catPin
+        case .bathroom: .bathroomPin
+        case .standard: .pin
+        }
+    }
+
+    @MainActor var glow: Color {
+        switch self {
+        case .cat: .catPinGlow
+        case .bathroom: .bathroomPinGlow
+        case .standard: .pinGlow
+        }
+    }
+
+    /// VoiceOver's value for the pin: what the pin shows, so a cat bodega
+    /// with a bathroom reads only the cat.
+    @MainActor var accessibilityValue: AppCopy? {
+        switch self {
+        case .cat: .pinHasCatValue
+        case .bathroom: .pinHasBathroomValue
+        case .standard: nil
+        }
+    }
+}
+
+/// The pin's chrome without a `Bodega` (#154): the 28pt circle in `pin`,
+/// `catPin` or `bathroomPin` (`PinKind`), the glyph in the fill's on-colour
+/// (design DS1), the white stroke, the black offset shadow, and the coloured
+/// glow behind it all (DS3). `BodegaPinView` draws it for every bodega and
+/// `PlacementCrosshair` draws a resting green one (DS10), so the crosshair
+/// previews exactly the pin that drops.
 ///
 /// The glow is drawn after the shadow, as a background, so the black shadow
 /// is cast from the circle alone, never from the halo. It scales with the
@@ -196,7 +262,7 @@ struct BodegaPinView: View {
 /// (32pt), because a label may sit over another pin's halo but not its
 /// circle.
 struct PinCircle: View {
-    let hasCat: Bool
+    let kind: PinKind
     let isSelected: Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -204,12 +270,12 @@ struct PinCircle: View {
 
     var body: some View {
         let glow = BodegaPinView.glow(isSelected: isSelected)
-        let glowColor = hasCat ? Color.catPinGlow : Color.pinGlow
-        Image(systemName: hasCat ? "cat" : "figure.wave")
+        let glowColor = kind.glow
+        Image(systemName: kind.symbolName)
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(BodegaPinView.glyphColor(hasCat: hasCat, colorScheme: colorScheme))
+            .foregroundStyle(BodegaPinView.glyphColor(kind: kind, colorScheme: colorScheme))
             .frame(width: BodegaPinView.diameter, height: BodegaPinView.diameter)
-            .background(hasCat ? Color.catPin : Color.pin, in: Circle())
+            .background(kind.fill, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: isSelected ? 3 : 2))
             .shadow(color: .black.opacity(0.3), radius: isSelected ? 4 : 2, y: isSelected ? 2 : 1)
             .background {
@@ -252,7 +318,7 @@ struct ClusterBadge: View {
     var body: some View {
         Text("\(count)")
             .font(.caption.bold())
-            .foregroundStyle(BodegaPinView.glyphColor(hasCat: false, colorScheme: colorScheme))
+            .foregroundStyle(BodegaPinView.glyphColor(kind: .standard, colorScheme: colorScheme))
             .padding(6)
             .frame(minWidth: BodegaPinView.diameter, minHeight: BodegaPinView.diameter)
             // Opaque, so the count keeps its contrast over any tile.

@@ -113,6 +113,9 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
     case delightDismiss
     /// A pin's VoiceOver value when the bodega has a cat (design DD15).
     case pinHasCatValue
+    /// A pin's VoiceOver value when the bodega has a bathroom and no cat
+    /// (#210): the pin shows the bathroom only when it shows no cat.
+    case pinHasBathroomValue
 
     // MARK: Detail data points (#70)
 
@@ -321,6 +324,8 @@ nonisolated extension AppCopy {
         // DD15 writes it "Has a cat"; as a label it takes Title Case. VoiceOver
         // reads both the same.
         case .pinHasCatValue: CopyString(kind: .label, text: "Has a Cat")
+        // The bathroom filter's label (#210).
+        case .pinHasBathroomValue: CopyString(kind: .label, text: "Has a Bathroom")
         case .dataPointPresentValue: CopyString(kind: .label, text: "Yes")
         case .dataPointAbsentValue: CopyString(kind: .label, text: "No")
         case .duplicatePromptTitle: CopyString(kind: .title, text: "Is this one of these?")
