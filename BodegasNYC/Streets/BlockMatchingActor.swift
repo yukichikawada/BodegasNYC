@@ -47,6 +47,11 @@ actor BlockMatchingActor {
     private let generationLock = Mutex(0)
     private var gridLoad: Result<StreetGrid, Error>?
     private var store: WalkedBlockStore?
+    /// Which boroughs have streets in each grid cell (#213 PR 2, eng R6),
+    /// built once when the grid loads; `nil` until then and when it failed.
+    /// Read without queueing behind a pass (`StreetsWalkedViewModel` asks
+    /// after each one).
+    private(set) var boroughMask: BoroughCellMask?
     /// The last queued job: each new one waits for it, so passes and clears
     /// run strictly in the order they were asked for.
     private var tail: Task<Void, Never>?
@@ -210,6 +215,8 @@ actor BlockMatchingActor {
         guard case .success(let grid) = gridLoad else { return nil }
         let store = WalkedBlockStore(container: container, grid: grid)
         self.store = store
+        // Once, with the grid (#213 eng R6): the map button's scope lookup.
+        boroughMask = grid.boroughMask()
         return store
     }
 }

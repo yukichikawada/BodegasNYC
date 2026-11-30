@@ -8,11 +8,19 @@ nonisolated extension AppCopy {
     /// keeps the same contract: one case per string, an exhaustive `copy`,
     /// and `allCases` in `AppCopyVoiceTests`.
     nonisolated enum YourBlocks: CaseIterable, Hashable, Sendable {
-        /// The menu item and the sheet's title.
+        /// The sheet's title, and the map's Streets Walked button's VoiceOver
+        /// label on its progress face (#213).
         case title
-        /// The menu item's VoiceOver hint (design D11).
-        case menuHint
+        /// The progress face's VoiceOver hint (design D11, #213).
+        case buttonHint
         case newYorkCity, manhattan, brooklyn, queens, bronx, statenIsland
+        /// The map button's scope labels (#213 PR 2): one borough, or the
+        /// city when the camera shows none or more than one.
+        case newYorkCityShort, manhattanShort, brooklynShort, queensShort, bronxShort, statenIslandShort
+        /// The map button's symbol face: VoiceOver label is `StreetsWalkedIntro.title`.
+        case introButtonHint
+        /// Appended to the map button's VoiceOver value while paused.
+        case recordingPausedValue
         case footer
         /// Shown with a trailing ellipsis (`withTrailingEllipsis`), 0.5s into
         /// a first count (design D8).
@@ -33,7 +41,15 @@ nonisolated extension AppCopy {
         var copy: CopyString {
             switch self {
             case .title: CopyString(kind: .label, text: "Your Blocks")
-            case .menuHint: CopyString(kind: .body, text: "Shows blocks walked in each borough.")
+            case .buttonHint: CopyString(kind: .body, text: "Shows blocks walked in each borough.")
+            case .newYorkCityShort: CopyString(kind: .value, text: "NYC")
+            case .manhattanShort: CopyString(kind: .value, text: "MN")
+            case .brooklynShort: CopyString(kind: .value, text: "BK")
+            case .queensShort: CopyString(kind: .value, text: "QN")
+            case .bronxShort: CopyString(kind: .value, text: "BX")
+            case .statenIslandShort: CopyString(kind: .value, text: "SI")
+            case .introButtonHint: CopyString(kind: .body, text: "Explains how recording works.")
+            case .recordingPausedValue: CopyString(kind: .value, text: "Recording paused")
             case .newYorkCity: CopyString(kind: .value, text: "New York City")
             case .manhattan: CopyString(kind: .value, text: "Manhattan")
             case .brooklyn: CopyString(kind: .value, text: "Brooklyn")
@@ -77,11 +93,23 @@ nonisolated extension AppCopy {
             case .statenIsland: .statenIsland
             }
         }
+
+        /// A scope's label on the map button: MN, BK, QN, BX, SI, or NYC (`nil`).
+        static func shortPlace(_ borough: Borough?) -> YourBlocks {
+            switch borough {
+            case nil: .newYorkCityShort
+            case .manhattan: .manhattanShort
+            case .brooklyn: .brooklynShort
+            case .queens: .queensShort
+            case .bronx: .bronxShort
+            case .statenIsland: .statenIslandShort
+            }
+        }
     }
 }
 
 /// Counts are data, so these are templates; the voice test runs them over
-/// fixtures covering zero, one, the "<1%" band and a full borough.
+/// fixtures covering zero, one (the "<0.1%" band), a decimal, a whole percent and a full borough.
 nonisolated extension AppCopy {
     /// A borough row's count (design D7): "412 of 9,300 blocks",
     /// "0 of 9,300 blocks".
@@ -104,33 +132,62 @@ nonisolated extension AppCopy {
     }
 
     /// A row's one VoiceOver element (design D11): "Manhattan, 412 of 9,300
-    /// blocks, 4 percent.", "Queens, 3 of 37,882 blocks, less than 1
+    /// blocks, 4.4 percent.", "Queens, 3 of 37,882 blocks, less than 0.1
     /// percent.", or, while the first count runs, "Manhattan, counting.".
     static func yourBlocksRowLabel(_ borough: Borough?, walked: Int?, total: Int?) -> CopyString {
         let name = YourBlocks.place(borough).copy.text
         guard let walked, let total else {
-            return CopyString(kind: .body, text: "\(name), counting.")
+            return CopyString(kind: .body, text: "\(name), \(countingSpoken).")
         }
-        let percent = switch BoroughProgress.percent(walked: walked, total: total) {
-        case .lessThanOne: "less than 1 percent"
-        case .whole(let whole): "\(whole) percent"
-        }
+        let percent = spokenPercent(BoroughProgress.percent(walked: walked, total: total))
         return CopyString(kind: .body, text: "\(name), \(grouped(walked)) of \(grouped(total)) blocks, \(percent).")
     }
 
-    /// The trailing percent: rounded down, "<1%" for any nonzero count under
-    /// 1% (spec Implementation 7). A numeral with its sign, not voice: the
-    /// spoken form is in `yourBlocksRowLabel`.
+    /// The trailing percent (#213, owner decision 2026-11-30): "0%", "<0.1%",
+    /// one decimal under 10% ("3.2%"), a whole number from 10% ("10%"), all
+    /// rounded down, with a fixed "." like the app's other figures. A numeral
+    /// with its sign, not voice: the spoken form is `spokenPercent`.
     static func percentText(_ percent: BoroughProgress.Percent) -> String {
         switch percent {
-        case .lessThanOne: "<1%"
+        case .zero: "0%"
+        case .lessThanTenth: "<0.1%"
+        case .tenths(let tenths): "\(tenths / 10).\(tenths % 10)%"
         case .whole(let whole): "\(whole)%"
         }
     }
 
+    /// What VoiceOver hears for a percent: "0 percent", "less than 0.1
+    /// percent", "3.2 percent", "10 percent".
+    static func spokenPercent(_ percent: BoroughProgress.Percent) -> String {
+        switch percent {
+        case .lessThanTenth: "less than 0.1 percent"
+        default: String(percentText(percent).dropLast()) + " percent"
+        }
+    }
+
     /// What a value shows while the first count runs (design D8). A glyph,
-    /// not voice: VoiceOver hears "counting" (`yourBlocksRowLabel`).
+    /// not voice: VoiceOver hears `countingSpoken` (`yourBlocksRowLabel`,
+    /// `streetsWalkedButtonValue`).
     static let countingPlaceholder = "\u{2014}"
+
+    /// What VoiceOver hears for "—": a fragment inside a template, lowercase
+    /// mid-sentence, so not a `CopyString` of its own (the value kind never
+    /// starts lowercase).
+    static let countingSpoken = "counting"
+
+    /// The map's Streets Walked button's VoiceOver value (#213 design review,
+    /// "VoiceOver"): "Brooklyn, 3.2 percent", "New York City, counting" while
+    /// the first count runs (`percent` nil), with ", Recording paused" while
+    /// paused. A spoken list, not a sentence or a short value, so a plain
+    /// template: `AppCopyVoiceTests` holds it to the five global voice rules.
+    static func streetsWalkedButtonValue(
+        _ borough: Borough?, percent: BoroughProgress.Percent?, isPaused: Bool
+    ) -> String {
+        let place = YourBlocks.place(borough).copy.text
+        let amount = percent.map(spokenPercent) ?? countingSpoken
+        let paused = YourBlocks.recordingPausedValue.copy.text
+        return isPaused ? "\(place), \(amount), \(paused)" : "\(place), \(amount)"
+    }
 
     /// Grouped in a fixed `en_US` locale (the app is English-only): "9,300".
     private static func grouped(_ count: Int) -> String {

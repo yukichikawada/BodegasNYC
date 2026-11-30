@@ -38,7 +38,7 @@ struct YourBlocksContent: Equatable {
 
         var name: String { AppCopy.YourBlocks.place(borough).copy.text }
 
-        /// "4%", "<1%", or "—" while counting.
+        /// "4.4%", "<0.1%", "10%", or "—" while counting (#213 format).
         var percentText: String {
             guard let walked, let total else { return AppCopy.countingPlaceholder }
             return AppCopy.percentText(BoroughProgress.percent(walked: walked, total: total))

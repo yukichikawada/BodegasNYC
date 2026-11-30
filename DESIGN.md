@@ -113,7 +113,7 @@ components:
   nav-link:
     textColor: "{colors.primary}"
   browse-toolbar:                # #160, #213: the map's top bar; no Map/List switch since #213
-    order: "Filters (leading) | Locate Me, Streets Walked, Account, Add"
+    order: "Filters (leading) | Streets Walked menu (figure.walk), Account, Add"   # Locate Me moved to map-floating-buttons (#213 PR 2)
     itemColor: label             # the glass default; no tint
     scrollEdgeEffect: "none; the map's top edge is clear at every width"   # met on iOS 26; on iOS 27 the band at the top of the map is MapKit's own edge effect, no public API removes it, re-check each 27.x seed (#166)
   map-controls:                  # #156 DS7; MapKit's own glass controls, nothing joins the toolbar
@@ -121,8 +121,17 @@ components:
     placement: "MapKit's top-trailing corner inside the map, under the glass toolbar"
     compassVisibility: automatic # shows only when the heading is not north
     pitchToggleVisibility: "visible at a settled camera distance of 840 m (2 x blockZoomCameraDistance) or less and not while placing; else hidden"
-    voiceOverOrder: "toolbar, map controls, map content"
+    voiceOverOrder: "toolbar, floating buttons (top to bottom), map controls, bottom card, map content (#213)"
     label: "MapKit's own: \"2D mode\" while pitched, \"3D mode\" while level (ids ModeButton2D / ModeButton3D); the one string on the map outside AppCopy"
+  map-floating-buttons:          # #213 PR 2, design DS1, DS2, DS8; MapFloatingButtonsLayout, StreetsWalkedButtonFace
+    buttons: "Streets Walked (map.streetsWalked) above Locate Me (map.locateMe), 12pt apart, trailing edges aligned"
+    form: "52pt Liquid Glass circle for a symbol face; the text face a fixed-width glass capsule 52pt tall, as wide as its widest strings (NYC over <0.1%)"
+    material: "system Liquid Glass (.glassEffect(.regular.interactive())); label-coloured foreground, no tint, no custom shadow, no outer container"
+    text: ".caption2 semibold scope label over .footnote semibold monospacedDigit percentage, 2pt apart, centred; capped at .xxLarge with the large-content viewer (cap exception 2)"
+    scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle)"
+    placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
+    motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
+    hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
 ---
 
 # BodegasNYC
@@ -148,7 +157,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 - Operate: map, filters (with search, #213), add flow, placement card. System controls in the
   tint; glass for controls, material for the one content card. The map is the only browse surface:
   #213 removed the List tab and its Map/List switch, so the top bar is
-  `{components.browse-toolbar.order}` at every width and text size. The map's top edge is clear at
+  `{components.browse-toolbar.order}` at every width and text size. Two glass buttons float at the
+  map's bottom-trailing corner, Locate Me and Streets Walked (`{components.map-floating-buttons}`,
+  #213 PR 2). The map's top edge is clear at
   every width (`{components.browse-toolbar.scrollEdgeEffect}`). On iOS 26, the shipping OS, no scroll-edge band
   is drawn over the map. On iOS 27 the band at the top of the map (about 116 pt tall, roughly
   3 to 6% lighter than the map, ending in a hairline) is MapKit's own top-edge effect drawn inside the map, not the
@@ -206,9 +217,10 @@ corner at night; the map tiles already switch, so the chrome follows the system 
 
 **Rules:**
 - Deli Green signals "tappable" in content: buttons, links, text actions, toggles-on, the
-  selected tab. Icon and text buttons on Liquid Glass toolbars (filter, account, add, Locate Me,
+  selected tab. Icon and text buttons on Liquid Glass toolbars (filter, account, add,
   walked, `{components.browse-toolbar.itemColor}`; a sheet's
-  Cancel) take the label color, which is the iOS 26 system behavior for glass;
+  Cancel) and the map's two floating glass buttons (Locate Me and Streets Walked,
+  `{components.map-floating-buttons}`) take the label color, which is the iOS 26 system behavior for glass;
   do not force the tint on them. It is never used for a status ("open now", success, loading
   spinners). The `pin` asset carries the same green for bodega pins, cluster badges, the
   first-add legend symbol (an icon, not a control) and the placement crosshair (#154); it is a
@@ -293,7 +305,11 @@ capped at `.xxLarge` (DD16, kept by #67 design D5): past that the capsule outgro
 circle it names and block-zoom placement would hide most labels. The tradeoff is deliberate: the
 Filters sheet's search result rows, which wrap at every size and carry the distance, are the fully
 scaling way to find and compare places (the List tab was until #213; the owner accepted losing a
-full browsable list on 2026-11-30). Another exception is the exported Share a Walk picture (#177 DS2):
+full browsable list on 2026-11-30). The second cap exception is the map's floating Streets Walked
+button (#213 design DS1): its scope label and percentage scale to `.xxLarge` and stop, because the
+52pt glass capsule cannot grow without covering the map's corner; it and Locate Me show the system
+large-content viewer past the cap, and Your Blocks, one tap away, carries the same numbers at every
+size. Another exception is the exported Share a Walk picture (#177 DS2):
 its type is fixed (34 pt count, 17 pt lines, nothing under 17 pt because the image lands near
 12 pt in a message thread) and ignores the sender's Dynamic Type, appearance and Increase
 Contrast, because it is made for other people; the form around it scales fully. Hierarchy comes
@@ -329,7 +345,9 @@ at the 16pt inset.
 placement card > first-add card > recorder problem > empty state (loadFailed, noneNearby or
 noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > zoom in for
 blocks, #123 DS2, #213), comfortable on
-onboarding and detail. At block zoom the pin layer carries names (#67); the bottom-slot rule is
+onboarding and detail. The two floating buttons at the bottom-trailing corner are controls, not a
+second slot occupant: they sit beside the card when the width leaves their column free and 12pt
+above it otherwise, and never cover it (`{components.map-floating-buttons.placement}`, #213 DS8). At block zoom the pin layer carries names (#67); the bottom-slot rule is
 unchanged. The map is never replaced by a results screen: search results are rows in the Filters
 sheet, and a row flies the map to its pin (#213); detail zooms out of its pin.
 
@@ -491,8 +509,10 @@ the glass toolbar; nothing joins the toolbar (#160). The compass keeps MapKit's 
 the heading is not north). The pitch toggle is the way back from the tilt and the explicit 3D
 action: shown at a settled camera distance of 840 m or less (twice the landing's) and never while
 placing (a pitch there would slide the crosshair's ground point), hidden otherwise, so a wide view
-is never pitched by it. VoiceOver reads the toolbar, then the map controls, then the map's
-content; the toggle's label is MapKit's, the one string on the map outside `AppCopy`. Rotating to
+is never pitched by it. VoiceOver reads the toolbar, then the floating buttons top to bottom, then
+the bottom card (title, body, action, close), then the map, with MapKit's controls read first inside
+it (they are part of MapKit's own element tree, so they cannot sit between the buttons and the
+card), then the map's content (#213 design review); the toggle's label is MapKit's, the one string on the map outside `AppCopy`. Rotating to
 landscape while pitched may drop the labels (the level ratio is per map height); the toggle or
 the next level landing brings them back (DS8).
 
@@ -655,16 +675,20 @@ Done once one photo is up; with an unsent caption it asks "Discard N photos?". T
 trailing button. When it closes, the new thumbnails insert at the front of the gallery and it
 scrolls to its leading edge.
 
-**Your Blocks sheet** (`YourBlocksSheet`, #108 PR 2, D7, D8, D11): opened by Your Blocks, the first
-item of the Streets Walked menu (hint "Shows blocks walked in each borough."); opening it brings the
+**Your Blocks sheet** (`YourBlocksSheet`, #108 PR 2, D7, D8, D11): opened by the map's floating
+Streets Walked button whenever it shows a percentage or a failed count (`{components.map-floating-buttons}`,
+VoiceOver label "Your Blocks", hint "Shows blocks walked in each borough."; the Streets Walked menu's
+first item until #213 PR 2); opening it brings the
 counts up to date and loads the street data even with no history. Inset-grouped `List`, inline title
 "Your Blocks", Done, `.medium` and `.large` (`.large` only at accessibility sizes), opaque
 (`systemGroupedBackground`) at both detents, because the counts are `textMuted` data lines, which
 belong on opaque surfaces only, and iOS 26 otherwise draws a `.medium` sheet as glass. Section 1 is
 New York City, "412 blocks" with "of 99,360" in `textMuted`; section 2 is Manhattan, Brooklyn,
 Queens, Bronx, Staten Island, each "412 of 9,300 blocks" in `.subheadline` `textMuted` under the
-name in `.body`, the percent trailing in `.body`, all monospaced digits. The percent rounds down;
-any nonzero count under 1% shows "<1%". Rows stack at accessibility sizes and otherwise use
+name in `.body`, the percent trailing in `.body`, all monospaced digits. The percent format (#213,
+owner decision 2026-11-30, shared with the floating button): 0 walked "0%"; a nonzero count under
+0.1% "<0.1%"; under 10% one decimal rounded down ("3.2%"); from 10% a whole number rounded down
+("10%"); computed in integers and printed with a fixed ".". Rows stack at accessibility sizes and otherwise use
 `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display register, no cyan (the sheet
 is numbers, not the overlay). Footer: "A block counts once you've walked most of it. Your walks stay
 on this phone unless you share one." (#177), plus "Recording is off. Your blocks stay." (or, while paused, "Recording is paused. Your
@@ -678,10 +702,10 @@ recount keeps the last counts; zero adds "Walk somewhere. This fills in on its o
 while paused).
 Someone already recording whose Motion & Fitness was never asked gets an Allow Motion Access row;
 after a denial it is Open Settings. VoiceOver: each row is one element, "Manhattan, 412 of 9,300
-blocks, 4 percent."; "<1%" reads "less than 1 percent", "—" reads "counting".
+blocks, 4.4 percent."; "<0.1%" reads "less than 0.1 percent", "—" reads "counting".
 
 **Your Walks sheet** (`YourWalksSheet`, `WalkCalendarView`, `WalkDayView`, `WalkProgressChart`, #170
-PR 1 and PR 2, DS1 to DS8): opened by Your Walks, directly under Your Blocks in the Streets Walked menu
+PR 1 and PR 2, DS1 to DS8): opened by Your Walks, the first item of the Streets Walked menu since #213 PR 2
 (hint "Shows the days you walked and your progress."). `NavigationStack`, inline title "Your Walks" (a
 tap on it scrolls to the current month), Done, `.large` only, opaque `systemGroupedBackground`, bare
 ground, no card around the grid or the chart, no display register. Under the title a segmented
@@ -861,7 +885,7 @@ recorded exception for this exported image only: #154 DS11 declined a wordmark o
 and that stands; the picture travels without a link in PR 1, so without the name it is anonymous.
 `AppCopy` still never names the app; the name is a constant in `SharedWalkCard`.
 
-**Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the Streets Walked menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives under Streets Walked, the walking figure in the map's toolbar." in `textMuted`; `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the Streets Walked toolbar control after a manual close. Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
+**Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the map's floating Streets Walked button while it shows its symbol face, no history and no recording, #213 PR 2, which retired the menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives on the map, bottom corner. Recording is under Settings, the gear." in `textMuted` (#213 DS7; the gear arrives with #213 PR 3); `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the floating Streets Walked button after a manual close (the Streets Walked menu when the button is hidden for room). Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
 
 **Walk history file** (#180, `MapScreenView+WalkHistoryFile.swift`, `MapScreenView+WalkHistoryImport.swift`,
 `WalkHistoryImportSheet`, design DS1 to DS6, D1 to D14): the Streets Walked menu gains an untitled
@@ -972,8 +996,10 @@ on the card and in the popover it is `.primary` (#95 D11).
 ## Do's and Don'ts
 
 - Do: take every string from `AppCopy`; new copy gets a case and passes the voice test.
-- Do: use Dynamic Type text styles; cap only the pin label (`.xxLarge`).
-- Do: keep one floating object in the map's bottom slot; use the precedence list.
+- Do: use Dynamic Type text styles; cap only the pin label and the floating Streets Walked button's
+  text (`.xxLarge`, the second with the large-content viewer, #213 DS1).
+- Do: keep one floating object in the map's bottom slot; use the precedence list. The floating
+  buttons move clear of it (beside or 12pt above, #213 DS8) and are never a second card.
 - Do: give every object with mass a spring and every content swap a 0.25s ease-in-out.
 - Do: read `accessibilityReduceMotion` and degrade to fades; keep the camera pan.
 - Don't: use Deli Green for anything but controls and bodega pins, or any color for status.
@@ -991,7 +1017,9 @@ on the card and in the popover it is `.primary` (#95 D11).
   advance 0.3s, onboarding exit 0.35s); `easeOut` 0.15 to 0.2s for small state flips.
 - **Duration:** micro 0.15s, short 0.25s, medium 0.3 to 0.4s, long 0.5 to 0.6s (camera pans);
   camera flights over three zoom levels 0.9s.
-- **Locate Me (#84, #156):** a precise fix (100 m or better) flies the camera to the block-zoom
+- **Locate Me (#84, #156; a floating glass button at the map's bottom-trailing corner since #213 PR
+  2, `{components.map-floating-buttons}`, same symbol, pulse, action and label; "the toolbar
+  symbol" below is that button's):** a precise fix (100 m or better) flies the camera to the block-zoom
   camera (`BodegaMapViewModel.blockZoomCamera`): `blockZoomCameraDistance` 420 m, heading kept,
   pitched 55°, centred about 74 m screen-down of the fix like Show on Map's so the dot lands in
   the upper half (26% from the map's top on the iPhone 17 Pro simulator; a level landing uses
@@ -1045,9 +1073,9 @@ on the card and in the popover it is `.primary` (#95 D11).
 - **Transitions (#23):** the map stays mounted through every presentation; it is never rebuilt.
   Values live in `BrowseMotion`. (The List tab's slide and the Map/List switch's toolbar motion left
   with the List in #213.)
-  - Browse toolbar (`{components.browse-toolbar}`): the toolbar never animates on its own; Locate
-    Me and Streets Walked stay in it at every width. Left to right:
-    `{components.browse-toolbar.order}`.
+  - Browse toolbar (`{components.browse-toolbar}`): the toolbar never animates on its own; every
+    control stays in it at every width. Left to right: `{components.browse-toolbar.order}`. Locate
+    Me is not in it since #213 PR 2: it floats at the map's corner (`{components.map-floating-buttons}`).
   - Placement: the crosshair lands with the pin's spring (0.5s, bounce 0.35, from 0.6 scale) and
     the card enters through the bottom slot (move with opacity, 0.25s ease-in-out); the tip
     appears at +0.3s. Leaving: tip dismissed, card leaves through the slot, crosshair fades 0.15s.
@@ -1131,3 +1159,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-24 | #194 Bathroom as the seventh data point: `has_bathroom` boolean, defaulted false, decoded strictly like the other six; Bathroom last on every surface, after ATM, captioned "Bathroom" with `toilet`, VoiceOver "Has a Bathroom"; yes means a bathroom a customer can use, staff-only does not count, and describes the amenity, not whether it works today; the struck-through caption stays the absent cue (no `toilet.slash`); the detail points keep `ViewThatFits`, seven columns while they fit and stacked rows otherwise, with no layout change; onboarding page 2 body lists "bathroom"; rollback keeps the column | Repeats #141 eng D5 to D9 and design DS1 to DS7, so no fresh review pass. The four surfaces already derive from `BodegaFilter.Amenity`; one shape cue keeps the seven points reading alike; a drop would break installed strict-decoding builds |
 | 2026-11-27 | #196 data points grid (design DS1 to DS12): a third form between the one row and the stacked rows, a `Grid` of four over three in amenity order, chosen by `ViewThatFits` (row, grid, stacked; accessibility sizes stacked); columns as wide as their widest cell, cells centred, grid on the leading inset at its natural width, no placeholder in the empty slot; 16pt columns, 12pt rows (the DS5 check at xxxLarge found a struck-through first-row caption reads with its own symbol, so 12pt stays), 4pt symbol to caption; row and grid captions one line at their ideal width so nothing squeezes; symbols in a `.caption2`-scaled slot so captions share a baseline; no animation. Measured: grid on 375pt from Large through xxxLarge, on 402pt from xLarge through xxxLarge, row at Large on 402pt and 440pt and below Large on 375pt | Seven points stacked on most phones and text sizes after #194 (about 220pt where the row took about 60pt); the owner took option 2 and every recommended item in `/plan-design-review` (Codex and an independent Claude pass). Equal quarter-width columns were rejected (they stop fitting "Bathroom" at xxxLarge on 375pt) |
 | 2026-11-30 | #213 PR 1 the List goes, search moves into Filters (owner 2026-11-30; eng R1, R3, R4; design DS4, DS5): the List tab, the Map/List switch in all three forms, the list slide, List Order, `DistancesTip` and `browse_tab_switched` are removed, and the top bar is Filters (leading), then Locate Me, Streets Walked, Account, Add; the Filters sheet is Search (a field, "Name or address"), Results while the text is not empty, Must Have; results are `BodegaRow`s from a fetch of every bodega, honouring the whole filter, nearest first with a fix and newest first without, with loading (0.5 s), match, search-miss, Must Have miss and failed states; a row clears the text, closes the sheet and flies to the pin through Show on Map's event; the map gains a search-miss card (Clear Search, only when the search matches nothing anywhere) and a load-failed card (Retry, no close) at the empty-state rank | The top bar carried six controls; the list duplicated the map. After Locate Me the map holds only nearby bodegas, so search needs its own fetch (eng R1); without the list nothing else recovered a failed first load (eng R3) |
+| 2026-11-30 | #213 PR 2 floating buttons (eng R2, R6; design DS1, DS2, DS7, DS8 and the face table): Locate Me leaves the top bar (now Filters | Streets Walked menu, Account, Add) for a 52pt glass circle at the map's bottom-trailing corner, with a Streets Walked button 12pt above it, 16pt from the trailing safe area, on the card's baseline or 12pt above a card under their column, hidden during placement and the first add, the Streets Walked button also when under 44pt would remain below MapKit's controls; the Streets Walked button is `figure.walk` (or the paused problem's symbol) opening the intro with no history and no recording, else a fixed-width glass capsule with the scope (MN, BK, QN, BX, SI, NYC from a per-cell borough mask on camera settle) over that scope's percentage, opening Your Blocks (the problem's symbol replaces the scope while paused, "—" while counting, `figure.walk` when the count failed); its text caps at `.xxLarge` with the large-content viewer (the second cap exception); the percent format becomes "0%", "<0.1%", one decimal under 10%, whole from 10%, all rounded down; the menu loses Your Blocks and How Streets Walked Works; the intro's find-it-later line names the map corner and the gear; VoiceOver reads the toolbar, the buttons, the bottom card, then the map | The Streets Walked menu held nine items of mixed weight and Your Blocks needed an entry point before the menu dissolves in PR 3 (eng R4 sequencing); most histories read "<1%" under whole percents, so one decimal makes walking visible (owner 2026-11-30) |

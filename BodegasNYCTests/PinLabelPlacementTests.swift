@@ -69,13 +69,19 @@ struct PinLabelPlacementTests {
 
         var clusterSide: (Int) -> CGFloat = { _ in BodegaMapViewModel.itemObstacleSide }
 
-        func labelled(isBlockZoom: Bool = true, priority: [Bodega.ID] = [], onlyPriority: Bool = false) -> Set<UUID> {
+        func labelled(
+            isBlockZoom: Bool = true,
+            priority: [Bodega.ID] = [],
+            onlyPriority: Bool = false,
+            screenObstacles: [CGRect] = []
+        ) -> Set<UUID> {
             BodegaMapViewModel.labelledPinIDs(
                 items: items,
                 points: points,
                 isBlockZoom: isBlockZoom,
                 priorityIDs: priority,
                 onlyPriority: onlyPriority,
+                screenObstacles: screenObstacles,
                 clusterObstacleSide: clusterSide,
                 labelSize: PinLabelPlacementTests.testLabelSize
             )
@@ -96,6 +102,22 @@ struct PinLabelPlacementTests {
     ])
     func blockZoomHysteresis(heightMeters: Double, wasBlockZoom: Bool, expected: Bool) {
         #expect(BodegaMapViewModel.isBlockZoom(heightMeters: heightMeters, wasBlockZoom: wasBlockZoom) == expected)
+    }
+
+    // MARK: The floating buttons' rail (#213 PR 2)
+
+    /// protects=the map's floating buttons are an obstacle: a label that would print under the rail is dropped,
+    /// one clear of it is kept, and a priority label keeps its label regardless; fails_when=a label draws under
+    /// the buttons, the rail blocks labels it does not touch, or a held pin loses its label; no_claim=that the
+    /// measured rail frame matches the drawn glass (live QA).
+    @Test func theFloatingRailBlocksLabelsUnderIt() throws {
+        var fixture = Fixture()
+        let under = try fixture.pin(1, at: CGPoint(x: 340, y: 600))
+        let clear = try fixture.pin(2, at: CGPoint(x: 100, y: 300))
+        let rail = CGRect(x: 300, y: 540, width: 86, height: 116)
+        #expect(fixture.labelled(screenObstacles: [rail]) == [clear.id])
+        #expect(fixture.labelled() == [under.id, clear.id])
+        #expect(fixture.labelled(priority: [under.id], screenObstacles: [rail]) == [under.id, clear.id])
     }
 
     // MARK: isNear (eng D3)

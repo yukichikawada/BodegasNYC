@@ -51,6 +51,8 @@ final class StreetsWalkedViewModel {
     /// a count in progress (design D8: no "No streets yet." while counting
     /// with no prior blocks).
     private(set) var hasCounted = false
+    /// The map button's scope lookup (#213 eng R6, `+MapButton.swift`).
+    var boroughMask: BoroughCellMask?
     /// Show on Map (eng R11): persisted, on by default, independent of
     /// recording and Clear History.
     var isOverlayVisible: Bool {
@@ -335,6 +337,7 @@ final class StreetsWalkedViewModel {
             try? await Task.sleep(for: firstCountRetryDelay)
             if matcher.generation == generation { outcome = await matcher.catchUp() }
         }
+        await collectBoroughMask()
         // A Clear History that landed meanwhile owns the state now.
         guard matcher.generation == generation else {
             if countState == .counting { countState = hasCounted ? .ready : .idle }

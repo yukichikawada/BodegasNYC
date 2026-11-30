@@ -4,8 +4,8 @@ import UIKit
 
 /// The Streets Walked intro (#126, design D3 to D8): the intro's fourth page,
 /// as a sheet over the map. `MapScreenView` presents it once, the first time
-/// the map is quiet after onboarding, and again from the Streets Walked
-/// menu's "How Streets Walked Works".
+/// the map is quiet after onboarding, and again from the map's floating
+/// Streets Walked button while it shows its symbol face (#213 PR 2).
 ///
 /// `.large` only on opaque `systemBackground` (D5): the onboarding page's
 /// composition at its compact 16pt top inset, `.catPin` 44pt `figure.walk`

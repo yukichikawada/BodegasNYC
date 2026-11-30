@@ -46,19 +46,26 @@ struct YourBlocksTests {
 
     // MARK: Percent and counts
 
-    /// protects: the trailing percent rounds down to a whole number, and any
-    /// nonzero count under 1% reads "<1%" (spec Implementation 7).
-    /// fails_when: 0 walked shows "<1%", 1 of 9,300 shows "0%", 4.99% rounds
-    /// up to "5%", or a full borough is not "100%".
-    /// no_claim: the font or alignment of the value (live QA screenshots).
-    @Test func percentRoundsDownWithALessThanOneBand() {
+    /// protects=the percent format (#213 owner decision, AC 10): 0 walked
+    /// "0%", a nonzero count under 0.1% "<0.1%", one decimal rounded down
+    /// under 10%, a whole number rounded down from 10%, with a "." decimal;
+    /// fails_when=0 of 9,300 is not "0%", 5 of 99,360 is not "<0.1%", 300 of
+    /// 9,300 is not "3.2%", 1,000 of 9,300 is not "10%", 9.99% rounds up to
+    /// "10%", or a full borough is not "100%"; no_claim=the font or alignment
+    /// of the value (live QA screenshots), a locale's decimal separator (the
+    /// app prints "." in every locale by design).
+    @Test func percentFormatBoundaries() {
         let cases: [(Int, Int, String)] = [
             (0, 9_300, "0%"),
-            (1, 9_300, "<1%"),
-            (92, 9_300, "<1%"),
-            (93, 9_300, "1%"),
-            (464, 9_300, "4%"),
-            (499, 10_000, "4%"),
+            (5, 99_360, "<0.1%"),
+            (1, 9_300, "<0.1%"),
+            (9, 9_300, "<0.1%"),
+            (10, 9_300, "0.1%"),
+            (300, 9_300, "3.2%"),
+            (929, 9_300, "9.9%"),
+            (999, 10_000, "9.9%"),
+            (1_000, 10_000, "10%"),
+            (1_000, 9_300, "10%"),
             (9_299, 9_300, "99%"),
             (9_300, 9_300, "100%"),
             (0, 0, "0%")
@@ -81,8 +88,8 @@ struct YourBlocksTests {
         let content = Self.content(progress: Self.progress([.manhattan: 412, .queens: 600]))
         #expect(content.citywide.walked == 1_012)
         #expect(content.citywide.total == 99_360)
-        // 1,012 / 99,360 = 1.02%; the borough percents average 1.0%.
-        #expect(content.citywide.percentText == "1%")
+        // 1,012 / 99,360 = 1.02%; the five borough percents average 1.2%.
+        #expect(content.citywide.percentText == "1.0%")
         let parts = AppCopy.citywideBlockCountParts(walked: 412, total: 99_360)
         #expect(parts.walked == "412 blocks")
         #expect(parts.total == "of 99,360")
@@ -193,18 +200,19 @@ struct YourBlocksTests {
     // MARK: VoiceOver (design D11)
 
     /// protects: each row is one element reading "Manhattan, 412 of 9,300
-    /// blocks, 4 percent."; "<1%" reads "less than 1 percent"; "—" reads
-    /// "counting" (design D11).
-    /// fails_when: VoiceOver hears "<1%", "—", "4%", or the parts as
+    /// blocks, 4.4 percent."; "<0.1%" reads "less than 0.1 percent", a whole
+    /// percent "10 percent"; "—" reads "counting" (design D11, #213).
+    /// fails_when: VoiceOver hears "<0.1%", "—", "4.4%", or the parts as
     /// separate elements' text.
     /// no_claim: that VoiceOver groups the row (the view's
     /// `.accessibilityElement(children: .ignore)`; the UI test reads it).
     @Test func voiceOverLabels() {
-        let counted = Self.content(progress: Self.progress([.manhattan: 412, .brooklyn: 3]))
-        #expect(counted.boroughs[0].accessibilityLabel == "Manhattan, 412 of 9,300 blocks, 4 percent.")
-        #expect(counted.boroughs[1].accessibilityLabel == "Brooklyn, 3 of 23,462 blocks, less than 1 percent.")
+        let counted = Self.content(progress: Self.progress([.manhattan: 412, .brooklyn: 3, .bronx: 1_400]))
+        #expect(counted.boroughs[0].accessibilityLabel == "Manhattan, 412 of 9,300 blocks, 4.4 percent.")
+        #expect(counted.boroughs[1].accessibilityLabel == "Brooklyn, 3 of 23,462 blocks, less than 0.1 percent.")
         #expect(counted.boroughs[2].accessibilityLabel == "Queens, 0 of 37,882 blocks, 0 percent.")
-        #expect(counted.citywide.accessibilityLabel == "New York City, 415 of 99,360 blocks, less than 1 percent.")
+        #expect(counted.boroughs[3].accessibilityLabel == "Bronx, 1,400 of 13,987 blocks, 10 percent.")
+        #expect(counted.citywide.accessibilityLabel == "New York City, 1,815 of 99,360 blocks, 1.8 percent.")
         let counting = Self.content(countState: .counting, hasCounted: false, progress: [])
         #expect(counting.boroughs[4].accessibilityLabel == "Staten Island, counting.")
         #expect(counting.citywide.accessibilityLabel == "New York City, counting.")

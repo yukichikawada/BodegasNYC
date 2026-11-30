@@ -3,7 +3,8 @@ import Foundation
 // MARK: - Streets Walked intro sheet (#126 design D7)
 
 nonisolated extension AppCopy {
-    /// The Streets Walked intro sheet and its menu row. A nested enum like
+    /// The Streets Walked intro sheet (reopened from the map's floating
+    /// button since #213 PR 2). A nested enum like
     /// `YourBlocks`: `AppCopy`'s body sits at SwiftLint's type length. Reused
     /// from elsewhere: `startRecordingAction`, `doneAction`,
     /// `YourBlocks.recordingPaused`, `YourBlocks.openSettings`, and the
@@ -26,8 +27,6 @@ nonisolated extension AppCopy {
         /// The status line on reopen while recording (`textMuted`).
         case recordingOn
         case notNowAction
-        /// The Streets Walked menu row that reopens the sheet.
-        case menuItem
 
         var copy: CopyString {
             switch self {
@@ -68,11 +67,10 @@ nonisolated extension AppCopy {
             case .findItLater:
                 CopyString(
                     kind: .body,
-                    text: "It lives under Streets Walked, the walking figure in the map's toolbar."
+                    text: "It lives on the map, bottom corner. Recording is under Settings, the gear."
                 )
             case .recordingOn: CopyString(kind: .body, text: "Recording is on.")
             case .notNowAction: CopyString(kind: .label, text: "Not Now")
-            case .menuItem: CopyString(kind: .label, text: "How Streets Walked Works")
             }
         }
     }

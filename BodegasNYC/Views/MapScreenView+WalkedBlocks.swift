@@ -86,21 +86,20 @@ extension MapScreenView {
 
     // MARK: Menu actions (design D5, D6, D11)
 
-    /// The Streets Walked toolbar menu (design D5): Your Blocks, Your Walks
-    /// (#170) and How Streets Walked Works (#126), Show on Map, Start/Stop
-    /// Recording, Export History… and Import History… (#180), Clear
-    /// History…, each in its own section. VoiceOver returns here after the intro closes (#126 design D8).
+    /// The Streets Walked toolbar menu (design D5): Your Walks (#170), Show
+    /// on Map, Start/Stop Recording, Export History… and Import History…
+    /// (#180), Clear History…, each in its own section. Your Blocks and the
+    /// intro open from the map's floating button since #213 PR 2.
     @ToolbarContentBuilder
     var streetsWalkedToolbarItem: some ToolbarContent {
         if let streetsWalkedViewModel {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    // Your Blocks and How Streets Walked Works moved to the
+                    // map's floating button (#213 PR 2).
                     Section {
-                        Button(AppCopy.YourBlocks.title.copy.text) { streetsSheet = .yourBlocks }
-                            .accessibilityHint(AppCopy.YourBlocks.menuHint.copy.text)
                         Button(AppCopy.YourWalks.title.copy.text) { streetsSheet = .yourWalks }
                             .accessibilityHint(AppCopy.YourWalks.menuHint.copy.text)
-                        Button(AppCopy.StreetsWalkedIntro.menuItem.copy.text) { presentStreetsWalkedIntro() }
                     }
                     Section {
                         Toggle(

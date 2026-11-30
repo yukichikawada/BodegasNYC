@@ -70,12 +70,13 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertEqual(result, .completed, message)
     }
 
-    /// protects=at the largest accessibility text size in landscape the top bar still shows every control this
-    /// PR leaves (Filters | Locate Me, Streets Walked, Account, Add, in that trailing order), none dropped or
-    /// folded into an overflow menu, and no Map/List switch exists in portrait or landscape (#213 AC 1, the
-    /// toolbar-fit assertion of the retired #160 eng D3 test); fails_when=a control is missing or out of order, or
-    /// any form of the switch (principal, trailing, a "List" button) is present; no_claim=overlap or truncation
-    /// (screenshots), other widths and sizes, the Duo.
+    /// protects=at the largest accessibility text size in landscape the top bar still shows every control
+    /// (Filters | Streets Walked, Account, Add, in that trailing order since #213 PR 2 moved Locate Me to the
+    /// map's corner), none dropped or folded into an overflow menu, Locate Me is not in it, and no Map/List
+    /// switch exists in portrait or landscape (#213 AC 1, the toolbar-fit assertion of the retired #160 eng D3
+    /// test); fails_when=a control is missing or out of order, Locate Me is back in the bar, or any form of the
+    /// switch (principal, trailing, a "List" button) is present; no_claim=overlap or truncation (screenshots),
+    /// other widths and sizes, the Duo, the floating buttons at AX5 (FloatingButtonsUITests, live QA).
     @MainActor
     func testTopBarKeepsEveryControlAndNoModeSwitchAtAccessibilitySizeInLandscape() throws {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
@@ -87,8 +88,11 @@ final class FiltersSearchUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["Filters"].firstMatch.waitForExistence(timeout: 10), "AX5 landscape: no Filters")
-        let order = ["Locate Me", "Streets Walked", "Account", "Add Bodega"]
-        let buttons = order.map { app.buttons[$0].firstMatch }
+        // Scoped to the bar: with no history the floating button is also labelled "Streets Walked".
+        let bar = app.navigationBars.firstMatch
+        XCTAssertFalse(bar.buttons["Locate Me"].exists, "AX5 landscape: Locate Me is still in the top bar")
+        let order = ["Streets Walked", "Account", "Add Bodega"]
+        let buttons = order.map { bar.buttons[$0].firstMatch }
         for (label, button) in zip(order, buttons) {
             XCTAssertTrue(button.exists, "AX5 landscape: \(label) is missing from the top bar")
         }

@@ -60,7 +60,7 @@ nonisolated extension UITestFixtures {
     /// Manhattan segment in the bundle between 80 and 200 m long, end to
     /// end at 1.4 m/s with fixes at most 10 m apart, finishing an hour
     /// before `now`. It walks exactly one block, so Your Blocks reads
-    /// "Manhattan, 1 of 9,300 blocks, less than 1 percent."
+    /// "Manhattan, 1 of 9,300 blocks, less than 0.1 percent."
     /// (`YourBlocksTests` checks that against the bundle).
     static func walkedBlockFixture(grid: StreetGrid, now: Date) -> [WalkedPointSnapshot] {
         guard let index = fixtureBlocks(grid: grid, count: 1).first else { return [] }

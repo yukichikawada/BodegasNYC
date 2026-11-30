@@ -2,10 +2,16 @@ import Foundation
 
 /// Walked blocks out of a borough's total (#108 spec Implementation 5).
 nonisolated struct BoroughProgress: Sendable, Equatable, Identifiable {
-    /// How the percentage reads: rounded down to a whole number, except a
-    /// nonzero count under 1% (spec Implementation 7).
+    /// How the percentage reads (#213, owner decision 2026-11-30): 0 walked
+    /// is `zero`; a nonzero count under 0.1% is `lessThanTenth`; under 10%
+    /// one decimal, rounded down, carried in tenths of a percent
+    /// (`tenths(32)` is 3.2%); from 10% a whole number, rounded down.
     nonisolated enum Percent: Sendable, Equatable {
-        case lessThanOne
+        case zero
+        case lessThanTenth
+        /// Tenths of a percent, 1 to 99.
+        case tenths(Int)
+        /// A whole percent, 10 to 100.
         case whole(Int)
     }
 
@@ -19,10 +25,14 @@ nonisolated struct BoroughProgress: Sendable, Equatable, Identifiable {
         Self.percent(walked: walked, total: total)
     }
 
+    /// In integers (`walked * 1000 / total`, per mille rounded down), so no
+    /// floating-point rounding ever lifts 9.99% to "10%".
     static func percent(walked: Int, total: Int) -> Percent {
-        guard total > 0, walked > 0 else { return .whole(0) }
-        let whole = walked * 100 / total
-        return whole == 0 ? .lessThanOne : .whole(whole)
+        guard total > 0, walked > 0 else { return .zero }
+        let perMille = walked * 1_000 / total
+        if perMille == 0 { return .lessThanTenth }
+        if perMille < 100 { return .tenths(perMille) }
+        return .whole(perMille / 10)
     }
 }
 

@@ -91,6 +91,10 @@ extension MapScreenView {
         let frame = settledFrame(measuredHeight: measured)
         lastSettledFrame = frame
         pinMotion.cameraDidSettle(camera: context.camera) // Show on Map's landing (#150), DS6
+        // The floating button's scope, on the near field (#213 spec 3).
+        floatingButtonScope.cameraDidSettle(
+            region: frame?.dataRegion ?? context.region, mask: streetsWalkedViewModel?.boroughMask
+        )
         if let frame { deliver(frame) }
         refreshPinLabels(proxy)
         addCompletion?.cameraDidSettle(center: Coordinate(context.region.center))
@@ -173,6 +177,8 @@ extension MapScreenView {
             points: points,
             isBlockZoom: true,
             priorityIDs: labelPriorityIDs,
+            // The floating buttons' rail (#213 PR 2), in the map's own space.
+            screenObstacles: floatingRailObstacle.map { [$0] } ?? [],
             contentSize: contentSize
         )
     }

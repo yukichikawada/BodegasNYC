@@ -189,13 +189,16 @@ nonisolated extension BodegaMapViewModel {
     /// candidate nor an obstacle. `labelSize` returns the capsule size for a
     /// name; `clusterObstacleSide` the badge's obstacle side for a count. With
     /// `onlyPriority` (the first add's drop, design D11) only the priority
-    /// pins are returned.
+    /// pins are returned. `screenObstacles` are rects in the same space as
+    /// `points` that no non-priority label may cover: the map's floating
+    /// buttons (#213 PR 2).
     static func labelledPinIDs(
         items: [MapDisplayItem],
         points: [String: CGPoint],
         isBlockZoom: Bool,
         priorityIDs: [Bodega.ID],
         onlyPriority: Bool = false,
+        screenObstacles: [CGRect] = [],
         clusterObstacleSide: (Int) -> CGFloat = { _ in itemObstacleSide },
         labelSize: (String) -> CGSize
     ) -> Set<Bodega.ID> {
@@ -231,7 +234,8 @@ nonisolated extension BodegaMapViewModel {
             let padded = rect.insetBy(dx: -labelClearance, dy: -labelClearance)
             let hitsLabel = keptRects.contains { $0.intersects(padded) }
             let hitsCircle = obstacles.contains { $0.id != bodega.id.uuidString && $0.rect.intersects(rect) }
-            guard !hitsLabel, !hitsCircle else { continue }
+            let hitsScreen = screenObstacles.contains { $0.intersects(rect) }
+            guard !hitsLabel, !hitsCircle, !hitsScreen else { continue }
             kept.insert(bodega.id)
             keptRects.append(rect)
         }
@@ -284,6 +288,7 @@ extension BodegaMapViewModel {
         points: [String: CGPoint],
         isBlockZoom: Bool,
         priorityIDs: [Bodega.ID],
+        screenObstacles: [CGRect] = [],
         contentSize: UIContentSizeCategory
     ) {
         let ids = Self.labelledPinIDs(
@@ -292,6 +297,7 @@ extension BodegaMapViewModel {
             isBlockZoom: isBlockZoom,
             priorityIDs: priorityIDs,
             onlyPriority: highlightedBodegaID != nil,
+            screenObstacles: screenObstacles,
             clusterObstacleSide: { pinLabels.clusterObstacleSide(count: $0, contentSize: contentSize) },
             labelSize: { pinLabels.labelSize(for: $0, contentSize: contentSize) }
         )

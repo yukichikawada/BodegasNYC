@@ -162,6 +162,13 @@ nonisolated extension StreetGrid {
 
     func borough(for index: Int) -> Borough { boroughs[index] }
 
+    /// Which boroughs have streets in each lookup cell (#213 PR 2, eng R6),
+    /// over the same cells `nearestSegment` uses. A full pass over the
+    /// cells: built once, by `BlockMatchingActor`, off the main actor.
+    func boroughMask() -> BoroughCellMask {
+        cells.boroughMask { vertex in boroughs[Int(vertexSegment[vertex])] }
+    }
+
     func polyline(for index: Int) -> [Coordinate] {
         (Int(vertexStarts[index]) ..< Int(vertexStarts[index + 1])).map {
             Coordinate(latitude: latitudes[$0], longitude: longitudes[$0])

@@ -211,10 +211,10 @@ struct BlockMatchingActorTests {
     }
 
     /// protects: per-borough counts come from walked masks only, totals from
-    /// the header, and the percent reads floor or "<1%" (spec
-    /// Implementation 7).
+    /// the header, and the percent case is zero, under a tenth, tenths
+    /// under 10% or whole from 10%, all floored (#213).
     /// fails_when: a 5-tenth block counts, a borough total is off, the
-    /// percent rounds up, or a nonzero count under 1% shows 0%.
+    /// percent rounds up, or a nonzero count under 0.1% reads zero.
     /// no_claim: the sheet's copy (#108 PR 2).
     @Test func progressMath() {
         let grid = StreetGrid(segments: [
@@ -229,14 +229,17 @@ struct BlockMatchingActorTests {
         #expect(summary.progress.first { $0.borough == .queens }?.walked == 1)
         #expect(summary.citywide.walked == 2 && summary.citywide.total == 3)
 
-        #expect(BoroughProgress.percent(walked: 0, total: 9_300) == .whole(0))
-        #expect(BoroughProgress.percent(walked: 1, total: 9_300) == .lessThanOne)
-        #expect(BoroughProgress.percent(walked: 92, total: 9_300) == .lessThanOne)
-        #expect(BoroughProgress.percent(walked: 93, total: 9_300) == .whole(1))
-        #expect(BoroughProgress.percent(walked: 412, total: 9_300) == .whole(4))
+        // #213: zero, under 0.1%, tenths under 10%, whole from 10%, all floored.
+        #expect(BoroughProgress.percent(walked: 0, total: 9_300) == .zero)
+        #expect(BoroughProgress.percent(walked: 1, total: 9_300) == .lessThanTenth)
+        #expect(BoroughProgress.percent(walked: 9, total: 9_300) == .lessThanTenth)
+        #expect(BoroughProgress.percent(walked: 10, total: 9_300) == .tenths(1))
+        #expect(BoroughProgress.percent(walked: 412, total: 9_300) == .tenths(44))
+        #expect(BoroughProgress.percent(walked: 929, total: 9_300) == .tenths(99))
+        #expect(BoroughProgress.percent(walked: 930, total: 9_300) == .whole(10))
         #expect(BoroughProgress.percent(walked: 9_299, total: 9_300) == .whole(99))
         #expect(BoroughProgress.percent(walked: 9_300, total: 9_300) == .whole(100))
-        #expect(BoroughProgress.percent(walked: 0, total: 0) == .whole(0))
+        #expect(BoroughProgress.percent(walked: 0, total: 0) == .zero)
     }
 }
 
