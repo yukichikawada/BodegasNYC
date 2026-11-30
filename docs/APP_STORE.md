@@ -236,6 +236,12 @@ things" paragraph with the release that carries it. What's New for 1.1.0:
 >
 > The map now tilts when you zoom in to block level, and your whole walk history is drawn on it.
 
+1.2.0 (build 7, tag `v1.2.0-7`) was submitted on 2026-11-30 through the same
+API with the What's New text above, the "seven things" description and the
+App Review notes as written here. It is set to manual release: once Apple
+approves it, release it from App Store Connect (or switch the version to
+automatic release while it waits).
+
 ## How it was filled
 
 App Store Connect has no API for creating the app record, the App Privacy
