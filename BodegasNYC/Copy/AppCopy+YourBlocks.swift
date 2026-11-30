@@ -137,7 +137,7 @@ nonisolated extension AppCopy {
     static func yourBlocksRowLabel(_ borough: Borough?, walked: Int?, total: Int?) -> CopyString {
         let name = YourBlocks.place(borough).copy.text
         guard let walked, let total else {
-            return CopyString(kind: .body, text: "\(name), counting.")
+            return CopyString(kind: .body, text: "\(name), \(countingSpoken).")
         }
         let percent = spokenPercent(BoroughProgress.percent(walked: walked, total: total))
         return CopyString(kind: .body, text: "\(name), \(grouped(walked)) of \(grouped(total)) blocks, \(percent).")
@@ -166,8 +166,28 @@ nonisolated extension AppCopy {
     }
 
     /// What a value shows while the first count runs (design D8). A glyph,
-    /// not voice: VoiceOver hears "counting" (`yourBlocksRowLabel`).
+    /// not voice: VoiceOver hears `countingSpoken` (`yourBlocksRowLabel`,
+    /// `streetsWalkedButtonValue`).
     static let countingPlaceholder = "\u{2014}"
+
+    /// What VoiceOver hears for "—": a fragment inside a template, lowercase
+    /// mid-sentence, so not a `CopyString` of its own (the value kind never
+    /// starts lowercase).
+    static let countingSpoken = "counting"
+
+    /// The map's Streets Walked button's VoiceOver value (#213 design review,
+    /// "VoiceOver"): "Brooklyn, 3.2 percent", "New York City, counting" while
+    /// the first count runs (`percent` nil), with ", Recording paused" while
+    /// paused. A spoken list, not a sentence or a short value, so a plain
+    /// template: `AppCopyVoiceTests` holds it to the five global voice rules.
+    static func streetsWalkedButtonValue(
+        _ borough: Borough?, percent: BoroughProgress.Percent?, isPaused: Bool
+    ) -> String {
+        let place = YourBlocks.place(borough).copy.text
+        let amount = percent.map(spokenPercent) ?? countingSpoken
+        let paused = YourBlocks.recordingPausedValue.copy.text
+        return isPaused ? "\(place), \(amount), \(paused)" : "\(place), \(amount)"
+    }
 
     /// Grouped in a fixed `en_US` locale (the app is English-only): "9,300".
     private static func grouped(_ count: Int) -> String {

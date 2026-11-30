@@ -139,13 +139,10 @@ struct StreetsWalkedButtonFace: Equatable {
     /// paused" while paused; a paused symbol face reads "Recording paused";
     /// any other symbol face has no value.
     var accessibilityValue: String {
-        let paused = AppCopy.YourBlocks.recordingPausedValue.copy.text
         guard case .progress(_, let percent) = face else {
-            return pausedProblem == nil ? "" : paused
+            return pausedProblem == nil ? "" : AppCopy.YourBlocks.recordingPausedValue.copy.text
         }
-        let place = AppCopy.YourBlocks.place(scope).copy.text
-        let amount = percent.map(AppCopy.spokenPercent) ?? "counting"
-        return pausedProblem == nil ? "\(place), \(amount)" : "\(place), \(amount), \(paused)"
+        return AppCopy.streetsWalkedButtonValue(scope, percent: percent, isPaused: pausedProblem != nil)
     }
 }
 

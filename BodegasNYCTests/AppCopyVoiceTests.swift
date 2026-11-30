@@ -117,6 +117,7 @@ struct AppCopyVoiceTests {
         }
         + [120, 140, 141].map { AppCopy.captionCount($0, limit: 140) }
         + AppCopy.YourBlocks.allCases.map(\.copy)
+        + AppCopy.MapButtons.allCases.map(\.copy)
         + AppCopy.Recorder.allCases.map(\.copy)
         + AppCopy.StreetsWalkedIntro.allCases.map(\.copy)
         + AppCopy.Account.allCases.map(\.copy)
@@ -580,6 +581,31 @@ struct AppCopyVoiceTests {
         )
         #expect(AppCopy.startRecordingAction.copy == CopyString(kind: .label, text: "Start Recording"))
         #expect(Intro.allCases.count == 12)
+    }
+
+    /// protects=the map's Streets Walked button's spoken value (#213 PR 2), a list template rather than a
+    /// `CopyString`, keeps the five global voice rules for every place, every percent case, counting and paused,
+    /// and reads exactly as the design review wrote it; fails_when=a value carries an em dash (the "—" glyph
+    /// leaking into speech), an exclamation, "we" or the app's name, or the counting and paused forms drift;
+    /// no_claim=the kind-shape rules (a spoken list is neither a sentence nor a short value), VoiceOver's
+    /// own pronunciation.
+    @Test func streetsWalkedButtonValueKeepsTheGlobalRules() {
+        let global: [VoiceRule] = [.noExclamation, .noEmoji, .noFirstPersonPlural, .noAppName, .noEmDash]
+        let percents: [BoroughProgress.Percent?] = [nil, .zero, .lessThanTenth, .tenths(32), .whole(10)]
+        for place in Self.yourBlocksPlaces {
+            for percent in percents {
+                for isPaused in [false, true] {
+                    let text = AppCopy.streetsWalkedButtonValue(place, percent: percent, isPaused: isPaused)
+                    let copy = CopyString(kind: .body, text: text)
+                    #expect(global.allSatisfy { $0.passes(copy) }, "\(text)")
+                }
+            }
+        }
+        #expect(AppCopy.streetsWalkedButtonValue(.brooklyn, percent: .tenths(32), isPaused: false)
+            == "Brooklyn, 3.2 percent")
+        #expect(AppCopy.streetsWalkedButtonValue(nil, percent: nil, isPaused: true)
+            == "New York City, counting, Recording paused")
+        #expect(AppCopy.MapButtons.locateMe.copy == CopyString(kind: .label, text: "Locate Me"))
     }
 
     @Test func placementCardTitleIsAShortSentence() {

@@ -97,7 +97,12 @@ final class SharedWalkUITests: XCTestCase {
         // since #213 PR 2 (the menu row before).
         let yourBlocks = app.buttons["map.streetsWalked"]
         XCTAssertTrue(yourBlocks.waitForExistence(timeout: 10), "the floating Streets Walked button never appeared")
-        XCTAssertEqual(yourBlocks.label, "Your Blocks", "with history the button does not open Your Blocks")
+        // The label is "Streets Walked" until the seeded history is read.
+        let opensYourBlocks = expectation(for: NSPredicate(format: "label == %@", "Your Blocks"), evaluatedWith: yourBlocks)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [opensYourBlocks], timeout: 10), .completed,
+            "with history the button does not open Your Blocks: \"\(yourBlocks.label)\""
+        )
         yourBlocks.tap()
         let row = app.descendants(matching: .any)["yourBlocks.row.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Your Blocks never opened")
