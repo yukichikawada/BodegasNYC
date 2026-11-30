@@ -52,10 +52,11 @@ final class BodegasNYCUITests: XCTestCase {
     }
 
     /// protects: on a map that has never shown the Streets Walked intro, with recording off, the sheet presents on
-    /// its own; Not Now closes it with no permission prompt; the menu's How Streets Walked Works reopens it; a
-    /// swipe down closes it (#126 AC1, AC7, AC8).
+    /// its own; Not Now closes it with no permission prompt; the map's floating Streets Walked button reopens it
+    /// (since #213 PR 2, which retired the menu's How Streets Walked Works row); a swipe down closes it (#126
+    /// AC1, AC7, AC8).
     /// fails_when: the sheet never appears, Not Now or the swipe leaves it up, Not Now shows a system location
-    /// alert, or the menu has no How Streets Walked Works row.
+    /// alert, or the floating button does not reopen it.
     /// no_claim: the 1.5 s timing, the gate's other inputs (unit tests), that it shows only once across launches
     /// (the argument domain overrides the persisted flag), Start Recording's prompts (live QA), the layout. The
     /// pinned device's on-disk walk store is assumed empty and recording off (`-streetsWalked.isTrackingEnabled NO`).
@@ -72,13 +73,10 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(headline.waitForNonExistence(timeout: 5), "Not Now left the intro up")
         XCTAssertFalse(app.alerts.firstMatch.exists, "Not Now raised an alert")
 
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), "Streets Walked menu never appeared")
-        menu.tap()
-        let howItWorks = app.buttons["How Streets Walked Works"].firstMatch
-        XCTAssertTrue(howItWorks.waitForExistence(timeout: 5), "the menu has no How Streets Walked Works")
-        howItWorks.tap()
-        XCTAssertTrue(headline.waitForExistence(timeout: 5), "the menu row did not reopen the intro")
+        let button = app.buttons["map.streetsWalked"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the floating Streets Walked button never appeared")
+        button.tap()
+        XCTAssertTrue(headline.waitForExistence(timeout: 5), "the floating button did not reopen the intro")
 
         // A drag from the sheet's title bar to the bottom of the screen (a
         // plain swipeDown on the bar did not move the sheet, 2026-10-29).
@@ -219,33 +217,27 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertFalse(failureBody.exists, "failure body stayed after a successful retry")
     }
 
-    /// protects: Streets Walked → Your Blocks opens the sheet, and a walk seeded by `-UITestWalkedBlocks` (one
-    /// real Manhattan block from the bundle, in an in-memory store) is counted, matched and shown as one VoiceOver
-    /// element per row: "Manhattan, 1 of 9,300 blocks, less than 1 percent." and the city row likewise (#108
-    /// PR 2, design D5, D7, D11).
-    /// fails_when: the menu has no Your Blocks, the sheet never opens, the count never lands, the row is not a
-    /// single element with that label, or Done leaves the sheet up.
+    /// protects: the map's floating Streets Walked button opens Your Blocks (the menu row before #213 PR 2), and
+    /// a walk seeded by `-UITestWalkedBlocks` (one real Manhattan block from the bundle, in an in-memory store) is
+    /// counted, matched and shown as one VoiceOver element per row: "Manhattan, 1 of 9,300 blocks, less than 0.1
+    /// percent." and the city row likewise (#108 PR 2, design D5, D7, D11; #213 percent format).
+    /// fails_when: the button does not open Your Blocks, the count never lands, the row is not a single element
+    /// with that label, or Done leaves the sheet up.
     /// no_claim: the layout, colors, detents or the 0.5s counting line (screenshots, live QA); the bundle's
     /// totals (StreetGridTests); that the fixture walks one block (YourBlocksTests).
     @MainActor
     func testYourBlocksShowsTheSeededManhattanBlock() throws {
         let app = launchWithFixtures(["-UITestWalkedBlocks"])
-
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
-        menu.tap()
-        let yourBlocks = app.buttons["Your Blocks"].firstMatch
-        XCTAssertTrue(yourBlocks.waitForExistence(timeout: 5), "the menu has no Your Blocks")
-        yourBlocks.tap()
+        openYourBlocks(app)
 
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
         XCTAssertTrue(manhattan.waitForExistence(timeout: 10), "the sheet never showed a Manhattan row")
         XCTAssertTrue(
-            waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 1 percent.", timeout: 20),
+            waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
             "Manhattan row reads \"\(manhattan.label)\""
         )
         let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        XCTAssertEqual(city.label, "New York City, 1 of 99,360 blocks, less than 1 percent.")
+        XCTAssertEqual(city.label, "New York City, 1 of 99,360 blocks, less than 0.1 percent.")
 
         app.buttons["Done"].tap()
         XCTAssertTrue(manhattan.waitForNonExistence(timeout: 5), "Done left the sheet up")
@@ -608,16 +600,23 @@ final class BodegasNYCUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done left the import sheet up")
 
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), "Streets Walked menu never appeared")
-        menu.tap()
-        app.buttons["Your Blocks"].firstMatch.tap()
+        openYourBlocks(app)
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
         XCTAssertTrue(manhattan.waitForExistence(timeout: 10), "Your Blocks never showed a Manhattan row")
         XCTAssertTrue(
-            waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 1 percent.", timeout: 20),
+            waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
             "Manhattan row reads \"\(manhattan.label)\""
         )
+    }
+
+    /// Your Blocks through the map's floating Streets Walked button (#213 PR 2): with history it shows the
+    /// progress face, labelled "Your Blocks", and opens the sheet.
+    @MainActor
+    private func openYourBlocks(_ app: XCUIApplication) {
+        let button = app.buttons["map.streetsWalked"]
+        XCTAssertTrue(button.waitForExistence(timeout: 20), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the button reads \"\(button.label)\"")
+        button.tap()
     }
 
     /// Cancels a confirmation dialog: its Cancel button, or, where iOS 26 shows it as a popover from the toolbar

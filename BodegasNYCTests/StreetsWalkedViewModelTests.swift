@@ -16,6 +16,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import SwiftData
 import Testing
 
@@ -612,6 +613,32 @@ struct StreetsWalkedViewModelTests {
         #expect(try harness.context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
         #expect(harness.loads.loads == 0)
         #expect(harness.viewModel.hasHistory)
+    }
+
+    /// protects=#213 eng R6: the matcher builds the borough mask when the grid loads and the view model holds
+    /// it after the first pass, so the map can recompute its scope; it is nil before any pass (no history, the
+    /// grid never loads) and when the grid fails to load; fails_when=the mask never reaches the view model,
+    /// loads the grid for someone who never opted in, or appears from a failed load; no_claim=the map's
+    /// recompute on arrival (MapFloatingButtonsTests) and the bundled data's masks.
+    @Test func theBoroughMaskArrivesWithTheFirstPass() async throws {
+        let harness = try makeHarness()
+        await harness.viewModel.refreshWalkedBlocks()
+        #expect(harness.viewModel.boroughMask == nil)
+        #expect(harness.loads.loads == 0)
+        try F.seed(Self.blockWalk, in: harness.context)
+        await harness.viewModel.refreshWalkedBlocks()
+        let mask = try #require(harness.viewModel.boroughMask)
+        let block = F.coordinate(x: 50, y: 0)
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: block.latitude, longitude: block.longitude),
+            span: MKCoordinateSpan(latitudeDelta: 0.001, longitudeDelta: 0.001)
+        )
+        #expect(mask.scope(for: region) == .manhattan)
+
+        let failing = try makeHarness(gridLoads: false)
+        try F.seed(Self.blockWalk, in: failing.context)
+        await failing.viewModel.refreshWalkedBlocks()
+        #expect(failing.viewModel.boroughMask == nil)
     }
 
     /// protects: coming back to the foreground catches up on fixes saved in

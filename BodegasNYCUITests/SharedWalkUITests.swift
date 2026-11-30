@@ -93,11 +93,11 @@ final class SharedWalkUITests: XCTestCase {
     func testALinkWaitsForAnOpenSheet() throws {
         let app = launch(["-UITestWalkedBlocks", "-UITestOpenURL", Self.validLink, "-UITestOpenURLDelay", "12"])
         let launched = Date()
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), "Streets Walked menu never appeared")
-        menu.tap()
-        let yourBlocks = app.buttons["Your Blocks"].firstMatch
-        XCTAssertTrue(yourBlocks.waitForExistence(timeout: 5), "the menu has no Your Blocks")
+        // Your Blocks opens from the map's floating Streets Walked button
+        // since #213 PR 2 (the menu row before).
+        let yourBlocks = app.buttons["map.streetsWalked"]
+        XCTAssertTrue(yourBlocks.waitForExistence(timeout: 10), "the floating Streets Walked button never appeared")
+        XCTAssertEqual(yourBlocks.label, "Your Blocks", "with history the button does not open Your Blocks")
         yourBlocks.tap()
         let row = app.descendants(matching: .any)["yourBlocks.row.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Your Blocks never opened")

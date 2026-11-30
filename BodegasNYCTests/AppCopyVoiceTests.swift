@@ -301,10 +301,11 @@ struct AppCopyVoiceTests {
         [AppCopy.sharedWalkDates(first: walk.firstDay, last: walk.lastDay), AppCopy.sharedWalkLinkTitle(walk)]
     }
 
-    /// (walked, total) for Your Blocks (#108 PR 2): zero, one, the "<1%"
-    /// band, a whole percent, grouped thousands, a full borough.
+    /// (walked, total) for Your Blocks (#108 PR 2, #213): zero, one (the
+    /// "<0.1%" band), one decimal, a whole percent from 10%, grouped
+    /// thousands, a full borough.
     static let yourBlocksFixtures: [(Int, Int)] = [
-        (0, 9_300), (1, 9_300), (412, 9_300), (12_345, 99_360), (9_300, 9_300)
+        (0, 9_300), (1, 9_300), (412, 9_300), (1_000, 9_300), (12_345, 99_360), (9_300, 9_300)
     ]
 
     /// The city (`nil`), then every borough.
@@ -558,13 +559,19 @@ struct AppCopyVoiceTests {
     }
 
     /// protects=the Streets Walked intro's labels and headings are design
-    /// D7's words and kinds (the UI test finds the sheet and the menu row by
-    /// them, #126); fails_when=a label, the headline or the heading drifts
-    /// or changes kind; no_claim=the body paragraphs' wording (the content
-    /// table in StreetsWalkedIntroTests) and the rendered sheet.
+    /// D7's words and kinds (the UI test finds the sheet by them, #126), and
+    /// the find-it-later line is #213 design DS7's exact words now that the
+    /// menu row is gone (the floating button reopens it); fails_when=a label,
+    /// the headline, the heading or the find-it-later line drifts or changes
+    /// kind; no_claim=the other body paragraphs' wording (the content table in
+    /// StreetsWalkedIntroTests) and the rendered sheet.
     @Test func streetsWalkedIntroLabelsMatchTheDesignTable() {
         typealias Intro = AppCopy.StreetsWalkedIntro
-        #expect(Intro.menuItem.copy == CopyString(kind: .label, text: "How Streets Walked Works"))
+        #expect(
+            Intro.findItLater.copy == CopyString(
+                kind: .body, text: "It lives on the map, bottom corner. Recording is under Settings, the gear."
+            )
+        )
         #expect(Intro.notNowAction.copy == CopyString(kind: .label, text: "Not Now"))
         #expect(Intro.title.copy == CopyString(kind: .label, text: "Streets Walked"))
         #expect(Intro.headline.copy == CopyString(kind: .title, text: "The blocks you walk, drawn in."))
@@ -572,7 +579,7 @@ struct AppCopyVoiceTests {
             Intro.permissionHeading.copy == CopyString(kind: .title, text: "Recording needs location set to Always.")
         )
         #expect(AppCopy.startRecordingAction.copy == CopyString(kind: .label, text: "Start Recording"))
-        #expect(Intro.allCases.count == 13)
+        #expect(Intro.allCases.count == 12)
     }
 
     @Test func placementCardTitleIsAShortSentence() {
