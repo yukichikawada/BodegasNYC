@@ -606,6 +606,10 @@ struct AppCopyVoiceTests {
         #expect(AppCopy.streetsWalkedButtonValue(nil, percent: nil, isPaused: true)
             == "New York City, counting, Recording paused")
         #expect(AppCopy.MapButtons.locateMe.copy == CopyString(kind: .label, text: "Locate Me"))
+        // #213 PR 3: the gear's label, the toggle's new name (DS6), the status line.
+        #expect(AppCopy.MapButtons.settings.copy == CopyString(kind: .label, text: "Settings"))
+        #expect(AppCopy.showBlocksToggle.copy == CopyString(kind: .label, text: "Show Blocks"))
+        #expect(AppCopy.YourBlocks.recordingOn.copy == CopyString(kind: .body, text: "Recording is on."))
     }
 
     @Test func placementCardTitleIsAShortSentence() {

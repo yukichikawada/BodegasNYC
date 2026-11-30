@@ -1,19 +1,20 @@
 //
-//  AccountMenuUITests.swift
+//  SettingsVersionUITests.swift
 //  BodegasNYCUITests
 //
-//  The Account menu's version row (#191), on the `-UITestFixtures` seam:
-//  no network and no session, so the menu is the signed-out one.
+//  The version row (#191), in the Settings menu since #213 PR 3 (the Account
+//  menu before), on the `-UITestFixtures` seam: no network and no session, so
+//  the menu is the signed-out one.
 //
 
 import XCTest
 
-final class AccountMenuUITests: XCTestCase {
+final class SettingsVersionUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    /// protects: signed out, the Account menu shows the installed version under Privacy Policy, VoiceOver hears
+    /// protects: signed out, the Settings menu (the Account menu before #213 PR 3) shows the installed version under Privacy Policy, VoiceOver hears
     /// "Version <version>, build <build>" with this build's values (#191 AC 1, AC 2, AC 4).
     /// fails_when: the row is missing, sits above Privacy Policy, reads the parenthesised form to VoiceOver, or
     /// carries a version or build other than the bundle's.
@@ -21,7 +22,7 @@ final class AccountMenuUITests: XCTestCase {
     /// (capture). The expected values come from this test bundle's Info.plist, which the project builds from the
     /// same MARKETING_VERSION and CURRENT_PROJECT_VERSION as the app target; a bump to one target alone fails here.
     @MainActor
-    func testVersionRowIsInTheSignedOutAccountMenu() throws {
+    func testVersionRowIsInTheSignedOutSettingsMenu() throws {
         let app = XCUIApplication()
         app.launchArguments += [
             "-UITestFixtures",
@@ -30,13 +31,13 @@ final class AccountMenuUITests: XCTestCase {
         ]
         app.launch()
 
-        let account = app.buttons["Account"].firstMatch
-        XCTAssertTrue(account.waitForExistence(timeout: 20), "the Account menu never appeared")
-        account.tap()
+        let settings = app.navigationBars.firstMatch.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), "the Settings menu never appeared")
+        settings.tap()
         XCTAssertTrue(app.buttons["Sign In"].firstMatch.waitForExistence(timeout: 5), "the menu is not signed out")
 
         let row = app.descendants(matching: .any)["account.version"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the Account menu has no version row")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the Settings menu has no version row")
 
         let info = Bundle(for: Self.self).infoDictionary
         let version = try XCTUnwrap(info?["CFBundleShortVersionString"] as? String)

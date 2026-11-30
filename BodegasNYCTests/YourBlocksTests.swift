@@ -178,6 +178,35 @@ struct YourBlocksTests {
         #expect(Self.content().showsPausedSettingsRow == false)
     }
 
+    /// protects=the status section's line and action (#213 PR 3, design
+    /// review "Your Blocks status row"): recording reads on with Stop
+    /// Recording, off reads off with Start Recording, paused reads paused with
+    /// Open Settings where Settings can fix it and no action when restricted,
+    /// in every count phase; fails_when=a state shows another line, an action
+    /// that does not change it, or a restricted pause offers Settings;
+    /// no_claim=the rendering or the actions' effects (SettingsMenuUITests).
+    @Test func statusSectionFollowsTheRecordingState() {
+        typealias Status = YourBlocksStatus
+        #expect(Self.content(isRecording: true).status == Status(line: .recording, action: .stopRecording))
+        #expect(Self.content(isRecording: false).status == Status(line: .off, action: .startRecording))
+        #expect(
+            Self.content(isRecording: false, pausedProblem: .needsAlways).status
+                == Status(line: .paused, action: .openSettings)
+        )
+        #expect(
+            Self.content(isRecording: false, pausedProblem: .restricted).status
+                == Status(line: .paused, action: nil)
+        )
+        for countState in [StreetsWalkedViewModel.CountState.unavailable, .failed] {
+            let failed = Self.content(countState: countState, hasCounted: false, isRecording: true)
+            #expect(YourBlocksSheet.failureLine(failed.phase) != nil)
+            #expect(failed.status == Status(line: .recording, action: .stopRecording))
+        }
+        #expect(YourBlocksSheet.statusLine(.recording) == .recordingOn)
+        #expect(YourBlocksSheet.statusLine(.off) == .recordingOff)
+        #expect(YourBlocksSheet.statusLine(.paused) == .recordingPaused)
+    }
+
     // MARK: Motion row (design D6, eng R6)
 
     /// protects: the Motion row asks only someone already recording who was
