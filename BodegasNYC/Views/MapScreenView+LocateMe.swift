@@ -225,16 +225,6 @@ extension MapScreenView {
     /// one MapKit camera update, so the follow inherits pitch 0.
     nonisolated static let levelBeforeFollowDelay: Duration = .milliseconds(150)
 
-    /// The toolbar glyph, pulsing while a fix is awaited (design D1).
-    var locateMeLabel: some View {
-        Label {
-            Text("Locate Me")
-        } icon: {
-            Image(systemName: "location")
-                .symbolEffect(.pulse, isActive: isLocating)
-        }
-    }
-
     // MARK: Pure decisions (unit-tested)
 
     /// Design D6: Locate Me is ignored while a new pin is pending or

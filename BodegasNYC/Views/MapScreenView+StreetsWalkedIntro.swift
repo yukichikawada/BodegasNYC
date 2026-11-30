@@ -62,7 +62,7 @@ extension MapScreenView {
         presentStreetsWalkedIntro()
     }
 
-    /// Both ways in, automatic and the menu row: marks the intro seen, then
+    /// Both ways in, automatic and the floating button: marks the intro seen, then
     /// presents (eng D4).
     func presentStreetsWalkedIntro() {
         StreetsWalkedIntro.present(&showingStreetsWalkedIntro, firstRunState: firstRunState)
@@ -71,8 +71,9 @@ extension MapScreenView {
     /// Not Now, Done, swipe-down and Start Recording all end here. Only a
     /// Start Recording tap, with recording still off, runs the menu's exact
     /// path, after the sheet is gone so the system prompt never stacks on
-    /// it (AC6, AC7). A manual close returns VoiceOver to the Streets Walked
-    /// control (design D8); after Start Recording the system alert takes it.
+    /// it (AC6, AC7). A manual close returns VoiceOver to the floating
+    /// Streets Walked button (design D8, #213), or the menu when the button
+    /// is hidden for room; after Start Recording the system alert takes it.
     private func streetsWalkedIntroDidDismiss() {
         let starts = StreetsWalkedIntro.startAfterDismiss(
             pending: introStartsRecording,
@@ -81,6 +82,9 @@ extension MapScreenView {
         introStartsRecording = false
         if starts {
             Task { await toggleStreetsWalked() }
+        } else if floatingPlacement.showsStreetsWalked, !hidesFloatingButtons {
+            // The floating button the intro opens from (#213 PR 2).
+            isStreetsWalkedButtonFocused = true
         } else {
             isStreetsWalkedMenuFocused = true
         }

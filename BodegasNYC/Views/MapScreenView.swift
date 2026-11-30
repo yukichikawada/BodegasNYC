@@ -20,7 +20,7 @@ struct MapScreenView: View {
     /// Extra bottom padding that keeps the card 8pt above the map's
     /// attribution row (Apple Maps logo + Legal, ~16pt measured, fixed at
     /// every text size) rather than on top of it (#58).
-    private static let attributionClearance: CGFloat = 24
+    static let attributionClearance: CGFloat = 24
 
     let viewModel: BodegaMapViewModel
     @Binding var cameraPosition: MapCameraPosition
@@ -63,6 +63,14 @@ struct MapScreenView: View {
     @State var introStartsRecording = false
     @Environment(SharedWalkInbox.self) var sharedWalkInbox: SharedWalkInbox? // presents before the intro (#177)
     @AccessibilityFocusState var isStreetsWalkedMenuFocused: Bool
+    /// The floating buttons (#213 PR 2, `MapScreenView+FloatingButtons.swift`):
+    /// the scope, the bottom slot's height and the map's safe size they are
+    /// placed from, the rail's frame (a pin-label obstacle), and focus.
+    @State var floatingButtonScope = MapButtonScope()
+    @State var bottomSlotHeight: CGFloat = 0
+    @State var floatingAreaSize: CGSize = .zero
+    @State var floatingRailFrame: CGRect?
+    @AccessibilityFocusState var isStreetsWalkedButtonFocused: Bool
     /// This window's identity for the view model's scene count (#123 eng R5).
     @State var streetsSceneToken = StreetsWalkedViewModel.SceneToken.make()
     @Environment(\.scenePhase) var scenePhase
@@ -138,7 +146,7 @@ struct MapScreenView: View {
 
     /// The bottom slot's one occupant: the placement card while placing,
     /// else the card `MapBottomCard.select` picks, else nothing.
-    private var bottomSlot: BrowseMotion.BottomSlot {
+    var bottomSlot: BrowseMotion.BottomSlot {
         BrowseMotion.BottomSlot.select(isPlacing: isPlacingBodega, card: bottomCardContent)
     }
 
@@ -185,6 +193,8 @@ struct MapScreenView: View {
                 // must stay visible; VoiceOver still reads it after the map's
                 // content (DD15).
                 .overlay(alignment: .bottom) { bottomSlotLayer(proxy) }
+                // Above the card in VoiceOver order, after the top bar (#213).
+                .overlay { floatingButtonsLayer(proxy) }
                 .overlay {
                     PlacementCrosshair(
                         isPlacing: isPlacingBodega,
@@ -193,6 +203,9 @@ struct MapScreenView: View {
                         point: $crosshairPoint
                     )
                 }
+                // The overlays share the Map's frame, so this space is the
+                // Map's own `.local` space (the rail's pin-label obstacle).
+                .coordinateSpace(.named(Self.mapSpace))
         }
         // No keyboard (the Filters sheet's search, the add form) ever
         // resizes the map under it.
@@ -213,6 +226,7 @@ struct MapScreenView: View {
             // Innermost in the trailing group, before Account and Add (#23).
             mapToolbarItems
         }
+        .onChange(of: streetsWalkedViewModel?.boroughMask != nil) { maskDidArrive() }
         // Clear History's confirmation is in `MapScreenView+WalkHistoryFile.swift` (#180 DS3).
     }
 
@@ -312,18 +326,6 @@ struct MapScreenView: View {
     }
 }
 
-// MARK: - Card actions (#57, #213)
-
-extension MapScreenView {
-    /// What the bottom cards ask of `BrowseView`, which owns the filter and
-    /// the search view model.
-    struct CardActions {
-        var clearFilters: () -> Void = {}
-        var clearSearch: () -> Void = {}
-        var retryLoad: () -> Void = {}
-    }
-}
-
 // MARK: - Bottom slot, placement and map toolbar (#23)
 
 // In an extension (same file, so the private state stays private) to keep the
@@ -357,9 +359,12 @@ extension MapScreenView {
             }
         }
         .padding(.bottom, Self.attributionClearance)
+        // The floating buttons rise above a card under their column (DS8).
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomSlotHeight = $0 }
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: bottomSlot)
-        // An overlay is otherwise read before the map's content.
-        .accessibilitySortPriority(-1)
+        // After the floating buttons, before the map's content (#213 design
+        // review, VoiceOver).
+        .accessibilitySortPriority(1)
     }
 
     /// The close: the recorder card hides for its problem (DS5); the
@@ -384,15 +389,9 @@ extension MapScreenView {
         isPlacingBodega = false
     }
 
+    /// Locate Me left the top bar for the map's corner (#213 PR 2).
     @ToolbarContentBuilder
     private var mapToolbarItems: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                Task { await locateMe() }
-            } label: {
-                locateMeLabel
-            }
-        }
         streetsWalkedToolbarItem
     }
 }
