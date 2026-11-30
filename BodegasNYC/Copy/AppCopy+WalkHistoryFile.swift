@@ -7,7 +7,7 @@ nonisolated extension AppCopy {
     /// review's copy table. No string names the app (design D4); the file's
     /// own name is `WalkHistoryFile.fileNamePrefix`, outside `AppCopy`.
     nonisolated enum HistoryFile: CaseIterable, Hashable, Sendable {
-        /// The Streets Walked menu item, shown through `menuItemWithEllipsis`
+        /// The Settings menu item (#213), shown through `menuItemWithEllipsis`
         /// (it opens a confirmation, design D11).
         case exportMenuItem
         /// The menu item's VoiceOver hint.

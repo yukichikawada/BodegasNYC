@@ -11,7 +11,7 @@ nonisolated extension AppCopy {
     nonisolated enum Account: CaseIterable, Hashable, Sendable {
         /// The toolbar menu item, shown through `menuItemWithEllipsis`
         /// (DS1: it opens a sheet, and "Account…" would read doubled inside
-        /// the Account menu).
+        /// the Settings menu).
         case menuItem
         case title
         case signOut

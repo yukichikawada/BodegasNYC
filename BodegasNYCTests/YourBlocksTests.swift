@@ -148,34 +148,28 @@ struct YourBlocksTests {
         #expect(recount.boroughs.first?.walked == 412)
     }
 
-    /// protects: the footer notes appear exactly when they apply: recording
-    /// off, Motion denied (design D8).
-    /// fails_when: "Recording is off." shows while recording, or the Motion
-    /// line shows while authorized or not yet asked.
+    /// protects: the footer's Motion note appears exactly when it applies,
+    /// Motion denied (design D8); the recording lines left the footer for the
+    /// status section (#213 PR 3, `statusSectionFollowsTheRecordingState`).
+    /// fails_when: the Motion line shows while authorized or not yet asked.
     /// no_claim: the copy (AppCopyVoiceTests) or layout.
     @Test func footerNotes() {
-        #expect(Self.content(isRecording: false).isRecordingOff)
-        #expect(Self.content(isRecording: true).isRecordingOff == false)
         #expect(Self.content(motion: .denied).isMotionDenied)
         #expect(Self.content(motion: .notDetermined).isMotionDenied == false)
         #expect(Self.content(motion: .authorized).isMotionDenied == false)
     }
 
-    /// protects=while paused the sheet says paused, not off, offers Open
-    /// Settings only for a problem Settings can fix, and drops the zero
-    /// line (#123 design DS3); fails_when="Recording is off." shows while
-    /// paused, a restricted pause offers Settings, or "Walk somewhere."
-    /// still promises blocks; no_claim=the sheet's rendering (QA).
+    /// protects=while paused the sheet drops the zero line (#123 design
+    /// DS3); paused-not-off and Open Settings only where Settings can fix it
+    /// are the status section's (`statusSectionFollowsTheRecordingState`);
+    /// fails_when="Walk somewhere." still promises blocks while paused;
+    /// no_claim=the sheet's rendering (QA).
     @Test func pausedFooterAndSettingsRow() {
         let paused = Self.content(isRecording: false, pausedProblem: .needsAlways)
-        #expect(paused.isRecordingOff == false)
         #expect(paused.pausedProblem == .needsAlways)
-        #expect(paused.showsPausedSettingsRow)
         #expect(paused.phase == .zero)
         #expect(paused.showsZeroLine == false)
-        #expect(Self.content(isRecording: false, pausedProblem: .restricted).showsPausedSettingsRow == false)
         #expect(Self.content().showsZeroLine)
-        #expect(Self.content().showsPausedSettingsRow == false)
     }
 
     /// protects=the status section's line and action (#213 PR 3, design

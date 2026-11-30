@@ -54,16 +54,12 @@ struct YourBlocksContent: Equatable {
     /// In `Borough.displayOrder`.
     var boroughs: [Row]
     var motionRow: MotionRow
-    var isRecordingOff: Bool
-    /// What pauses recording, if anything (#123 design DS3): the footer
-    /// says "Recording is paused. Your blocks stay." instead of "off".
+    /// What pauses recording, if anything (#123 design DS3); the status
+    /// section reads it (`status`), and it drops the zero line.
     var pausedProblem: RecorderProblem?
     var isMotionDenied: Bool
     var status: YourBlocksStatus
 
-    /// Open Settings while paused for something Settings can fix: the
-    /// status section's action (#213 PR 3; its own row before).
-    var showsPausedSettingsRow: Bool { pausedProblem?.opensSettings == true }
     /// "Walk somewhere. This fills in on its own." under a zero count, but
     /// not while paused: walking would not fill anything in (DS3).
     var showsZeroLine: Bool { phase == .zero && pausedProblem == nil }
@@ -92,7 +88,6 @@ struct YourBlocksContent: Equatable {
             )
             : Row(borough: nil)
         motionRow = Self.motionRow(authorization: motion, isRecording: isRecording)
-        isRecordingOff = !isRecording && pausedProblem == nil
         self.pausedProblem = pausedProblem
         isMotionDenied = motion == .denied
         status = YourBlocksStatus.from(isRecording: isRecording, pausedProblem: pausedProblem)

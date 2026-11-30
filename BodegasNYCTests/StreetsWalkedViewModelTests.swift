@@ -334,7 +334,7 @@ struct StreetsWalkedViewModelTests {
         harness.viewModel.disableTracking()
         #expect(harness.viewModel.recordingState == .off)
         #expect(harness.viewModel.cardProblem == nil)
-        #expect(harness.viewModel.yourBlocks.isRecordingOff)
+        #expect(harness.viewModel.yourBlocks.status == YourBlocksStatus(line: .off, action: .startRecording))
     }
 
     /// protects=Start Recording answered with While Using saves the intent
@@ -357,9 +357,8 @@ struct StreetsWalkedViewModelTests {
         #expect(harness.backend.starts == 0)
         let content = harness.viewModel.yourBlocks
         #expect(content.phase == .zero)
-        #expect(content.isRecordingOff == false)
         #expect(content.pausedProblem == .needsAlways)
-        #expect(content.showsPausedSettingsRow)
+        #expect(content.status == YourBlocksStatus(line: .paused, action: .openSettings))
         #expect(content.showsZeroLine == false)
         #expect(content.motionRow == .hidden)
         // The map's "No streets yet." needs `.recording`.
