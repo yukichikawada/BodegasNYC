@@ -137,7 +137,7 @@ Up to ten frames; six is plenty. App preview video: skip for 1.0.
 **What's New** (4000 max; the text for 1.2.0, pasted when its build is
 attached; `docs/RELEASE.md` step 8):
 
-> Bathroom: the seventh thing to know before you walk in. Filter the map for bodegas with one, and add it when you add or edit a bodega.
+> Bathroom: the seventh thing to know before you walk in. Filter the map for bodegas with one, and add it when you add or edit a bodega. Bodegas with a bathroom get a pink pin.
 >
 > Export and Import History: save your whole walk history to a file, and bring it back on a new phone.
 >
