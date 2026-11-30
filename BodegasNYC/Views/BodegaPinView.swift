@@ -250,10 +250,10 @@ nonisolated enum PinKind: Equatable, Sendable {
 
 /// The pin's chrome without a `Bodega` (#154): the 28pt circle in `pin`,
 /// `catPin` or `bathroomPin` (`PinKind`), the glyph in the fill's on-colour
-/// (design DS1), the white stroke, the black offset shadow, and the coloured glow behind it all
-/// (DS3). `BodegaPinView` draws it for every bodega and `PlacementCrosshair`
-/// draws a resting green one (DS10), so the crosshair previews exactly the
-/// pin that drops.
+/// (design DS1), the white stroke, the black offset shadow, and the coloured
+/// glow behind it all (DS3). `BodegaPinView` draws it for every bodega and
+/// `PlacementCrosshair` draws a resting green one (DS10), so the crosshair
+/// previews exactly the pin that drops.
 ///
 /// The glow is drawn after the shadow, as a background, so the black shadow
 /// is cast from the circle alone, never from the halo. It scales with the

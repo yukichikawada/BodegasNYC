@@ -135,7 +135,7 @@ components:
 ## Overview
 
 **Creative North Star:** Signage on the system shell. A native iOS map app whose identity lives in
-its data (green and orange pins, seven amenities, a cyan trail) and its voice (dry New Yorker), not in its chrome.
+its data (green, orange and pink pins, seven amenities, a cyan trail) and its voice (dry New Yorker), not in its chrome.
 The city goes quiet, the corner store lights up, and your walk is the trail of coins you collected (#154).
 The chrome is quiet, translucent where it floats, and typeset in the system face; the one
 typographic flourish is a heavy condensed title that reads like awning lettering.
