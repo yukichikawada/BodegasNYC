@@ -37,13 +37,18 @@ extension MapScreenView {
         let hidden = hidesFloatingButtons
         return ZStack(alignment: .bottomTrailing) {
             Color.clear
-            floatingRail(showsStreetsWalked: placement.showsStreetsWalked)
-                .padding(.trailing, MapFloatingButtonsLayout.trailingInset)
-                .padding(.bottom, placement.bottomInset)
-                // Under Reduce Motion the rail fades to its new place
-                // instead of sliding (DS8).
-                .id(reduceMotion ? placement.bottomInset : 0)
-                .transition(.opacity)
+            // Out of the hierarchy while hidden, so no hit target or
+            // accessibility element is left behind (opacity and
+            // `accessibilityHidden` alone left Locate Me in the tree).
+            if !hidden {
+                floatingRail(showsStreetsWalked: placement.showsStreetsWalked)
+                    .padding(.trailing, MapFloatingButtonsLayout.trailingInset)
+                    .padding(.bottom, placement.bottomInset)
+                    // Under Reduce Motion the rail fades to its new place
+                    // instead of sliding (DS8).
+                    .id(reduceMotion ? placement.bottomInset : 0)
+                    .transition(.opacity)
+            }
         }
         .onGeometryChange(for: CGSize.self) { geometry in
             CGSize(
@@ -51,9 +56,6 @@ extension MapScreenView {
                 height: geometry.size.height - geometry.safeAreaInsets.top - geometry.safeAreaInsets.bottom
             )
         } action: { floatingAreaSize = $0 }
-        .opacity(hidden ? 0 : 1)
-        .allowsHitTesting(!hidden)
-        .accessibilityHidden(hidden)
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: placement)
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: hidden)
         // After the top bar, before the bottom card and the map's content.
