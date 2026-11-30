@@ -112,15 +112,10 @@ components:
     rounded: 10pt
   nav-link:
     textColor: "{colors.primary}"
-  browse-toolbar:                # #160; widths are the measured browse width, not the window
-    segmentedMinWidth: 400pt     # below it at default text size the switch is the compact menu (#143)
-    trailingMinWidth: 540pt      # measured browse width, inside safe areas (the folded Duo is ~402 in a 466pt window)
-    modeSwitch:
-      segmented: "centre, 400 to 539pt"
-      menu: "centre, below 400pt, or from .xLarge below 540pt"
-      toggle: "trailing, 540pt and up: destination glyph + text, one tap"
-    switchColor: label           # the glass default; no tint
-    scrollEdgeEffect: "List tab only; the map's top edge is clear at every width"   # met on iOS 26; on iOS 27 the band at the top of the map is MapKit's own edge effect, no public API removes it, re-check each 27.x seed (#166)
+  browse-toolbar:                # #160, #213: the map's top bar; no Map/List switch since #213
+    order: "Filters (leading) | Locate Me, Streets Walked, Account, Add"
+    itemColor: label             # the glass default; no tint
+    scrollEdgeEffect: "none; the map's top edge is clear at every width"   # met on iOS 26; on iOS 27 the band at the top of the map is MapKit's own edge effect, no public API removes it, re-check each 27.x seed (#166)
   map-controls:                  # #156 DS7; MapKit's own glass controls, nothing joins the toolbar
     controls: "MapCompass + MapPitchToggle (.mapControls)"
     placement: "MapKit's top-trailing corner inside the map, under the glass toolbar"
@@ -150,13 +145,11 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 
 **Mode per surface:**
 - Persuade: onboarding (3 pages). Quiet ground, heavy condensed title, orange symbol spine.
-- Operate: map, list, filters, add flow, placement card. System controls in the tint; glass for
-  controls, material for the one content card. The browse toolbar's Map/List switch takes one of
-  three forms by measured browse width (`{components.browse-toolbar.modeSwitch}`, #160): the
-  segmented control or the compact menu in the centre on portrait phones, a one-tap toggle naming
-  the other tab in the trailing group from 540pt. The navigation bar's scroll-edge fade belongs
-  to the List tab only; the map's top edge is clear at every width
-  (`{components.browse-toolbar.scrollEdgeEffect}`). On iOS 26, the shipping OS, no scroll-edge band
+- Operate: map, filters (with search, #213), add flow, placement card. System controls in the
+  tint; glass for controls, material for the one content card. The map is the only browse surface:
+  #213 removed the List tab and its Map/List switch, so the top bar is
+  `{components.browse-toolbar.order}` at every width and text size. The map's top edge is clear at
+  every width (`{components.browse-toolbar.scrollEdgeEffect}`). On iOS 26, the shipping OS, no scroll-edge band
   is drawn over the map. On iOS 27 the band at the top of the map (about 116 pt tall, roughly
   3 to 6% lighter than the map, ending in a hairline) is MapKit's own top-edge effect drawn inside the map, not the
   toolbar's scroll edge effect; no public API removes it (the only thing that hid it in the probe was
@@ -188,9 +181,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 `systemBackground`, grouped backgrounds, `separator`), so dark mode is the system's own
 hierarchy, not an inversion. One scoped exception (#95 D6): `secondaryLabel` flattens to 3.44:1
 on white and 3.29:1 on grouped, under WCAG AA, so muted text on an opaque surface (for example
-list and duplicate rows, the detail header's address, distance and rating count, hours, review
+search result and duplicate rows, the detail header's address, distance and rating count, hours, review
 dates, section empty states, the onboarding body, the root loading line, the add form's Closed
-label, a tip inline in the form or the list) uses the
+label, a tip inline in the form, the Filters sheet's Results lines) uses the
 `textMuted` asset, #636366 / #98989F with Increase Contrast slots #545458 / #AEAEB2, at least
 4.5:1 on white, grouped and the elevated #2C2C2E. Body text on material (#95 D11: every map
 card body, tip messages on the card and in the popover, the sign-in and duplicate sheet bodies)
@@ -214,7 +207,7 @@ corner at night; the map tiles already switch, so the chrome follows the system 
 **Rules:**
 - Deli Green signals "tappable" in content: buttons, links, text actions, toggles-on, the
   selected tab. Icon and text buttons on Liquid Glass toolbars (filter, account, add, Locate Me,
-  walked, the wide-layout Map/List toggle `{components.browse-toolbar.switchColor}`; a sheet's
+  walked, `{components.browse-toolbar.itemColor}`; a sheet's
   Cancel) take the label color, which is the iOS 26 system behavior for glass;
   do not force the tint on them. It is never used for a status ("open now", success, loading
   spinners). The `pin` asset carries the same green for bodega pins, cluster badges, the
@@ -298,8 +291,9 @@ screens keep the four.
 (44pt onboarding spine, 28pt card symbol column, 14pt pin glyph) and the pin label, which is
 capped at `.xxLarge` (DD16, kept by #67 design D5): past that the capsule outgrows the 28pt
 circle it names and block-zoom placement would hide most labels. The tradeoff is deliberate: the
-List tab, whose rows wrap at every size and carry the distance, is the fully scaling way to
-compare the same places. Another exception is the exported Share a Walk picture (#177 DS2):
+Filters sheet's search result rows, which wrap at every size and carry the distance, are the fully
+scaling way to find and compare places (the List tab was until #213; the owner accepted losing a
+full browsable list on 2026-11-30). Another exception is the exported Share a Walk picture (#177 DS2):
 its type is fixed (34 pt count, 17 pt lines, nothing under 17 pt because the image lands near
 12 pt in a message thread) and ignores the sender's Dynamic Type, appearance and Increase
 Contrast, because it is made for other people; the form around it scales fully. Hierarchy comes
@@ -308,7 +302,7 @@ title `.headline`, body `.subheadline` `.primary` on cards (#95 D11); `.subheadl
 `textMuted`, on section empty states; `.title3` `textMuted` for onboarding body. No text is
 `.tertiary` (#95 D7).
 
-**Numerals:** `.monospacedDigit()` on hours, counts, the rating number and a list row's distance
+**Numerals:** `.monospacedDigit()` on hours, counts, the rating number and a result row's distance
 value so columns do not jitter (not on the detail header's distance sentence: it is prose).
 
 **Copy:** every string comes from `AppCopy` and passes `AppCopyVoiceTests`. Titles and bodies
@@ -320,9 +314,9 @@ fragments in a data position, 1 to 4 words, no period, not Title Case, never sta
 
 **Grid:** 4pt base. Page inset 16pt; card inset 16pt and padding 16pt; onboarding inset 24pt.
 Grouping 12pt, title-to-body 4pt, section change 20 to 24pt, major break 32pt. Leading alignment
-everywhere, except a trailing data value on a list row, which sits at the row's trailing edge when
-the whole row fits on one line. Nothing is centered except the system `ContentUnavailableView` on
-the list tab, the page dots, the photo viewer counter (#107), a viewer page's content (the
+everywhere, except a trailing data value on a result row, which sits at the row's trailing edge when
+the whole row fits on one line, and the Results section's loading spinner. Nothing else is centered
+except the page dots, the photo viewer counter (#107), a viewer page's content (the
 photo, or its load failure standing in its place), and the Your Walks calendar grid (#170 DS3): seven
 equal columns edge to edge with no page inset (45.7pt each on an iPhone SE), each day's number and
 dot centred in its column; its month headers, footers and the accessibility-size list stay leading
@@ -332,11 +326,12 @@ at the 16pt inset.
 `maxWidth: 560pt`, top-aligned at 25% of the height.
 
 **Density:** medium on the map (one floating object at a time in the bottom slot; precedence
-placement card > first-add card > recorder problem > empty state > add tip > streets banner > zoom in for
-blocks, #123 DS2), comfortable on
+placement card > first-add card > recorder problem > empty state (loadFailed, noneNearby or
+noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > zoom in for
+blocks, #123 DS2, #213), comfortable on
 onboarding and detail. At block zoom the pin layer carries names (#67); the bottom-slot rule is
-unchanged. The map is never replaced by a results screen; list and detail sit over
-it. The List tab slides over the live map; detail zooms out of its pin.
+unchanged. The map is never replaced by a results screen: search results are rows in the Filters
+sheet, and a row flies the map to its pin (#213); detail zooms out of its pin.
 
 **Touch:** 44pt minimum for every target, including the pin's hit area and the card's close.
 
@@ -369,8 +364,15 @@ up. Reading order title, body, action, close. Every content change moves from th
 with opacity over 0.25s ease-in-out (opacity only under Reduce Motion, #23). States: emptyState (noBodegas cat/catPin with bounded
 breathe; noneNearby `mappin.slash`; noneOnBlock `mappin.slash`, the nearby empty card at block zoom,
 "Nothing on this block yet." / "Pinch out and look around. Or add the one on your corner." with
-Add a Bodega (#84; above block zoom noneNearby keeps "Nothing near you yet."); noFilterMatches `line.3.horizontal.decrease.circle`;
-loadFailed `exclamationmark.triangle`), firstAdd, addTip, streets banner ("No streets yet." once a count finds no walked
+Add a Bodega (#84; above block zoom noneNearby keeps "Nothing near you yet."); noFilterMatches
+`line.3.horizontal.decrease.circle`, "Nothing with all of that." with Clear Filters, while a Must Have
+switch (with or without a search) hides every loaded pin; noSearchMatches `magnifyingglass` (#213), a
+search alone that hides every loaded pin and matches nothing in the whole city either, so a match
+outside the loaded area never shows it: "Nothing called “<query>.”" / "Try the cross street." with a
+`.bordered` Clear Search that drops the text and keeps the switches; loadFailed
+`exclamationmark.triangle` (#213 eng R3), the map's fetch failed: "Couldn't reach the map." / "Try
+again in a second." with a `.bordered` Retry and no close, since closing would remove the only
+recovery), firstAdd, addTip, streets banner ("No streets yet." once a count finds no walked
 blocks, never while the first count runs and never while recording is paused, #108 D8, #123 DS3),
 zoomInForBlocks (`plus.magnifyingglass`, title only, lowest precedence, #108 D3), recorder (#123 DS1, DS6:
 Streets Walked's recorder problem, under first-add and over everything else; `.secondary` symbol, `.bordered`
@@ -531,14 +533,13 @@ primary action) with `arrow.triangle.turn.up.right.diamond` (`figure.walk` is St
 DS5), then Show on Map `.bordered` with `map`, default control size (DS11). Directions opens Apple
 Maps walking to the pin's coordinate, named for the bodega, signed in or not and with location
 denied; if Maps does not open, "Maps didn't open." in `.footnote` `.primary` under the row,
-announced, cleared on the next tap (DS10). Show on Map pops the detail (from a list-opened
-detail the Map tab is chosen under it first, and the pop follows one main-actor turn later) and flies to the pin on Locate Me's
+announced, cleared on the next tap (DS10). Show on Map pops the detail and flies to the pin on Locate Me's
 block-zoom camera and duration rule (#156: 420 m, pitched 55° unless Reduce Motion, compact
 height or the user's level, see Motion), `easeInOut`, the pan kept under Reduce Motion, no
 flight when the camera is already there (DS7, judged on centre, distance and pitch since #156);
 the preview stays level and flat, so it no longer resembles the pitched landing (accepted, #156); from a pin-opened detail the zoom pop runs first and the camera flies after
 the release. The pin stays in the selected look, its own pin and labelled first until the next
-pin or cluster tap, the List tab, placement or an add; VoiceOver hears "<Name>. On the map." once
+pin or cluster tap, placement or an add; VoiceOver hears "<Name>. On the map." once
 the camera settles (DS9).
 
 **Data points** (`DataPointsSection`, #70, #95 D9, #141, #194, #196): seven amenities (cat, hot food,
@@ -574,7 +575,7 @@ the strikethrough is the shape cue for all. A `toilet.slash`, should one appear,
 strikethrough stays the absent cue for all seven so the points read alike (#194). VoiceOver reads
 the caption with a Yes or No value; the symbol is hidden. Hours times and review dates are `textMuted` too.
 
-**List row** (`BodegaRow`, #68): name `.headline`, address `.subheadline` `textMuted` (#95 D6), both wrapping
+**Search result row** (`BodegaRow`, #68; the List tab's row until #213): name `.headline`, address `.subheadline` `textMuted` (#95 D6), both wrapping
 at every size and never truncating. The distance (`AppCopy.distanceValue`, `.value` kind) is
 `.subheadline` `textMuted` with monospaced digits, trailing the name on its first baseline with at
 least 8pt between, one line, while the whole row fits on one line; otherwise, and always from
@@ -583,41 +584,37 @@ idiom). While location is authorized with full accuracy (Precise Location on) th
 widest value, "Around the corner" or "2,450 miles", side by side, an empty line stacked) and the value fades in
 and out over it with a 0.2s opacity-only `easeOut` (`BrowseMotion.Distance.appearSeconds`); a
 value that changes is not animated. Not authorized: no slot, and the row is name over address.
-VoiceOver reads one element, "Name, address, 2 blocks from you." The #20 duplicate sheet uses the
-same row with no distance. The distance is straight-line from the location fix to the pin, a folk
-estimate like every map app's list distance, not blocks walked; a block is a street block at 20 to
-the mile. No permission, a coarse or expired fix and Precise Location off are silent states: no
-hint, no footer, no spinner, no red; with Precise Location off no slot is reserved either. The one
-visible addition is the one-time Distances tip inline at the top of the loaded list, shown only
-while location has never been asked for (Show Map; never prompts). Denied users get no tip and no
-Settings nudge.
+VoiceOver reads one element, "Name, address, 2 blocks from you.", with the hint "Shows it on the
+map." in the Filters sheet. The #20 duplicate sheet uses the same row with no distance. The
+distance is straight-line from the location fix to the pin, a folk estimate like every map app's
+list distance, not blocks walked; a block is a street block at 20 to the mile. No permission, a
+coarse or expired fix and Precise Location off are silent states: no hint, no footer, no spinner,
+no red; with Precise Location off no slot is reserved either. Denied users get no Settings nudge.
+(The one-time Distances tip left with the List, #213.)
 
-**List order** (#81): the List tab is nearest first by default, sorted by the same straight-line
-distance the rows show, from a fix pinned when the List tab is entered or the order changes, and
-only a fix at most 10 minutes old is pinned. The first usable fix after an unpinned start (a cold
-start, or a pinned fix that was too old) cross-fades the order once: the rows fade in place, 0.25s
-`easeInOut` (`BrowseMotion.ListOrder.reorderSeconds`), with the #68 distance fade in the same
-transaction, instant under Reduce Motion, never a row sliding to its new place; it is applied only
-when the scroll is at rest, never under a moving finger, and keeps the scroll offset. Later fixes
-change the values, never the order; popping back from a detail never re-sorts. A lost fix falls
-back to newest first as the distances fade out. Newest first is the fetch order (`created_at`
-descending) with local additions in front, not a client-side timestamp sort. On a cold start the
-list may open newest-first and cross-fade once to nearest when the first fix lands. The list
-itself never hints at its order (the #68 silent states). The Filters sheet carries the control:
-sections Must Have, List Order, Search; List Order is an inline picker (Nearest First, Newest
-First; Deli Green checkmarks) with exactly one system footer line under Nearest First, updated live:
-"Sorted from where you opened the list." while the list is nearest-ordered; "Nearest first needs
-your location. Tap Locate Me on the map." while the map can still prompt; "Newest first for now.
-Nearest first needs to know where you are." otherwise (denied, restricted, Precise Location off,
-a fix pending or expired); no footer under Newest First, and never a button, symbol or Settings
-link. Choosing an order in the sheet scrolls the list to its top. The order is not a filter:
-Clear Filters (renamed from Clear) and the toolbar badge ignore it. The sheet opens at `.large`
-only at accessibility sizes. Must Have is seven rows (ATM, then Bathroom last, #141, #194); on 667 pt screens they run
-past the `.medium` fold and the sheet scrolls, which is accepted; the detents are unchanged.
-VoiceOver: an automatic re-sort while the list is in front (no sheet, no detail) announces
-"Nearest first now." and keeps focus on the same bodega (on the new first row
-if focus was on the first); a loss is silent. The choice is remembered (`UserDefaults` key
-`listOrder`). The list fetches every row in one request, capped at 1,000 by PostgREST (TODOS.md).
+**Filters sheet** (`BodegaFilterSheet`, #213 DS4, DS5): sections Search, Results (only while the
+trimmed text is not empty), Must Have; inline title "Filters", Clear Filters (leading; clears the text
+and the switches, disabled when nothing is on) and Done. `[.medium, .large]`, `.large` only at
+accessibility sizes. Search: one text field with a leading `.secondary` `magnifyingglass`, its section
+header "Search" as its visible label, prompt "Name or address", a trailing `xmark.circle.fill` clear
+button (44pt target, VoiceOver "Clear Text") while there is text, no autocorrection or
+auto-capitalisation. The sheet opens unfocused; focusing the field raises it to `.large`; the
+keyboard's Search key only drops the keyboard. Pins narrow as the text changes, and the text counts
+one on the Filters badge, like each switch. Results honour the whole filter, so rows and pins agree,
+and come from a fetch of every bodega (`BodegaSearchViewModel`, #213 eng R1, which pages past
+PostgREST's 1,000-row cap since #100), not the map's loaded rows, so a bodega across the city is found
+after Locate Me put the map in nearby mode. Order: nearest first by straight-line distance from the
+usable fix (refreshed when the sheet opens), newest first (fetch order, local additions in front)
+without one; nothing hints at the order. States: loading shows nothing for 0.5 s, then one centred
+spinner row; matches are rows; a search-only miss is "Nothing called “<query>.”" over "Try the cross
+street." (`.subheadline` `textMuted`); a miss with Must Have on is "Nothing with all of that." and a
+`.bordered` Clear Filters that drops the switches and keeps the text (DD6); a failed fetch is "Couldn't
+reach the map." in `.primary` and a `.bordered` Retry, the text and switches kept. A row tap clears the
+search text (the switches stay), closes the sheet, then flies the map to the pin and spotlights it
+through Show on Map's event (`.showOnMap`, the same camera, landing and announcement); the row never
+opens the detail itself. Must Have is seven rows (ATM, then Bathroom last, #141, #194); on 667 pt
+screens they run past the `.medium` fold and the sheet scrolls, which is accepted. (The List Order
+section left with the List in #213; the stored `listOrder` default is left in place, unread.)
 
 **Photo viewer** (`PhotoViewer`, #107): gallery thumbnails are 120pt buttons, 12pt radius, each
 the source of a `.fullScreenCover` that zooms out of it (a crossfade under Reduce Motion) and back
@@ -905,8 +902,8 @@ Done ("Your walks are in.", and with recording off "Recording is off on this pho
 `.bordered` Start Recording that closes the sheet and then runs the menu's path; Show Your Walks
 `.borderedProminent` swaps the sheet to Your Walks; Done; no auto-dismiss, toast, haptic, green or
 checkmark); a failed save is the preview again with "Those walks didn't save. Try again." in
-`.footnote` red under the action. Incoming files: on the List tab the app switches to the Map tab
-(a pushed detail is popped) and then presents; Your Blocks, Your Walks and the intro are closed and
+`.footnote` red under the action. Incoming files: a pushed detail is popped, then the import sheet
+presents; Your Blocks, Your Walks and the intro are closed and
 replaced by the import sheet; anything else presented (Add Bodega, photos, a review, Account,
 sign-in, Filters, a dialog, a shared walk) keeps the file waiting until it closes; after onboarding
 the import outranks the intro; a file opened while an import saves waits and comes after; a second
@@ -923,8 +920,7 @@ distance; block masks are unaffected in practice, and the preview's footer says 
 
 **Section empty state** (DD9, amended by #95 D7): title `.subheadline` `textMuted`, body
 `.footnote` `textMuted` (never `.tertiary`), 2pt
-apart, leading, no symbol, inside the section's `VStack`. List-tab empty states use
-`ContentUnavailableView` (48pt centered symbol).
+apart, leading, no symbol, inside the section's `VStack`.
 
 **Buttons:** `.borderedProminent` for the one primary action on a surface, `.bordered` for
 secondary and card actions, `.plain` red text for destructive. Disabled is the system 45%
@@ -969,9 +965,9 @@ delete.". VoiceOver: focus goes to the step heading, a failure line, the termina
 to the Account toolbar item after any dismissal; escape is Cancel before submission and nothing
 while deleting. Every text `fixedSize`, rows 44pt.
 
-**Tips** (`AddBodegaTip`, placement tip, `DistancesTip` first in the loaded list, #68): `BodegaTipStyle` renders no background when inline in
+**Tips** (`AddBodegaTip`, placement tip, `FormTip`; `DistancesTip` left with the List in #213): `BodegaTipStyle` renders no background when inline in
 the card; the card supplies the material. Inline on an opaque container (the add form's
-first row, the list's Distances tip) the message is `textMuted` (`onOpaqueSurface`, #95 D6);
+first row) the message is `textMuted` (`onOpaqueSurface`, #95 D6);
 on the card and in the popover it is `.primary` (#95 D11).
 
 ## Do's and Don'ts
@@ -1020,7 +1016,7 @@ on the card and in the popover it is `.primary` (#95 D11).
   place first and handed over 0.15s later), with a level 420 m camera over the settled centre as
   MapKit's fallback; no hint (#84 D1). A fix older than
   10 minutes never lands block zoom. A result that comes back after a pan (the centre moved over
-  20 m; rotation and layout settles do not count), a newer tap, the List tab, a pushed detail or a
+  20 m; rotation and layout settles do not count), a newer tap, a pushed detail or a
   change of placement is dropped, and the pulse stops. Ignored during the first add's drop and
   card. The `.nearby` radius keeps its 200 m floor, so an empty block shows noneOnBlock; the
   nearby fetch waits for the landing's settle, so the bottom card changes once.
@@ -1046,33 +1042,19 @@ on the card and in the popover it is `.primary` (#95 D11).
   under VoiceOver). `AddCompletionCoordinator` owns the clock.
 - **Reduce Motion:** pin fades in at rest (0.2s), cat appears in place, no breathe, onboarding
   exit opacity only, camera pan stays, the landings' tilt does not (they land level, #156 DS5). Bottom slot fades in place (map card and placement card,
-  0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s), list
-  fades (0.25s; also under Prefer Cross-Fade Transitions), a list order change is instant (#81).
-- **Transitions (#23):** the map stays mounted through map, list and detail; it is never rebuilt
-  on a tab switch. Values live in `BrowseMotion`.
-  - List: the page slides up from the bottom over the live map, 0.3s ease-in-out, move only (no
-    opacity: the page is opaque, so the map never ghosts through it); 0.25s fade under Reduce
-    Motion or Prefer Cross-Fade Transitions. The list is a page, not a sheet: it leaves by the
-    Map/List control, no drag to dismiss. Locate Me and Streets Walked leave the toolbar on the
-    List tab without animation. The scroll-edge fade belongs to the List
-    (`{components.browse-toolbar.scrollEdgeEffect}`): none over the map on iOS 26; the iOS 27
-    band over the map is MapKit's own edge effect, not removed by the app (#166).
-  - Browse toolbar (#160 DS3, `{components.browse-toolbar}`): the toolbar never animates on its
-    own. The switch's move between the centre and the trailing group follows the system rotation;
-    an open menu or popover dismisses on that swap without changing the tab; a list slide in
-    flight completes; placement mode and sheets are untouched (the toolbar belongs to Browse).
-    The one-frame centre-to-trailing jump on a landscape cold start is accepted (an unmeasured
-    width keeps the segmented control, so narrow phones never flash the menu, #143). Reduce
-    Motion needs no special case. Left to right: Filters (leading) | Locate Me, Streets Walked,
-    the switch, Account, Add; on the List tab the switch, Account, Add, so the switch keeps its
-    screen position on both tabs.
+  0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s).
+- **Transitions (#23):** the map stays mounted through every presentation; it is never rebuilt.
+  Values live in `BrowseMotion`. (The List tab's slide and the Map/List switch's toolbar motion left
+  with the List in #213.)
+  - Browse toolbar (`{components.browse-toolbar}`): the toolbar never animates on its own; Locate
+    Me and Streets Walked stay in it at every width. Left to right:
+    `{components.browse-toolbar.order}`.
   - Placement: the crosshair lands with the pin's spring (0.5s, bounce 0.35, from 0.6 scale) and
     the card enters through the bottom slot (move with opacity, 0.25s ease-in-out); the tip
     appears at +0.3s. Leaving: tip dismissed, card leaves through the slot, crosshair fades 0.15s.
-    From the List tab the page leaves first (its own duration), then placement starts.
   - Pin to detail (measured on the iPhone 17 Pro simulator, iOS 26): the tapped pin takes its
     selected look (0.15s `easeOut`) and rests 0.10s: hold 0.25s, then the detail is pushed with
-    the system zoom from the pin (about 0.5s); a list row keeps the standard push. Back or a
+    the system zoom from the pin (about 0.5s); the duplicate prompt's match keeps the standard push. Back or a
     completed swipe shrinks the detail into the pin (zoom pop about 0.3s, median of three
     back-button recordings); the pin releases 0.1s after the pop, `releaseSeconds = 0.4` (pop +
     0.1s, rounded to 0.05s). The detail's spinner waits 0.5s, so the page grows out of the pin
@@ -1090,7 +1072,8 @@ on the card and in the popover it is `.primary` (#95 D11).
 - Ideas from the independent proposals, filed as issues: #67 names at block zoom (adopted
   2026-10-21 as DD3 capsule labels, not the proposed name plates; see the Decisions Log), and #68
   distances in blocks in the voice ("Closest is 2 blocks"; list rows
-  and the detail header adopted 2026-10-21, the map result line is still an idea).
+  and the detail header adopted 2026-10-21, the rows now in the Filters sheet's search results
+  since #213; the map result line is still an idea).
 
 ## Decisions Log
 | Date | Decision | Rationale |
@@ -1148,3 +1131,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-19 | #180 walk history file (design DS1 to DS6, D1 to D14; eng E1 to E4, A1 to A12): Export History… and Import History… in their own menu section above Clear History; export is a confirmation dialog that says plainly what the file holds, with Export First on Clear History's dialog; import is a sheet on the Account sheet's pattern that previews the file by name, dates and days of recording (never points), always states that the walks mix in and only Clear History takes them out, and ends on "Your walks are in." with Show Your Walks and, when recording is off, Start Recording. Imported days with no ride evidence are estimates, so the Your Walks line becomes "Some days are estimates. Rides may be counted." | Owner decisions O1 to O5 (a file, merge only, one format, two ways in, no encryption), design review DS1 to DS6 and eng review E1 to E4, owner accepted all. A point is a unit the app never shows; dates and days are what a person can check against memory before a permanent merge; a dialog cannot hold a spinner, a retry or a replaced preview; someone restoring onto a new phone is never shown the intro, so the result offers recording |
 | 2026-11-24 | #194 Bathroom as the seventh data point: `has_bathroom` boolean, defaulted false, decoded strictly like the other six; Bathroom last on every surface, after ATM, captioned "Bathroom" with `toilet`, VoiceOver "Has a Bathroom"; yes means a bathroom a customer can use, staff-only does not count, and describes the amenity, not whether it works today; the struck-through caption stays the absent cue (no `toilet.slash`); the detail points keep `ViewThatFits`, seven columns while they fit and stacked rows otherwise, with no layout change; onboarding page 2 body lists "bathroom"; rollback keeps the column | Repeats #141 eng D5 to D9 and design DS1 to DS7, so no fresh review pass. The four surfaces already derive from `BodegaFilter.Amenity`; one shape cue keeps the seven points reading alike; a drop would break installed strict-decoding builds |
 | 2026-11-27 | #196 data points grid (design DS1 to DS12): a third form between the one row and the stacked rows, a `Grid` of four over three in amenity order, chosen by `ViewThatFits` (row, grid, stacked; accessibility sizes stacked); columns as wide as their widest cell, cells centred, grid on the leading inset at its natural width, no placeholder in the empty slot; 16pt columns, 12pt rows (the DS5 check at xxxLarge found a struck-through first-row caption reads with its own symbol, so 12pt stays), 4pt symbol to caption; row and grid captions one line at their ideal width so nothing squeezes; symbols in a `.caption2`-scaled slot so captions share a baseline; no animation. Measured: grid on 375pt from Large through xxxLarge, on 402pt from xLarge through xxxLarge, row at Large on 402pt and 440pt and below Large on 375pt | Seven points stacked on most phones and text sizes after #194 (about 220pt where the row took about 60pt); the owner took option 2 and every recommended item in `/plan-design-review` (Codex and an independent Claude pass). Equal quarter-width columns were rejected (they stop fitting "Bathroom" at xxxLarge on 375pt) |
+| 2026-11-30 | #213 PR 1 the List goes, search moves into Filters (owner 2026-11-30; eng R1, R3, R4; design DS4, DS5): the List tab, the Map/List switch in all three forms, the list slide, List Order, `DistancesTip` and `browse_tab_switched` are removed, and the top bar is Filters (leading), then Locate Me, Streets Walked, Account, Add; the Filters sheet is Search (a field, "Name or address"), Results while the text is not empty, Must Have; results are `BodegaRow`s from a fetch of every bodega, honouring the whole filter, nearest first with a fix and newest first without, with loading (0.5 s), match, search-miss, Must Have miss and failed states; a row clears the text, closes the sheet and flies to the pin through Show on Map's event; the map gains a search-miss card (Clear Search, only when the search matches nothing anywhere) and a load-failed card (Retry, no close) at the empty-state rank | The top bar carried six controls; the list duplicated the map. After Locate Me the map holds only nearby bodegas, so search needs its own fetch (eng R1); without the list nothing else recovered a failed first load (eng R3) |

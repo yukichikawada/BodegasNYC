@@ -57,8 +57,8 @@ Each bodega has:
 
 ### 4.2 Functional requirements
 - **Add a bodega:** any authenticated user can submit a new bodega (name, location via map-pin-drop or current location, the seven data points, hours). Basic proximity check on submit to catch obvious duplicates (**Assumption:** exact duplicate-resolution UX — merge vs. reject vs. flag-for-review — is left as an implementation detail, not specified here).
-- **Browse:** map view (pins) and list view, togglable, of nearby/all bodegas.
-- **Filter/search:** by any combination of the seven data points ("show me bodegas with a cat and hot food nearby") plus free-text name/address search.
+- **Browse:** a map view (pins) of nearby/all bodegas. The map is the only browse surface: the list view and its Map/List switch were removed in #213 (owner decision, 2026-11-30); search results in the Filters sheet stand in for a list.
+- **Filter/search:** by any combination of the seven data points ("show me bodegas with a cat and hot food nearby") plus free-text name/address search, both in the Filters sheet (#213). Search results are rows from every bodega in the city, nearest first when the phone knows where it is; a row flies the map to that bodega's pin.
 - **Bodega detail page:** all data points, hours, address, photo gallery, reviews, aggregate rating, an "Add a review" / "Add a photo" / "Flag an issue" action set.
 - **Reviews & ratings:** persistent (unlike chat — see Section 6), one review per user per bodega, editable by the author.
 - **Photo uploads:** any authenticated user can add photos to a bodega's gallery.
@@ -71,7 +71,7 @@ Each bodega has:
 The following must exist as real, budgeted features in the MVP, even though their visual/interaction design is being deferred to a later design pass (per your direction):
 - A custom onboarding flow (not just a permissions dialog).
 - A first-run tutorial/coachmark moment.
-- Deliberate transitions between map → list → detail views (not default push/pop).
+- Deliberate transitions between map → detail views (not default push/pop); the map → list slide went with the list in #213.
 - A personality-driven empty state (e.g., first-launch "no bodegas near you yet — be the first to add one").
 - At least one designed "delight moment" (candidate: what happens right after a user successfully adds their first bodega).
 
@@ -118,7 +118,7 @@ This app needs to read as *designed*, not just functional, within the first minu
 
 - Onboarding that establishes tone immediately, not a generic permissions carousel.
 - A first-run tutorial that teaches by doing (e.g., a guided "add your first bodega" flow) rather than static screens.
-- Custom transitions between the three core views (map, list, detail) — this is a map-first app, so the map should never feel like it "goes away" during navigation.
+- Custom transitions between the core views (map and detail; the list was removed in #213) — this is a map-first app, so the map should never feel like it "goes away" during navigation.
 - Empty states with personality at every point a new user could hit one (no bodegas nearby, no reviews yet, no photos yet, no streets walked yet).
 - At least one moment of genuine delight, tied to a meaningful user action (first bodega added is the leading candidate).
 
