@@ -10,7 +10,8 @@ import CoreGraphics
 /// most 480 pt wide and centred, so wide layouts put it beside the rail);
 /// otherwise it rises to 12 pt above the card. The Streets Walked button
 /// hides when less than 44 pt would remain between it and MapKit's
-/// top-trailing controls; Locate Me never hides for room.
+/// top-trailing controls as they show now (none, the compass, the pitch
+/// toggle, or both); Locate Me never hides for room.
 nonisolated enum MapFloatingButtonsLayout {
     /// Both buttons are 52 pt tall (design DS1).
     static let buttonSide: CGFloat = 52
@@ -21,11 +22,21 @@ nonisolated enum MapFloatingButtonsLayout {
     /// The least room left under MapKit's controls for the Streets Walked
     /// button to show.
     static let minimumRoomUnderControls: CGFloat = 44
-    /// How far down MapKit's top-trailing controls reach with the compass
-    /// and the pitch toggle both up: two 44 pt controls with their insets.
-    /// Taken as the worst case, so a toggle appearing at 840 m never lands
-    /// on the button.
-    static let mapKitControlsBottom: CGFloat = 112
+    /// MapKit's top-trailing controls, measured on the iPhone 17 Pro
+    /// simulator (iOS 26.5, 2026-11-30, portrait and landscape): the first
+    /// 16 pt below the safe area's top, each 44 pt, 10 pt apart.
+    static let mapKitControlsTopInset: CGFloat = 16
+    static let mapKitControlSide: CGFloat = 44
+    static let mapKitControlSpacing: CGFloat = 10
+
+    /// How far below the safe area's top MapKit's controls reach: 0 with
+    /// none, 60 pt with one, 114 pt with the pitch toggle over the compass.
+    static func mapKitControlsBottom(showsCompass: Bool, showsPitchToggle: Bool) -> CGFloat {
+        let count = (showsCompass ? 1 : 0) + (showsPitchToggle ? 1 : 0)
+        guard count > 0 else { return 0 }
+        return mapKitControlsTopInset + CGFloat(count) * mapKitControlSide
+            + CGFloat(count - 1) * mapKitControlSpacing
+    }
     /// `MapBottomCardChrome`: 480 pt at most, 16 pt side insets, 8 pt under it.
     static let cardMaxWidth: CGFloat = 480
     static let cardSideInset: CGFloat = 16
@@ -43,7 +54,10 @@ nonisolated enum MapFloatingButtonsLayout {
     ///     area's bottom (card, its 8 pt padding and the clearance), or
     ///     `nil` with no card.
     ///   - attributionClearance: `MapScreenView.attributionClearance`.
-    static func place(size: CGSize, slotHeight: CGFloat?, attributionClearance: CGFloat) -> Placement {
+    ///   - controlsBottom: `mapKitControlsBottom` for the controls showing.
+    static func place(
+        size: CGSize, slotHeight: CGFloat?, attributionClearance: CGFloat, controlsBottom: CGFloat
+    ) -> Placement {
         let baseline = attributionClearance + cardBottomPadding
         var bottom = baseline
         if let slotHeight, cardCoversColumn(width: size.width) {
@@ -52,7 +66,7 @@ nonisolated enum MapFloatingButtonsLayout {
         let topOfStack = size.height - bottom - buttonSide - spacing - buttonSide
         return Placement(
             bottomInset: bottom,
-            showsStreetsWalked: topOfStack - mapKitControlsBottom >= minimumRoomUnderControls
+            showsStreetsWalked: topOfStack - controlsBottom >= minimumRoomUnderControls
         )
     }
 

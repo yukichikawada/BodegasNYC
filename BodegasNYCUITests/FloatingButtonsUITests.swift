@@ -103,6 +103,35 @@ final class FloatingButtonsUITests: XCTestCase {
         XCTAssertEqual(streets.frame.maxX, locateMe.frame.maxX, accuracy: 1, "the trailing edges are not aligned")
     }
 
+    /// protects=DS8 in phone landscape (iPhone 17 Pro, 750 pt safe width) with the load-failed card up at the
+    /// launch camera (no compass, no pitch toggle): both buttons show, Streets Walked above Locate Me with their
+    /// trailing edges aligned, the rail beside the 480 pt card (left on the card's baseline, not raised over it),
+    /// and clear of the bottom edge's attribution row; fails_when=the Streets Walked button hides with no MapKit
+    /// control up, the rail rises over a card that is beside it (the safe insets taken off twice measured 626 pt
+    /// and did this), or it overlaps the card; no_claim=AX5 (live QA), the compass and pitch-toggle case (unit
+    /// tests on the measured control geometry), pixels.
+    @MainActor
+    func testLandscapeKeepsBothButtonsBesideTheCard() throws {
+        let app = launch(["-UITestBodegaFailures", "2"])
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 20), "the load-failed card never showed")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let locateMe = app.buttons[Self.locateMeID]
+        let streets = app.buttons[Self.streetsWalkedID]
+        XCTAssertTrue(locateMe.waitForExistence(timeout: 10), "no Locate Me in landscape")
+        // Let the rotation's layout settle before reading frames.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertTrue(streets.exists, "the Streets Walked button hid in landscape with no MapKit control up")
+        XCTAssertLessThan(streets.frame.maxY, locateMe.frame.minY, "the Streets Walked button is not above Locate Me")
+        XCTAssertEqual(streets.frame.maxX, locateMe.frame.maxX, accuracy: 1, "the trailing edges are not aligned")
+        let title = app.staticTexts["Couldn't reach the map."]
+        XCTAssertGreaterThan(locateMe.frame.minX, retry.frame.maxX, "the rail overlaps the card")
+        XCTAssertGreaterThan(locateMe.frame.minY, title.frame.minY, "the rail rose over a card that is beside it")
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThan(locateMe.frame.maxY, window.maxY - 24, "Locate Me sits on the attribution row")
+    }
+
     /// protects=both floating buttons leave the screen, with their accessibility elements, while placing a pin,
     /// and return after Cancel (#213 AC 11, the design review's hidden rule); fails_when=either stays in the
     /// tree during placement or does not come back; no_claim=the first-add sequence (its gate is the unit-tested

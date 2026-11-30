@@ -70,6 +70,7 @@ struct MapScreenView: View {
     @State var bottomSlotHeight: CGFloat = 0
     @State var floatingAreaSize: CGSize = .zero
     @State var floatingRailFrame: CGRect?
+    @State var floatingRailOpacity: Double = 1 // Reduce Motion's fade on a move
     @AccessibilityFocusState var isStreetsWalkedButtonFocused: Bool
     /// This window's identity for the view model's scene count (#123 eng R5).
     @State var streetsSceneToken = StreetsWalkedViewModel.SceneToken.make()

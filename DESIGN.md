@@ -131,7 +131,7 @@ components:
     scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle)"
     placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
     motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
-    hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Streets Walked also when under 44pt would remain below MapKit's top-trailing controls, and when Streets Walked is unavailable"
+    hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
 ---
 
 # BodegasNYC
@@ -1073,9 +1073,9 @@ on the card and in the popover it is `.primary` (#95 D11).
 - **Transitions (#23):** the map stays mounted through every presentation; it is never rebuilt.
   Values live in `BrowseMotion`. (The List tab's slide and the Map/List switch's toolbar motion left
   with the List in #213.)
-  - Browse toolbar (`{components.browse-toolbar}`): the toolbar never animates on its own; Locate
-    Me and Streets Walked stay in it at every width. Left to right:
-    `{components.browse-toolbar.order}`.
+  - Browse toolbar (`{components.browse-toolbar}`): the toolbar never animates on its own; every
+    control stays in it at every width. Left to right: `{components.browse-toolbar.order}`. Locate
+    Me is not in it since #213 PR 2: it floats at the map's corner (`{components.map-floating-buttons}`).
   - Placement: the crosshair lands with the pin's spring (0.5s, bounce 0.35, from 0.6 scale) and
     the card enters through the bottom slot (move with opacity, 0.25s ease-in-out); the tip
     appears at +0.3s. Leaving: tip dismissed, card leaves through the slot, crosshair fades 0.15s.

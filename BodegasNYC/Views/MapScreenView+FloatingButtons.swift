@@ -28,28 +28,37 @@ extension MapScreenView {
         MapFloatingButtonsLayout.place(
             size: floatingAreaSize,
             slotHeight: bottomSlotHasCard ? bottomSlotHeight : nil,
-            attributionClearance: Self.attributionClearance
+            attributionClearance: Self.attributionClearance,
+            controlsBottom: MapFloatingButtonsLayout.mapKitControlsBottom(
+                showsCompass: Self.showsCompass(heading: lastSettledCamera?.heading),
+                // The same rule `browseMapLook` gives MapKit.
+                showsPitchToggle: BodegaMapViewModel.showsPitchToggle(
+                    settledDistance: lastSettledCamera?.distance, isPlacing: isPlacingBodega
+                )
+            )
         )
+    }
+
+    /// MapKit shows its compass only while the heading is off north (#156
+    /// DS7, its automatic visibility); within half a degree reads as north.
+    nonisolated static func showsCompass(heading: Double?) -> Bool {
+        guard let heading else { return false }
+        let off = heading.truncatingRemainder(dividingBy: 360)
+        return min(abs(off), 360 - abs(off)) > 0.5
     }
 
     func floatingButtonsLayer(_ proxy: MapProxy) -> some View {
         let placement = floatingPlacement
         let hidden = hidesFloatingButtons
         return ZStack(alignment: .bottomTrailing) {
-            // Measures the map's safe area for the corner rule. Hidden from
+            // Measures the map's safe area for the corner rule: this layer
+            // already sits inside it, so its size is the safe size (taking
+            // the insets off again measured 626 pt of a 750 pt landscape
+            // width and lifted the rail over a card beside it). Hidden from
             // accessibility and touches: a full-screen element here sat over
-            // the placement card, so its buttons were not hittable by
-            // accessibility (VoiceOver touch exploration) even though taps
-            // passed through.
+            // the placement card for accessibility hit-testing.
             Color.clear
-                .onGeometryChange(for: CGSize.self) { geometry in
-                    CGSize(
-                        width: geometry.size.width - geometry.safeAreaInsets.leading
-                            - geometry.safeAreaInsets.trailing,
-                        height: geometry.size.height - geometry.safeAreaInsets.top
-                            - geometry.safeAreaInsets.bottom
-                    )
-                } action: { floatingAreaSize = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { floatingAreaSize = $0 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             // Out of the hierarchy while hidden, so no hit target or
@@ -59,17 +68,32 @@ extension MapScreenView {
                 floatingRail(showsStreetsWalked: placement.showsStreetsWalked)
                     .padding(.trailing, MapFloatingButtonsLayout.trailingInset)
                     .padding(.bottom, placement.bottomInset)
-                    // Under Reduce Motion the rail fades to its new place
-                    // instead of sliding (DS8).
-                    .id(reduceMotion ? placement.bottomInset : 0)
+                    .opacity(floatingRailOpacity)
                     .transition(.opacity)
                     // After the top bar, before the bottom card and the
                     // map's content. On the rail, not the full-screen layer.
                     .accessibilitySortPriority(2)
             }
         }
-        .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: placement)
+        // The slot's 0.25 s ease-in-out moves the rail; under Reduce Motion
+        // it lands at once and fades back in (opacity only, DS8). The rail
+        // keeps its identity either way, so VoiceOver focus stays on it.
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds),
+            value: placement
+        )
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: hidden)
+        .onChange(of: placement.bottomInset) {
+            guard reduceMotion, !hidden else { return }
+            floatingRailOpacity = 0
+            // The next main-actor turn, so the 0 renders before the fade-in
+            // (both writes in one update would coalesce to no change).
+            Task { @MainActor in
+                withAnimation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds)) {
+                    floatingRailOpacity = 1
+                }
+            }
+        }
         .onChange(of: floatingRailObstacle) {
             guard !isCameraMoving else { return }
             refreshPinLabels(proxy)
@@ -141,10 +165,10 @@ struct LocateMeMapButton: View {
                 .modifier(FloatingGlass())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Locate Me")
+        .accessibilityLabel(AppCopy.MapButtons.locateMe.copy.text)
         .accessibilityIdentifier("map.locateMe")
         .accessibilityShowsLargeContentViewer {
-            Label("Locate Me", systemImage: "location")
+            Label(AppCopy.MapButtons.locateMe.copy.text, systemImage: "location")
         }
     }
 }

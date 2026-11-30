@@ -141,6 +141,96 @@ struct MapFloatingButtonsTests {
         #expect(median < .milliseconds(1))
     }
 
+    /// The reference: every cell the region covers, one by one, no chunks and no early stop.
+    private static func plainScan(_ mask: BoroughCellMask, _ region: MKCoordinateRegion) -> Set<Borough> {
+        let halfLatitude = abs(region.span.latitudeDelta) / 2
+        let halfLongitude = abs(region.span.longitudeDelta) / 2
+        func row(_ latitude: Double) -> Int {
+            Int(((latitude - mask.originLatitude) / StreetGrid.cellLatitudeDegrees).rounded(.down))
+        }
+        func column(_ longitude: Double) -> Int {
+            Int(((longitude - mask.originLongitude) / StreetGrid.cellLongitudeDegrees).rounded(.down))
+        }
+        let south = row(region.center.latitude - halfLatitude), north = row(region.center.latitude + halfLatitude)
+        let west = column(region.center.longitude - halfLongitude)
+        let east = column(region.center.longitude + halfLongitude)
+        var bits: UInt8 = 0
+        if north >= 0, south < mask.rows, east >= 0, west < mask.columns {
+            for cellRow in max(0, south) ... min(mask.rows - 1, north) {
+                for cellColumn in max(0, west) ... min(mask.columns - 1, east) {
+                    bits |= mask.cells[cellRow * mask.columns + cellColumn]
+                }
+            }
+        }
+        return Set(Borough.allCases.filter { bits & BoroughCellMask.bit(for: $0) != 0 })
+    }
+
+    /// A region spanning cell rows `rows` and columns `columns` of `mask`, inset a hair inside the cells.
+    private static func cellRegion(_ mask: BoroughCellMask, rows: ClosedRange<Int>, columns: ClosedRange<Int>) -> MKCoordinateRegion {
+        let cellLatitude = StreetGrid.cellLatitudeDegrees, cellLongitude = StreetGrid.cellLongitudeDegrees
+        let south = mask.originLatitude + (Double(rows.lowerBound) + 0.01) * cellLatitude
+        let north = mask.originLatitude + (Double(rows.upperBound) + 0.99) * cellLatitude
+        let west = mask.originLongitude + (Double(columns.lowerBound) + 0.01) * cellLongitude
+        let east = mask.originLongitude + (Double(columns.upperBound) + 0.99) * cellLongitude
+        return region(latitude: (south + north) / 2, longitude: (west + east) / 2,
+                      latitudeDelta: north - south, longitudeDelta: east - west)
+    }
+
+    /// Seeded random regions plus regions that end on a row's last column, start on column 0, straddle a
+    /// chunk edge, or hang off each side of the grid.
+    private static func comparisonRegions(_ mask: BoroughCellMask, count: Int) -> [MKCoordinateRegion] {
+        var seed: UInt64 = 0x2131_3213
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(max(1, bound)))
+        }
+        let lastRow = mask.rows - 1, lastColumn = mask.columns - 1, chunk = BoroughCellMask.chunkWidth
+        var regions: [MKCoordinateRegion] = (0 ..< count).map { _ in
+            let row = next(mask.rows), column = next(mask.columns)
+            return cellRegion(
+                mask,
+                rows: row ... min(lastRow, row + next(40)),
+                columns: column ... min(lastColumn, column + next(80))
+            )
+        }
+        regions += [
+            cellRegion(mask, rows: 0 ... lastRow, columns: max(0, lastColumn - 20) ... lastColumn),
+            cellRegion(mask, rows: 0 ... min(lastRow, 30), columns: 0 ... min(lastColumn, chunk - 1)),
+            cellRegion(mask, rows: 0 ... lastRow, columns: min(lastColumn, chunk - 1) ... min(lastColumn, 3 * chunk)),
+            cellRegion(mask, rows: 0 ... lastRow, columns: 0 ... lastColumn),
+            cellRegion(mask, rows: -5 ... min(lastRow, 10), columns: -5 ... min(lastColumn, 10)),
+            cellRegion(mask, rows: max(0, lastRow - 10) ... lastRow + 5, columns: max(0, lastColumn - 10) ... lastColumn + 5)
+        ]
+        return regions
+    }
+
+    /// The chunked scan against the plain one: equal when the plain scan finds at most one borough; when it
+    /// finds two or more, the chunked scan (which may stop at two) finds at least two, all among them.
+    private static func expectChunkedMatchesPlain(_ mask: BoroughCellMask, regions: [MKCoordinateRegion]) {
+        for (index, region) in regions.enumerated() {
+            let plain = plainScan(mask, region)
+            let chunked = mask.boroughs(in: region)
+            if plain.count <= 1 {
+                #expect(chunked == plain, "region \(index): chunked \(chunked), plain \(plain)")
+            } else {
+                #expect(chunked.count >= 2 && chunked.isSubset(of: plain), "region \(index): chunked \(chunked), plain \(plain)")
+            }
+            #expect(mask.scope(for: region) == (plain.count == 1 ? plain.first : nil), "region \(index) scope")
+        }
+    }
+
+    /// protects=the 16-cell chunks never change the answer: over seeded random regions and regions that end on a
+    /// row's last (short) chunk, start at column 0, straddle chunk edges or hang off the grid, the chunked scan
+    /// agrees with a plain per-cell scan on the synthetic grid and on the bundled mask; fails_when=a chunk OR is
+    /// built over the wrong cells, a partial chunk is read whole, or an off-grid region is clamped wrongly;
+    /// no_claim=timing (the AC 9 test).
+    @Test func chunkedScanMatchesAPlainScan() throws {
+        let synthetic = Self.syntheticGrid().boroughMask()
+        Self.expectChunkedMatchesPlain(synthetic, regions: Self.comparisonRegions(synthetic, count: 300))
+        let bundled = try StreetGrid.loadBundled().boroughMask()
+        Self.expectChunkedMatchesPlain(bundled, regions: Self.comparisonRegions(bundled, count: 1_000))
+    }
+
     // MARK: Scope (spec 3, eng R6, AC 8)
 
     /// protects=the scope is NYC before the first settle and before the mask arrives; a mask that arrives after
@@ -292,29 +382,54 @@ struct MapFloatingButtonsTests {
     /// overlaps a card, rises with a card that is beside it, or sinks onto the attribution row;
     /// no_claim=the slot height SwiftUI measures, the 0.25 s motion (live QA).
     @Test func railSitsAboveOrBesideTheCard() {
+        func inset(_ size: CGSize, _ slot: CGFloat?) -> CGFloat {
+            Layout.place(size: size, slotHeight: slot, attributionClearance: 24, controlsBottom: 0).bottomInset
+        }
         let phone = CGSize(width: 402, height: 700)
-        #expect(Layout.place(size: phone, slotHeight: nil, attributionClearance: 24).bottomInset == 32)
-        #expect(Layout.place(size: phone, slotHeight: 150, attributionClearance: 24).bottomInset == 162)
+        #expect(inset(phone, nil) == 32)
+        #expect(inset(phone, 150) == 162)
         #expect(Layout.cardCoversColumn(width: 402))
-        let wide = CGSize(width: 1_000, height: 700)
-        #expect(!Layout.cardCoversColumn(width: 1_000))
-        #expect(Layout.place(size: wide, slotHeight: 150, attributionClearance: 24).bottomInset == 32)
-        #expect(Layout.place(size: phone, slotHeight: 10, attributionClearance: 24).bottomInset == 32)
+        #expect(inset(CGSize(width: 1_000, height: 700), 150) == 32)
+        #expect(inset(phone, 10) == 32)
+        // iPhone 17 Pro landscape (measured 2026-11-30): a 750 pt safe width leaves the 480 pt card beside the
+        // rail; 626 pt (the insets taken off twice) wrongly covered it.
+        #expect(!Layout.cardCoversColumn(width: 750))
+        #expect(inset(CGSize(width: 750, height: 303), 120) == 32)
+        // Below 640 pt the centred 480 pt card reaches the rail's column with its 12 pt gap.
+        #expect(Layout.cardCoversColumn(width: 639))
+        #expect(!Layout.cardCoversColumn(width: 641))
     }
 
-    /// protects=the Streets Walked button hides when less than 44 pt would remain between it and MapKit's
-    /// top-trailing controls, and shows from 44 pt; Locate Me's place is unchanged; fails_when=the button
-    /// shows over MapKit's controls or hides with room to spare; no_claim=MapKit's real control positions
-    /// (`mapKitControlsBottom` is a fixed worst case).
+    /// protects=MapKit's controls as measured (16 pt below the safe top, 44 pt each, 10 pt apart: 0, 60 or
+    /// 114 pt), and the Streets Walked button hides when less than 44 pt would remain under them, and shows
+    /// from 44 pt; Locate Me's place is unchanged; fails_when=the button shows over MapKit's controls, hides
+    /// with room to spare, or hides for controls that are not up; no_claim=MapKit moving its controls in a later
+    /// iOS (re-measure), the compass's own heading threshold.
     @Test func streetsWalkedHidesWhenThereIsNoRoom() {
-        // Room above the stack's top: height - 32 - 116 - 112.
-        let fits = CGSize(width: 402, height: 32 + 116 + 112 + 44)
-        #expect(Layout.place(size: fits, slotHeight: nil, attributionClearance: 24).showsStreetsWalked)
-        let short = CGSize(width: 402, height: 32 + 116 + 112 + 43)
-        let placement = Layout.place(size: short, slotHeight: nil, attributionClearance: 24)
-        #expect(!placement.showsStreetsWalked)
-        #expect(placement.bottomInset == 32)
-        let tallCard = Layout.place(size: CGSize(width: 402, height: 500), slotHeight: 300, attributionClearance: 24)
-        #expect(!tallCard.showsStreetsWalked)
+        #expect(Layout.mapKitControlsBottom(showsCompass: false, showsPitchToggle: false) == 0)
+        #expect(Layout.mapKitControlsBottom(showsCompass: true, showsPitchToggle: false) == 60)
+        #expect(Layout.mapKitControlsBottom(showsCompass: false, showsPitchToggle: true) == 60)
+        #expect(Layout.mapKitControlsBottom(showsCompass: true, showsPitchToggle: true) == 114)
+        func shows(_ height: CGFloat, controls: CGFloat, slot: CGFloat? = nil) -> Bool {
+            Layout.place(
+                size: CGSize(width: 402, height: height), slotHeight: slot, attributionClearance: 24,
+                controlsBottom: controls
+            ).showsStreetsWalked
+        }
+        // Room above the stack's top: height - 32 - 116 - controls.
+        #expect(shows(32 + 116 + 114 + 44, controls: 114))
+        #expect(!shows(32 + 116 + 114 + 43, controls: 114))
+        #expect(shows(32 + 116 + 114 + 43, controls: 60), "hid for a pitch toggle that is not up")
+        #expect(!shows(500, controls: 114, slot: 300))
+        // iPhone 17 Pro landscape (safe height 303 pt, measured): no controls, it shows; both up, 41 pt would
+        // remain, so it hides.
+        #expect(Layout.place(size: CGSize(width: 750, height: 303), slotHeight: nil, attributionClearance: 24,
+                             controlsBottom: 0).showsStreetsWalked)
+        #expect(!Layout.place(size: CGSize(width: 750, height: 303), slotHeight: nil, attributionClearance: 24,
+                              controlsBottom: 114).showsStreetsWalked)
+        #expect(!MapScreenView.showsCompass(heading: nil))
+        #expect(!MapScreenView.showsCompass(heading: 0.2))
+        #expect(!MapScreenView.showsCompass(heading: 359.8))
+        #expect(MapScreenView.showsCompass(heading: 34))
     }
 }
