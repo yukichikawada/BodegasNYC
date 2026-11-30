@@ -1,7 +1,7 @@
 ---
 # gstack: design-md-format=spec
 name: BodegasNYC
-description: Signage on the system shell. The map is the poster, the chrome is quiet native iOS, and the only loud things are green and orange pins, a cyan breadcrumb trail and a heavy condensed title.
+description: Signage on the system shell. The map is the poster, the chrome is quiet native iOS, and the only loud things are green, orange and pink pins, a cyan breadcrumb trail and a heavy condensed title.
 colors:
   primary: "#0A7A43"          # tint, "Deli Green"; dark #34C77B. Controls and bodega pins (the brand green, #154); never status or success
   on-primary: "#FFFFFF"       # dark #000000
@@ -16,6 +16,8 @@ colors:
   pin-glow: "#34C77B"         # pinGlow asset (#154 DS2), the same in both appearances. The green pin's glow only
   pin-glow-cat: "#FF9F0A"     # catPinGlow asset (#154 DS2), the same in both appearances. The cat pin's glow only
   accent-cat: "#FF9500"       # catPin, systemOrange asset color; dark #FF9F0A. Cat symbol everywhere, cat pins, the onboarding spine and the Streets Walked intro's symbol (#126)
+  pin-glow-bathroom: "#FF375F" # bathroomPinGlow asset (#210), the same in both appearances. The bathroom pin's glow only
+  accent-bathroom: "#FF2D55"  # bathroomPin, systemPink asset color; dark #FF375F. The bathroom pin and nothing else (#210)
   star: "#FFCC00"             # systemYellow; dark #FFD60A. Rating stars only
   walked: "#0891B2"           # walked asset (#154); dark #5AE3FF, Increase Contrast #066A85 / #A0F0FF. Walked trail and walked-history marks only (#170)
   error: "#FF3B30"            # systemRed as text only (form errors, destructive actions); dark #FF453A. The only red in the app (#154)
@@ -84,10 +86,11 @@ components:
     size: 28pt
     backgroundColor: "{colors.accent}"
     backgroundColorCat: "{colors.accent-cat}"
-    symbolColor: "#FFFFFF on light green; #000000 on dark green and on cat orange in both appearances (#154 DS1)"
+    backgroundColorBathroom: "{colors.accent-bathroom}" # a bathroom and no cat; a cat wins (#210)
+    symbolColor: "#FFFFFF on light green; #000000 on dark green, and on cat orange and bathroom pink in both appearances (#154 DS1, #210)"
     stroke: 2pt white
     shadow: radius 2, y 1
-    glow: "blurred circles behind the pin: inner radius 7 at 95%, outer radius 20 at 60%, in {colors.pin-glow} or {colors.pin-glow-cat}; none under Increase Contrast (#154 DS3, DS7)"
+    glow: "blurred circles behind the pin: inner radius 7 at 95%, outer radius 20 at 60%, in {colors.pin-glow}, {colors.pin-glow-cat} or {colors.pin-glow-bathroom}; none under Increase Contrast (#154 DS3, DS7)"
     target: 44pt
   pin-selected:
     stroke: 3pt white
@@ -167,8 +170,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 
 **Key characteristics:**
 - The map is always on screen; everything else floats over it or slides over it.
-- Only five saturated colors exist on the map and all five are data: pin green, cat orange,
-  star yellow, walked cyan, shared-walk violet (#177 DS1). Red is errors only (#154).
+- Only six saturated colors exist on the map and all six are data: pin green, cat orange,
+  bathroom pink (#210), star yellow, walked cyan, shared-walk violet (#177 DS1). Red is errors
+  only (#154).
 - Violet is a walk someone sent you and nothing else. Where it ever shares a map with cyan, the
   two also differ in shape: yours breadcrumbs, theirs a solid line at every band. No violet
   controls, washes or badges.
@@ -196,8 +200,8 @@ and icons on material stay `.secondary` (non-text, 3:1). Vibrant `.secondary` me
 not meet 4.5:1; the materials stay `.regularMaterial` and `.thickMaterial` is not used. System
 `Form` headers and footers and the DEBUG captions keep `.secondary`. `.tertiary` is
 never on text (#95 D7); it is for non-text decoration only (the duplicate chevron); inactive page dots, which must hold 3:1, are `.secondary` (3.44:1 light, 6.36:1 dark). Error and consequence copy is
-`.primary` (#95 D8). Two asset-catalog colors, `pin` (Deli Green, the tint's own values, #154) and `catPin`
-(systemOrange), are the data colors and the brand; stars are `systemYellow`; cluster badges are
+`.primary` (#95 D8). Three asset-catalog colors, `pin` (Deli Green, the tint's own values, #154), `catPin`
+(systemOrange) and `bathroomPin` (systemPink, #FF2D55 light and #FF375F dark, #210), are the data colors and the brand; stars are `systemYellow`; cluster badges are
 `pin` green. The app tint (`AccentColor` asset) is Deli Green, #0A7A43 light and #34C77B dark.
 Contrast: 5.4:1 on white, 9.6:1 on black. A walk someone sent you (#177 DS1) is the `sharedWalk`
 asset, #7E22CE light and #CF8AFF dark, Increase Contrast #5A0FA3 / #DDB0FF (6.1:1 on light land,
@@ -222,6 +226,9 @@ corner at night; the map tiles already switch, so the chrome follows the system 
 - Red is text only: form errors and destructive actions in sheets (#154). Nothing on the map is red.
 - Orange is the cat and only the cat (cat pins, the cat symbol in the onboarding spine, the
   first-add card, the noBodegas empty state), and the Streets Walked intro's symbol (#126 D3). Yellow is stars and only stars.
+- Pink is the bathroom pin and nothing else (#210): a bodega with a bathroom and no cat. A cat
+  wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
+  detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
   and its per-day bars, and nothing else (#154, superseding #108 D1; widened by #170 D2 and #188): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
@@ -260,8 +267,8 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   history between 501 and 1,000 runs is therefore whole as a line and culled as breadcrumbs. A
   wider retain margin (#115) was reverted: on device it did not cut settle hitches, because MapKit's
   add/remove cost grows with the lines drawn, not only the lines changed (#113).
-- Cat and non-cat pins are distinguished by glyph (`cat` vs `figure.wave`) as well as color, so
-  the green/orange pair is a redundant encoding, not the only one; the glyph also takes the
+- The three pins are distinguished by glyph (`cat`, `toilet`, `figure.wave`) as well as color,
+  so green, orange and pink are a redundant encoding, not the only one (#210); the glyph also takes the
   fill's on-colour (#154 DS1). Keep it that way.
 - Materials (`.regularMaterial`) carry floating content (map card, pin label); `.thickMaterial` is not used (#95 D11). On iOS 26 the
   system's Liquid Glass carries floating controls (toolbars, tab bar, map buttons) by default;
@@ -379,11 +386,13 @@ the card hides it for that problem until the problem changes or the next cold la
 menu and Your Blocks still say paused. VoiceOver hears the card's title when a problem appears while the app is
 active, and "Recording again." when recording resumes. There is no tracking-error banner.
 
-**Pin** (`BodegaPinView`, DD3, `PinCircle` since #154): 28pt circle, `.pin` or `.catPin`, a 14pt
+**Pin** (`BodegaPinView`, DD3, `PinCircle` since #154): 28pt circle, `.pin`, `.catPin` or `.bathroomPin`
+(`PinKind`, #210: cat first, then bathroom, then the default), a 14pt
 glyph in the fill's on-colour (white on the light green #0A7A43, 5.4:1; black on the night green
-#34C77B, 9.6:1; black on the cat orange in both appearances, 9.6 and 10.2:1; #154 DS1), 2pt white
+#34C77B, 9.6:1; black on the cat orange in both appearances, 9.6 and 10.2:1; #154 DS1; black on the
+bathroom pink in both, 5.8:1 on #FF2D55, where white is 3.6:1, #210), 2pt white
 stroke, shadow 2/1 cast by the circle alone, 44pt hit area, anchored at center. Behind it a glow:
-two blurred circles in `pinGlow` (#34C77B) or `catPinGlow` (#FF9F0A), the bright value in both
+two blurred circles in `pinGlow` (#34C77B), `catPinGlow` (#FF9F0A) or `bathroomPinGlow` (#FF375F), the bright value in both
 appearances, inner radius 7 at 95% and outer 20 at 60%; selected 10 and 28 (DS2, DS3). The glow
 scales with the selection and rides its 0.15s ease; it is not a label obstacle (the circle's
 32pt is). Increase Contrast: no glow, only fill, glyph, stroke and the black shadow (DS7);
@@ -422,7 +431,7 @@ tap, which holds the pin 0.25s and commits to detail. A tap on a shown label ope
 (MapKit hit-tests the whole annotation view, label included); where a label lies over a
 neighbour's 44pt target, a tap there still opens the neighbour (checked live on #67). Labels under the glass toolbar or the bottom
 card are illegible, as pins there already are. Drop: spring 0.5s bounce 0.35 with success haptic; Reduce Motion:
-0.2s fade in place. VoiceOver: name, "Has a cat", button trait.
+0.2s fade in place. VoiceOver: name, "Has a cat" (or "Has a Bathroom" on the pink pin, #210; a cat pin reads only the cat), button trait.
 
 **Placement card** (`PlacementBottomBar`, #23): the bottom slot's top-precedence occupant, in the
 card family. Chrome `{components.card}`: `.regularMaterial` in a `{rounded.lg}` 16pt rounded

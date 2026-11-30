@@ -35,7 +35,7 @@ struct PlacementCrosshair: View {
                     // are fixed): it marks a point on the map, and growing
                     // with Dynamic Type would push it into the card in
                     // landscape.
-                    PinCircle(hasCat: false, isSelected: false)
+                    PinCircle(kind: .standard, isSelected: false)
                         .onGeometryChange(for: CGPoint.self) { proxy in
                             let frame = proxy.frame(in: .global)
                             return CGPoint(x: frame.midX, y: frame.midY)
