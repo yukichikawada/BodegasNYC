@@ -118,10 +118,21 @@ final class FloatingButtonsUITests: XCTestCase {
         let drop = app.buttons["Drop a Pin on Map"].firstMatch
         XCTAssertTrue(drop.waitForExistence(timeout: 5), "the Add menu has no Drop a Pin on Map")
         drop.tap()
-        XCTAssertTrue(app.buttons["Use This Location"].waitForExistence(timeout: 10), "placement never started")
+        let useThisLocation = app.buttons["Use This Location"]
+        XCTAssertTrue(useThisLocation.waitForExistence(timeout: 10), "placement never started")
         XCTAssertTrue(locateMe.waitForNonExistence(timeout: 5), "Locate Me stayed up during placement")
         XCTAssertFalse(streets.exists, "the Streets Walked button stayed up during placement")
-        app.buttons["Cancel"].firstMatch.tap()
+        // The placement tip ("Put the marker on the door.", #22) covers the
+        // card's Near Me and Cancel row on a fresh device; its close goes first.
+        let tipClose = app.buttons["Dismiss"].firstMatch
+        if tipClose.waitForExistence(timeout: 3) {
+            tipClose.tap()
+            _ = tipClose.waitForNonExistence(timeout: 3)
+        }
+        let cancel = app.buttons.matching(identifier: "Cancel").allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(cancel, "the placement card has no hittable Cancel")
+        cancel?.tap()
+        XCTAssertTrue(useThisLocation.waitForNonExistence(timeout: 5), "Cancel did not end placement")
         XCTAssertTrue(locateMe.waitForExistence(timeout: 5), "Locate Me did not come back after Cancel")
         XCTAssertTrue(streets.exists, "the Streets Walked button did not come back after Cancel")
     }

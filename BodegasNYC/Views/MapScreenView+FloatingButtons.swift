@@ -36,7 +36,22 @@ extension MapScreenView {
         let placement = floatingPlacement
         let hidden = hidesFloatingButtons
         return ZStack(alignment: .bottomTrailing) {
+            // Measures the map's safe area for the corner rule. Hidden from
+            // accessibility and touches: a full-screen element here sat over
+            // the placement card, so its buttons were not hittable by
+            // accessibility (VoiceOver touch exploration) even though taps
+            // passed through.
             Color.clear
+                .onGeometryChange(for: CGSize.self) { geometry in
+                    CGSize(
+                        width: geometry.size.width - geometry.safeAreaInsets.leading
+                            - geometry.safeAreaInsets.trailing,
+                        height: geometry.size.height - geometry.safeAreaInsets.top
+                            - geometry.safeAreaInsets.bottom
+                    )
+                } action: { floatingAreaSize = $0 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             // Out of the hierarchy while hidden, so no hit target or
             // accessibility element is left behind (opacity and
             // `accessibilityHidden` alone left Locate Me in the tree).
@@ -48,18 +63,13 @@ extension MapScreenView {
                     // instead of sliding (DS8).
                     .id(reduceMotion ? placement.bottomInset : 0)
                     .transition(.opacity)
+                    // After the top bar, before the bottom card and the
+                    // map's content. On the rail, not the full-screen layer.
+                    .accessibilitySortPriority(2)
             }
         }
-        .onGeometryChange(for: CGSize.self) { geometry in
-            CGSize(
-                width: geometry.size.width - geometry.safeAreaInsets.leading - geometry.safeAreaInsets.trailing,
-                height: geometry.size.height - geometry.safeAreaInsets.top - geometry.safeAreaInsets.bottom
-            )
-        } action: { floatingAreaSize = $0 }
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: placement)
         .animation(.easeInOut(duration: BrowseMotion.BottomSlot.transitionSeconds), value: hidden)
-        // After the top bar, before the bottom card and the map's content.
-        .accessibilitySortPriority(2)
         .onChange(of: floatingRailObstacle) {
             guard !isCameraMoving else { return }
             refreshPinLabels(proxy)
