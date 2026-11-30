@@ -71,7 +71,7 @@ final class FiltersSearchUITests: XCTestCase {
     }
 
     /// protects=at the largest accessibility text size in landscape the top bar still shows every control
-    /// (Filters | Streets Walked, Account, Add, in that trailing order since #213 PR 2 moved Locate Me to the
+    /// (Filters | Your Walks, Settings, Add, in that trailing order since #213 PR 3; PR 2 moved Locate Me to the
     /// map's corner), none dropped or folded into an overflow menu, Locate Me is not in it, and no Map/List
     /// switch exists in portrait or landscape (#213 AC 1, the toolbar-fit assertion of the retired #160 eng D3
     /// test); fails_when=a control is missing or out of order, Locate Me is back in the bar, or any form of the
@@ -88,10 +88,10 @@ final class FiltersSearchUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["Filters"].firstMatch.waitForExistence(timeout: 10), "AX5 landscape: no Filters")
-        // Scoped to the bar: with no history the floating button is also labelled "Streets Walked".
+        // Scoped to the bar, where `figure.walk` no longer appears (#213 DS3).
         let bar = app.navigationBars.firstMatch
         XCTAssertFalse(bar.buttons["Locate Me"].exists, "AX5 landscape: Locate Me is still in the top bar")
-        let order = ["Streets Walked", "Account", "Add Bodega"]
+        let order = ["Your Walks", "Settings", "Add Bodega"]
         let buttons = order.map { bar.buttons[$0].firstMatch }
         for (label, button) in zip(order, buttons) {
             XCTAssertTrue(button.exists, "AX5 landscape: \(label) is missing from the top bar")

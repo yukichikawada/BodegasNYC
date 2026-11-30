@@ -25,7 +25,7 @@ extension MapScreenView {
     }
 
     /// The "Zoom in to see your blocks." card: only while the layer would
-    /// show (history, Show on Map on) and the cap hid it.
+    /// show (history, Show Blocks on) and the cap hid it.
     var showsZoomInForBlocks: Bool {
         (streetsWalkedViewModel?.showsWalkedOverlay ?? false) && walkedDisplay.visible == .overCap
     }
@@ -38,7 +38,7 @@ extension MapScreenView {
         // the intro's gate, so the two never compete for one presentation
         // (#126 eng).
         streetsWalkedIntro(
-            historyImportHooks(historyFileDialogs(content))
+            settingsFocusHooks(historyImportHooks(historyFileDialogs(content)))
                 .onChange(of: streetsWalkedViewModel?.walkedRunsVersion) { refreshWalkedOverlay(proxy) }
                 .onChange(of: streetsWalkedViewModel?.showsWalkedOverlay) { refreshWalkedOverlay(proxy) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
@@ -47,7 +47,13 @@ extension MapScreenView {
                 .sheet(item: $streetsSheet, onDismiss: streetsSheetDidDismiss) { sheet in
                     if let streetsWalkedViewModel {
                         switch sheet {
-                        case .yourBlocks: YourBlocksSheet(viewModel: streetsWalkedViewModel)
+                        case .yourBlocks:
+                            // Start Recording closes the sheet first, then runs
+                            // the Settings menu's path (#213 PR 3).
+                            YourBlocksSheet(viewModel: streetsWalkedViewModel) {
+                                historyImportUI.startsRecordingAfterDismiss = true
+                                streetsSheet = nil
+                            }
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
                         case .importHistory: historyImportSheet(streetsWalkedViewModel)
                         }
@@ -84,75 +90,7 @@ extension MapScreenView {
         walkedDisplay = next
     }
 
-    // MARK: Menu actions (design D5, D6, D11)
-
-    /// The Streets Walked toolbar menu (design D5): Your Walks (#170), Show
-    /// on Map, Start/Stop Recording, Export History… and Import History…
-    /// (#180), Clear History…, each in its own section. Your Blocks and the
-    /// intro open from the map's floating button since #213 PR 2.
-    @ToolbarContentBuilder
-    var streetsWalkedToolbarItem: some ToolbarContent {
-        if let streetsWalkedViewModel {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    // Your Blocks and How Streets Walked Works moved to the
-                    // map's floating button (#213 PR 2).
-                    Section {
-                        Button(AppCopy.YourWalks.title.copy.text) { streetsSheet = .yourWalks }
-                            .accessibilityHint(AppCopy.YourWalks.menuHint.copy.text)
-                    }
-                    Section {
-                        Toggle(
-                            AppCopy.showOnMapToggle.copy.text,
-                            isOn: Binding(
-                                get: { streetsWalkedViewModel.isOverlayVisible },
-                                set: { streetsWalkedViewModel.isOverlayVisible = $0 }
-                            )
-                        )
-                        .disabled(!streetsWalkedViewModel.hasHistory)
-                    }
-                    recordingSection(streetsWalkedViewModel)
-                    historyFileSection(streetsWalkedViewModel)
-                    Section {
-                        Button(AppCopy.clearHistoryMenuItem.menuItemWithEllipsis, role: .destructive) {
-                            showingClearConfirmation = true
-                        }
-                        .disabled(!streetsWalkedViewModel.canClearHistory)
-                    }
-                } label: {
-                    streetsWalkedMenuLabel(streetsWalkedViewModel)
-                }
-                .accessibilityFocused($isStreetsWalkedMenuFocused)
-            }
-        }
-    }
-
-    /// The menu's recording section by state (#123 design DS3): Start
-    /// Recording when off, Stop Recording when recording, and while paused
-    /// a "Recording Paused" section with Open Settings (when Settings can
-    /// fix it) above Stop Recording, which clears the intent.
-    @ViewBuilder
-    func recordingSection(_ viewModel: StreetsWalkedViewModel) -> some View {
-        switch viewModel.recordingState {
-        case .off:
-            Section {
-                Button(AppCopy.startRecordingAction.copy.text) {
-                    Task { await toggleStreetsWalked() }
-                }
-            }
-        case .recording:
-            Section {
-                Button(AppCopy.stopRecordingAction.copy.text) { viewModel.disableTracking() }
-            }
-        case .paused(let problem):
-            Section(AppCopy.Recorder.pausedSection.copy.text) {
-                if problem.opensSettings {
-                    Button(AppCopy.YourBlocks.openSettings.copy.text) { openSettings() }
-                }
-                Button(AppCopy.stopRecordingAction.copy.text) { viewModel.disableTracking() }
-            }
-        }
-    }
+    // MARK: Recording and history actions (design D5, D6, D11)
 
     /// Start Recording. The sole trigger for the separate Always location
     /// prompt (PRD §5.2: never bundled with the core When-In-Use ask). No
@@ -199,7 +137,7 @@ extension MapScreenView {
     }
 }
 
-/// The Streets Walked menu's sheets (#170): one presentation, so Your Blocks
+/// The Streets Walked sheets (#170): one presentation, so Your Blocks
 /// and Your Walks never compete, and the intro's gate reads one flag. An
 /// import (#180 design D1) takes the same slot, replacing either (D8).
 enum StreetsSheet: Identifiable {

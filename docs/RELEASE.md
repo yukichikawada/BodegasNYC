@@ -8,8 +8,8 @@ pipeline: this checklist is the pipeline. Work through it top to bottom.
 Status as of 2026-11-03 is in brackets.
 
 - [x] **Account deletion in the app** (#127). App Review guideline 5.1.1(v)
-      requires it for any app with sign-in. Built in #127: Account menu →
-      Your Account… → Delete Account, backed by the `delete-account` edge
+      requires it for any app with sign-in. Built in #127: Settings menu
+      (the gear; the Account menu before #213) → Your Account… → Delete Account, backed by the `delete-account` edge
       function. The server side needs the steps below before it works.
 - [x] **Account deletion, server side** (#127; done 2026-10-31: migration pushed,
       `APPLE_*` secrets set, `delete-account` deployed; only step 5, the device
@@ -72,7 +72,8 @@ Status as of 2026-11-03 is in brackets.
       `docs/PRIVACY.md`; edit it there and the page updates on merge. Paste
       the URL into App Store Connect → App Information → Privacy Policy URL.
       Guideline 5.1.1(i) also wants the link reachable inside the app: the
-      Account menu and the Account sheet both carry it (#127).
+      Settings menu (the Account menu before #213) and the Account sheet both
+      carry it (#127).
 - [ ] **App Privacy questionnaire** in App Store Connect (row-by-row table in
       `docs/APP_STORE.md` section 5). Answer from
       `BodegasNYC/PrivacyInfo.xcprivacy`, which is the source of truth:
@@ -96,7 +97,7 @@ Status as of 2026-11-03 is in brackets.
       > stays on the device and is never uploaded. A user can share a
       > picture of a walk through the system share sheet; nothing is sent to
       > our servers. To try it: on
-      > the map, tap the walking-figure "Streets Walked" button in the top bar
+      > the map, tap the walking-figure button in the bottom corner
       > → Start Recording, grant Always, walk or simulate a route (Features →
       > Location → Freeway Drive on a simulator), then reopen the app.
 

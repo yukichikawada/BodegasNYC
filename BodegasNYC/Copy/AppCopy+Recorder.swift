@@ -79,7 +79,7 @@ nonisolated extension AppCopy {
         case restrictedBody
         case preciseOffBody
         case saveFailedBody
-        /// The Streets Walked menu's section header while paused.
+        /// The Settings menu's recording section header while paused (#213).
         case pausedSection
         /// VoiceOver, when recording resumes (design DS7).
         case resumedAnnouncement

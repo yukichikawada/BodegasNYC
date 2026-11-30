@@ -11,7 +11,7 @@ nonisolated extension AppCopy {
     nonisolated enum Account: CaseIterable, Hashable, Sendable {
         /// The toolbar menu item, shown through `menuItemWithEllipsis`
         /// (DS1: it opens a sheet, and "Account…" would read doubled inside
-        /// the Account menu).
+        /// the Settings menu).
         case menuItem
         case title
         case signOut
@@ -105,7 +105,7 @@ nonisolated extension AppCopy {
             copy.text + "\u{2026}"
         }
 
-        /// The Account menu's version row (#191): "Version 1.1.0 (4)".
+        /// The Settings menu's version row (#191): "Version 1.1.0 (4)".
         static func version(_ appVersion: AppVersion) -> CopyString {
             CopyString(kind: .value, text: "Version \(appVersion.display)")
         }

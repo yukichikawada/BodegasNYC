@@ -191,8 +191,9 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
 
     // MARK: Streets Walked (#108, design D3, D5, D11)
 
-    case streetsWalkedMenuLabel
-    case showOnMapToggle
+    /// The Settings menu's walked-blocks visibility toggle (#213 DS6: was
+    /// "Show on Map", the detail button's label since #150).
+    case showBlocksToggle
     case startRecordingAction
     case stopRecordingAction
     /// The menu shows it with a trailing ellipsis (`menuItemWithEllipsis`):
@@ -211,9 +212,8 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
     // MARK: Detail map and directions (#150, design DS6)
 
     case directionsAction
-    /// The detail's button. Same text as `showOnMapToggle` (the Streets
-    /// Walked menu's walked-blocks toggle), a different control; TODOS has
-    /// the toggle's rename to "Show Blocks".
+    /// The detail's button. The walked-blocks toggle that shared this label
+    /// is "Show Blocks" since #213 (`showBlocksToggle`).
     case showOnMapAction
     /// The map preview's VoiceOver label and hint; the hint is also Show on
     /// Map's.
@@ -348,8 +348,7 @@ nonisolated extension AppCopy {
         case .photoUploadedValue: CopyString(kind: .value, text: "Went up")
         case .selectedPhotoLabel: CopyString(kind: .value, text: "Selected photo")
         case .photoUnreadableBody: CopyString(kind: .body, text: "Try a different photo.")
-        case .streetsWalkedMenuLabel: CopyString(kind: .label, text: "Streets Walked")
-        case .showOnMapToggle: CopyString(kind: .label, text: "Show on Map")
+        case .showBlocksToggle: CopyString(kind: .label, text: "Show Blocks")
         case .startRecordingAction: CopyString(kind: .label, text: "Start Recording")
         case .stopRecordingAction: CopyString(kind: .label, text: "Stop Recording")
         case .clearHistoryMenuItem: CopyString(kind: .label, text: "Clear History")

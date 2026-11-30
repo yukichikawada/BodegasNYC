@@ -255,11 +255,12 @@ final class BodegasNYCUITests: XCTestCase {
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 
-    /// protects: #170 AC 6: Streets Walked → Your Walks (under Your Blocks) opens the sheet; with
+    /// protects: #170 AC 6: the top bar's Your Walks button (#213 DS3; the Streets Walked menu row before) opens
+    /// the sheet; with
     /// `-UITestWalkedDays` (walks at noon 100, 35, 9, 3 and 1 days back, in an in-memory store) yesterday is one
     /// button whose label carries its counts, a day without walks is not a button, and the walked day opens
     /// its map, one element whose value is the day's counts; back returns to the calendar and Done closes it.
-    /// fails_when: the menu has no Your Walks, the walked day never becomes a button, a day without walks is
+    /// fails_when: the top bar has no Your Walks, the walked day never becomes a button, a day without walks is
     /// a button, the day map or its value is missing, or Done leaves the sheet up.
     /// no_claim: the layout, colours, the dot or the trail (simulator captures); which blocks the fixture
     /// walks (YourWalksTests.uiFixtureWalksFourDays).
@@ -267,11 +268,8 @@ final class BodegasNYCUITests: XCTestCase {
     func testYourWalksOpensAWalkedDay() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
 
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
-        menu.tap()
-        let yourWalks = app.buttons["Your Walks"].firstMatch
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 5), "the menu has no Your Walks")
+        let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
+        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
 
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
@@ -302,11 +300,8 @@ final class BodegasNYCUITests: XCTestCase {
     func testYourWalksProgressSwitchesRange() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
 
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
-        menu.tap()
-        let yourWalks = app.buttons["Your Walks"].firstMatch
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 5), "the menu has no Your Walks")
+        let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
+        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
 
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
@@ -381,14 +376,11 @@ final class BodegasNYCUITests: XCTestCase {
         return "\(months.monthSymbols[day / 100 % 100 - 1]) \(day % 100), \(day / 10_000)"
     }
 
-    /// Streets Walked → Your Walks, on the `-UITestWalkedDays` fixture, waiting for yesterday's walked day.
+    /// The top bar's Your Walks button (#213 PR 3), on the `-UITestWalkedDays` fixture, waiting for yesterday's walked day.
     @MainActor
     private func openYourWalks(_ app: XCUIApplication) -> XCUIElement {
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
-        menu.tap()
-        let yourWalks = app.buttons["Your Walks"].firstMatch
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 5), "the menu has no Your Walks")
+        let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
+        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
         XCTAssertTrue(yesterday.waitForExistence(timeout: 20), "yesterday never became a walked day")
@@ -497,7 +489,8 @@ final class BodegasNYCUITests: XCTestCase {
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
-    /// protects: #180 PR 1 (design D11, DS2, DS3): with `-UITestWalkedDays` the Streets Walked menu has an enabled
+    /// protects: #180 PR 1 (design D11, DS2, DS3): with `-UITestWalkedDays` the Settings menu (#213 PR 3; the
+    /// Streets Walked menu before) has an enabled
     /// "Export History…", which opens the export confirmation with DS2's body and an "Export History" action, and
     /// Cancel closes it; Clear History's confirmation offers "Export First", which opens the export confirmation
     /// instead of deleting.
@@ -509,8 +502,8 @@ final class BodegasNYCUITests: XCTestCase {
     @MainActor
     func testExportHistoryReachesItsConfirmation() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
+        let menu = app.navigationBars.firstMatch.buttons["Settings"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "the Settings menu never appeared")
         menu.tap()
         let exportItem = app.buttons["Export History\u{2026}"].firstMatch
         XCTAssertTrue(exportItem.waitForExistence(timeout: 5), "the menu has no Export History…")
@@ -544,15 +537,16 @@ final class BodegasNYCUITests: XCTestCase {
     }
 
     /// protects: #180 PR 2 (design D1, D2, D8, DS1, DS4; AC 9 import half): with history (`-UITestWalkedDays`) the
-    /// Streets Walked menu has an enabled "Import History…" directly under "Export History…".
+    /// Settings menu (#213 PR 3; the Streets Walked menu before) has an enabled "Import History…" directly under
+    /// "Export History…".
     /// fails_when: the item is missing, disabled with history, or out of D11's order.
     /// no_claim: the system file picker (out of process, checked by hand), Import with no history (view model
     /// tests), the item while another window imports.
     @MainActor
     func testImportHistoryIsInTheMenu() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
-        let menu = app.buttons["Streets Walked"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Streets Walked menu never appeared")
+        let menu = app.navigationBars.firstMatch.buttons["Settings"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "the Settings menu never appeared")
         menu.tap()
         let importItem = app.buttons["Import History\u{2026}"].firstMatch
         XCTAssertTrue(importItem.waitForExistence(timeout: 5), "the menu has no Import History…")

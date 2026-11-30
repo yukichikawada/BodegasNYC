@@ -10,7 +10,7 @@ nonisolated extension AppCopy {
     /// stored without the ellipsis (`withTrailingEllipsis`), each with a
     /// `.body` announcement twin (D14).
     nonisolated enum HistoryImport: CaseIterable, Hashable, Sendable {
-        /// The Streets Walked menu item, shown through `menuItemWithEllipsis`
+        /// The Settings menu item (#213), shown through `menuItemWithEllipsis`
         /// (D11), and the sheet's inline title (D1).
         case menuItem
         case menuHint

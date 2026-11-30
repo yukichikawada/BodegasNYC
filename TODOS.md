@@ -146,6 +146,10 @@
 
 ## Completed
 
+### Rename the Streets Walked "Show on Map" toggle to "Show Blocks" (done 2026-11-30)
+
+The walked-blocks toggle is "Show Blocks" (`AppCopy.showBlocksToggle`) in the Settings menu since #213 PR 3 (design DS6); "Show on Map" is the detail's button alone (#150 design review D19).
+
 ### Paginate `BodegaService.fetchAll` past the 1,000-row PostgREST cap (done 2026-10-21)
 
 `fetchAll()` pages with `.range` (1,000 rows a page, `created_at` then `id` descending) until a short page; #100.
@@ -166,18 +170,6 @@
 
 **Effort:** S
 **Priority:** P2
-**Depends on:** #150 merged
-
-### Rename the Streets Walked "Show on Map" toggle to "Show Blocks"
-
-**What:** `AppCopy.showOnMapToggle` ("Show on Map", the walked-blocks visibility toggle in the Streets Walked menu) shares its label with the detail's Show on Map button since #150. Rename the toggle "Show Blocks" (it shows your blocks) in `AppCopy`, DESIGN.md (the Streets Walked menu line and #108 row) and any UI test that finds it by label.
-
-**Why:** Two controls, one label, two meanings. #150 design review D19.
-
-**Context:** `BodegasNYC/Copy/AppCopy.swift:207,348`, `BodegasNYC/Views/MapScreenView+WalkedBlocks.swift`.
-
-**Effort:** S
-**Priority:** P3
 **Depends on:** #150 merged
 
 ### Probe VoiceOver focus onto the spotlit pin after Show on Map

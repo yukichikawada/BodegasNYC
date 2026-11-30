@@ -113,7 +113,9 @@ components:
   nav-link:
     textColor: "{colors.primary}"
   browse-toolbar:                # #160, #213: the map's top bar; no Map/List switch since #213
-    order: "Filters (leading) | Streets Walked menu (figure.walk), Account, Add"   # Locate Me moved to map-floating-buttons (#213 PR 2)
+    order: "Filters (leading) | Your Walks (calendar), Settings (gearshape menu), Add"   # #213 PR 3; Locate Me moved to map-floating-buttons in PR 2
+    voiceOverOrder: "Filters, Your Walks, Settings, Add"
+    focusReturn: "a sheet opened from Your Walks or the gear (Sign In, Your Account, Import History) returns VoiceOver focus to that button when it closes"
     itemColor: label             # the glass default; no tint
     scrollEdgeEffect: "none; the map's top edge is clear at every width"   # met on iOS 26; on iOS 27 the band at the top of the map is MapKit's own edge effect, no public API removes it, re-check each 27.x seed (#166)
   map-controls:                  # #156 DS7; MapKit's own glass controls, nothing joins the toolbar
@@ -159,7 +161,8 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   #213 removed the List tab and its Map/List switch, so the top bar is
   `{components.browse-toolbar.order}` at every width and text size. Two glass buttons float at the
   map's bottom-trailing corner, Locate Me and Streets Walked (`{components.map-floating-buttons}`,
-  #213 PR 2). The map's top edge is clear at
+  #213 PR 2). Your Walks is one tap on the top bar's `calendar`; recording, the history file
+  commands and the account live in the Settings (gear) menu (#213 PR 3). The map's top edge is clear at
   every width (`{components.browse-toolbar.scrollEdgeEffect}`). On iOS 26, the shipping OS, no scroll-edge band
   is drawn over the map. On iOS 27 the band at the top of the map (about 116 pt tall, roughly
   3 to 6% lighter than the map, ending in a hairline) is MapKit's own top-edge effect drawn inside the map, not the
@@ -184,7 +187,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   the brand green. It never means status or success.
 - System face everywhere; one display register (heavy, condensed) on four surfaces in the app,
   and a fifth on the exported Share a Walk picture (#177 DS3).
-- Copy is in voice (see `AppCopy`), one symbol per surface, the cat appears sparingly.
+- Copy is in voice (see `AppCopy`), one symbol per surface, the cat appears sparingly. On the map
+  screen `figure.walk` is the floating Streets Walked button's alone, `calendar` is Your Walks in the
+  top bar and `gearshape` is Settings (#213 DS3).
 
 ## Colors
 
@@ -403,7 +408,7 @@ here." / "Location is restricted on this phone. Your blocks stay." (no action); 
 paused." / "Blocks need Precise Location, and it's off."; saveFailed `exclamationmark.triangle` "That stretch
 didn't save." / "Recording keeps going. Your other blocks are fine." (no action; recording continues). Closing
 the card hides it for that problem until the problem changes or the next cold launch, in every window; the
-menu and Your Blocks still say paused. VoiceOver hears the card's title when a problem appears while the app is
+Settings menu and Your Blocks still say paused. VoiceOver hears the card's title when a problem appears while the app is
 active, and "Recording again." when recording resumes. There is no tracking-error banner.
 
 **Pin** (`BodegaPinView`, DD3, `PinCircle` since #154): 28pt circle, `.pin`, `.catPin` or `.bathroomPin`
@@ -678,7 +683,7 @@ scrolls to its leading edge.
 **Your Blocks sheet** (`YourBlocksSheet`, #108 PR 2, D7, D8, D11): opened by the map's floating
 Streets Walked button whenever it shows a percentage or a failed count (`{components.map-floating-buttons}`,
 VoiceOver label "Your Blocks", hint "Shows blocks walked in each borough."; the Streets Walked menu's
-first item until #213 PR 2); opening it brings the
+first item until #213 PR 2), and focus returns to that button when it closes; opening it brings the
 counts up to date and loads the street data even with no history. Inset-grouped `List`, inline title
 "Your Blocks", Done, `.medium` and `.large` (`.large` only at accessibility sizes), opaque
 (`systemGroupedBackground`) at both detents, because the counts are `textMuted` data lines, which
@@ -690,10 +695,15 @@ owner decision 2026-11-30, shared with the floating button): 0 walked "0%"; a no
 0.1% "<0.1%"; under 10% one decimal rounded down ("3.2%"); from 10% a whole number rounded down
 ("10%"); computed in integers and printed with a fixed ".". Rows stack at accessibility sizes and otherwise use
 `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display register, no cyan (the sheet
-is numbers, not the overlay). Footer: "A block counts once you've walked most of it. Your walks stay
-on this phone unless you share one." (#177), plus "Recording is off. Your blocks stay." (or, while paused, "Recording is paused. Your
-blocks stay." with an Open Settings row when Settings can fix the problem, #123 DS3) and "Without Motion &
-Fitness, rides are filtered by speed only." when they apply. States, failure > counting > zero: "The street map didn't
+is numbers, not the overlay). A status section comes first, above the counts and in every count
+state, failures included (#213 PR 3): one `.body` `.primary` line, "Recording is on.", "Recording is
+off. Your blocks stay." or "Recording is paused. Your blocks stay.", with a plain tint action row
+under it: Stop Recording (stops in place, the sheet stays), Start Recording (closes the sheet, then
+runs the Settings menu's Start Recording path, so the system prompt never stacks on the sheet), or
+Open Settings while paused for something Settings can fix (#123 DS3); restricted has no action.
+Footer: "A block counts once you've walked most of it. Your walks stay on this phone unless you
+share one." (#177), plus "Without Motion & Fitness, rides are filtered by speed only." when it
+applies; the status lines left the footer with #213 PR 3. States, failure > counting > zero: "The street map didn't
 load. Your walks are still saved." in `.primary` replaces both sections, as does "Your blocks
 couldn't be counted. Your walks are still saved." when the first count fails and its one automatic
 retry fails too (#113; reopening the sheet counts again); a Clear History during the first count
@@ -705,8 +715,11 @@ after a denial it is Open Settings. VoiceOver: each row is one element, "Manhatt
 blocks, 4.4 percent."; "<0.1%" reads "less than 0.1 percent", "—" reads "counting".
 
 **Your Walks sheet** (`YourWalksSheet`, `WalkCalendarView`, `WalkDayView`, `WalkProgressChart`, #170
-PR 1 and PR 2, DS1 to DS8): opened by Your Walks, the first item of the Streets Walked menu since #213 PR 2
-(hint "Shows the days you walked and your progress."). `NavigationStack`, inline title "Your Walks" (a
+PR 1 and PR 2, DS1 to DS8): opened in one tap by the top bar's Your Walks button, `calendar`,
+label "Your Walks" (#213 DS3; a Streets Walked menu item before), hint "Shows the days you walked
+and your progress.", there with or without history (no history shows the sheet's own empty state)
+and hidden only when Streets Walked is unavailable; VoiceOver focus returns to the button when the
+sheet closes. `NavigationStack`, inline title "Your Walks" (a
 tap on it scrolls to the current month), Done, `.large` only, opaque `systemGroupedBackground`, bare
 ground, no card around the grid or the chart, no display register. Under the title a segmented
 Calendar / Progress switch at the 16pt inset, opening on Calendar; the states with no grid (street
@@ -885,10 +898,10 @@ recorded exception for this exported image only: #154 DS11 declined a wordmark o
 and that stands; the picture travels without a link in PR 1, so without the name it is anonymous.
 `AppCopy` still never names the app; the name is a constant in `SharedWalkCard`.
 
-**Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the map's floating Streets Walked button while it shows its symbol face, no history and no recording, #213 PR 2, which retired the menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives on the map, bottom corner. Recording is under Settings, the gear." in `textMuted` (#213 DS7; the gear arrives with #213 PR 3); `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the floating Streets Walked button after a manual close (the Streets Walked menu when the button is hidden for room). Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
+**Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the map's floating Streets Walked button while it shows its symbol face, no history and no recording, #213 PR 2, which retired the menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives on the map, bottom corner. Recording is under Settings, the gear." in `textMuted` (#213 DS7); `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the Settings menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the floating Streets Walked button after a manual close (the Settings gear when the button is hidden for room, #213 PR 3). Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
 
 **Walk history file** (#180, `MapScreenView+WalkHistoryFile.swift`, `MapScreenView+WalkHistoryImport.swift`,
-`WalkHistoryImportSheet`, design DS1 to DS6, D1 to D14): the Streets Walked menu gains an untitled
+`WalkHistoryImportSheet`, design DS1 to DS6, D1 to D14): the Settings menu (the Streets Walked menu until #213 PR 3) holds an untitled
 section directly above Clear History: "Export History…", then "Import History…", no icons, labels
 stored without the ellipsis and shown through `menuItemWithEllipsis`, hints "Saves your walks to a
 file." and "Adds walks from a file.". Export is disabled with no history; Import is there with or
@@ -897,7 +910,7 @@ Import and Clear History are disabled in every window. Export opens a confirmati
 your walked history?" with "The file holds everywhere you walked and when, to the second. It isn't
 locked. Anyone who gets it can read it." (plus "It comes as 2 files. Keep them together and import
 each one." when the history comes as parts) and "Export History"; from 0.5 s into an export the
-toolbar's `figure.walk` pulses (none under Reduce Motion) and VoiceOver hears "Making the file.";
+top bar's gear (`gearshape`, #213 PR 3; `figure.walk` before) pulses (none under Reduce Motion) and VoiceOver hears "Making the file.";
 a failure is the alert "The file didn't come out." with Retry and Cancel; a completed or cancelled
 share shows nothing. Clear History's dialog gains a third action, "Export First", between Delete
 History and Cancel: it closes the dialog and opens the export confirmation, never continues to the
@@ -922,7 +935,7 @@ failure ("The file couldn't be read. Open it again."), "History was cleared, so 
 and the count failure; Saving ("Adding your walks…", the form disabled, no Done or Cancel, no
 swipe-down, escape does nothing); Counting ("Counting your blocks…", Done; the count goes on);
 Done ("Your walks are in.", and with recording off "Recording is off on this phone." and a
-`.bordered` Start Recording that closes the sheet and then runs the menu's path; Show Your Walks
+`.bordered` Start Recording that closes the sheet and then runs the Settings menu's path; Show Your Walks
 `.borderedProminent` swaps the sheet to Your Walks; Done; no auto-dismiss, toast, haptic, green or
 checkmark); a failed save is the preview again with "Those walks didn't save. Try again." in
 `.footnote` red under the action. Incoming files: a pushed detail is popped, then the import sheet
@@ -955,10 +968,24 @@ explanatory copy is `.primary` (#95 D8); system `Form` headers and footers stay 
 (#127 DS8). Sign-in presented from the add flow at `.medium` detent on `.regularMaterial`, as
 is the #20 duplicate sheet.
 
+**Settings menu** (`MapScreenView+SettingsMenu.swift`, `SettingsMenu`, #213 PR 3, design review
+"Settings menu", eng R5): the Account menu and the Streets Walked menu merged into one top-bar
+`Menu`, label "Settings", `gearshape` signed in or out. Native sections in this order:
+[Your Account… / Sign In] · header "Streets Walked": [Show Blocks] · [Start Recording or Stop
+Recording; while paused a "Recording Paused" section with Open Settings when Settings can fix it,
+then Stop Recording] · [Export History…, Import History…] · [Clear History…, destructive] ·
+[Show Intro Again] · [Share Usage and Diagnostics, Privacy Policy, version]. Show Blocks (the
+walked-blocks toggle, "Show on Map" until #213 DS6) and Export are disabled with no history, Import
+and Clear are not; the busy-state disabling, confirmations and export pulse are the history file's. With Streets
+Walked unavailable only the account and app sections remain. How Streets Walked Works, Your Blocks
+and Your Walks are in no menu. `MapScreenView` renders the gear; `BrowseView` injects the account
+and app sections (`SettingsAccountSections`) and owns their sheets; a closed Sign In or Account
+sheet, or the import sheet, returns VoiceOver focus to the gear.
+
 **Account sheet** (`AccountView`, #127 DS1 to DS7): opened by "Your Account…" (signed in; Sign
-In otherwise), alone in the Account menu's first section. The menu has three sections, the same
-signed in or out (#147 DS2): [Your Account… / Sign In], [Show Intro Again], [Share Usage and
-Diagnostics, Privacy Policy, version]. The version row (#191) is a disabled `Button` reading
+In otherwise), alone in the Settings menu's first section (the Account menu's until #213 PR 3). The
+account and app sections are the same signed in or out (#147 DS2): [Your Account… / Sign In],
+[Show Intro Again], [Share Usage and Diagnostics, Privacy Policy, version]. The version row (#191) is a disabled `Button` reading
 "Version 1.1.0 (4)" from the bundle, which the menu draws dimmed and untappable as quiet
 metadata; VoiceOver hears "Version 1.1.0, build 4". The sharing switch is a native `Toggle`
 (a checkmark item, DS6), on by default and per device; flipping it closes the menu and nothing else happens, no
@@ -985,7 +1012,7 @@ no auto-dismiss. Failures (DS6): before the account is deleted, "Your account wa
 Try again." (Apple mismatch: "Apple didn't confirm this account. Try again."); no answer,
 "Couldn't reach the server. Tap Delete Account to try again."; a 401, "Sign in again, then
 delete.". VoiceOver: focus goes to the step heading, a failure line, the terminal line, and back
-to the Account toolbar item after any dismissal; escape is Cancel before submission and nothing
+to the Settings gear (the Account toolbar item until #213 PR 3) after any dismissal; escape is Cancel before submission and nothing
 while deleting. Every text `fixedSize`, rows 44pt.
 
 **Tips** (`AddBodegaTip`, placement tip, `FormTip`; `DistancesTip` left with the List in #213): `BodegaTipStyle` renders no background when inline in
@@ -1160,3 +1187,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-27 | #196 data points grid (design DS1 to DS12): a third form between the one row and the stacked rows, a `Grid` of four over three in amenity order, chosen by `ViewThatFits` (row, grid, stacked; accessibility sizes stacked); columns as wide as their widest cell, cells centred, grid on the leading inset at its natural width, no placeholder in the empty slot; 16pt columns, 12pt rows (the DS5 check at xxxLarge found a struck-through first-row caption reads with its own symbol, so 12pt stays), 4pt symbol to caption; row and grid captions one line at their ideal width so nothing squeezes; symbols in a `.caption2`-scaled slot so captions share a baseline; no animation. Measured: grid on 375pt from Large through xxxLarge, on 402pt from xLarge through xxxLarge, row at Large on 402pt and 440pt and below Large on 375pt | Seven points stacked on most phones and text sizes after #194 (about 220pt where the row took about 60pt); the owner took option 2 and every recommended item in `/plan-design-review` (Codex and an independent Claude pass). Equal quarter-width columns were rejected (they stop fitting "Bathroom" at xxxLarge on 375pt) |
 | 2026-11-30 | #213 PR 1 the List goes, search moves into Filters (owner 2026-11-30; eng R1, R3, R4; design DS4, DS5): the List tab, the Map/List switch in all three forms, the list slide, List Order, `DistancesTip` and `browse_tab_switched` are removed, and the top bar is Filters (leading), then Locate Me, Streets Walked, Account, Add; the Filters sheet is Search (a field, "Name or address"), Results while the text is not empty, Must Have; results are `BodegaRow`s from a fetch of every bodega, honouring the whole filter, nearest first with a fix and newest first without, with loading (0.5 s), match, search-miss, Must Have miss and failed states; a row clears the text, closes the sheet and flies to the pin through Show on Map's event; the map gains a search-miss card (Clear Search, only when the search matches nothing anywhere) and a load-failed card (Retry, no close) at the empty-state rank | The top bar carried six controls; the list duplicated the map. After Locate Me the map holds only nearby bodegas, so search needs its own fetch (eng R1); without the list nothing else recovered a failed first load (eng R3) |
 | 2026-11-30 | #213 PR 2 floating buttons (eng R2, R6; design DS1, DS2, DS7, DS8 and the face table): Locate Me leaves the top bar (now Filters | Streets Walked menu, Account, Add) for a 52pt glass circle at the map's bottom-trailing corner, with a Streets Walked button 12pt above it, 16pt from the trailing safe area, on the card's baseline or 12pt above a card under their column, hidden during placement and the first add, the Streets Walked button also when under 44pt would remain below MapKit's controls; the Streets Walked button is `figure.walk` (or the paused problem's symbol) opening the intro with no history and no recording, else a fixed-width glass capsule with the scope (MN, BK, QN, BX, SI, NYC from a per-cell borough mask on camera settle) over that scope's percentage, opening Your Blocks (the problem's symbol replaces the scope while paused, "—" while counting, `figure.walk` when the count failed); its text caps at `.xxLarge` with the large-content viewer (the second cap exception); the percent format becomes "0%", "<0.1%", one decimal under 10%, whole from 10%, all rounded down; the menu loses Your Blocks and How Streets Walked Works; the intro's find-it-later line names the map corner and the gear; VoiceOver reads the toolbar, the buttons, the bottom card, then the map | The Streets Walked menu held nine items of mixed weight and Your Blocks needed an entry point before the menu dissolves in PR 3 (eng R4 sequencing); most histories read "<1%" under whole percents, so one decimal makes walking visible (owner 2026-11-30) |
+| 2026-11-30 | #213 PR 3 Your Walks in one tap, a Settings menu (eng R4, R5; design DS3, DS6, DS7, "Settings menu", "Your Blocks status row"): the top bar is Filters (leading) | Your Walks (`calendar`, one tap to the sheet), Settings (`gearshape`), Add; the Streets Walked and Account menus merge into Settings, sections [Your Account… / Sign In] · "Streets Walked" [Show Blocks] · [Start / Stop Recording, or Recording Paused] · [Export History…, Import History…] · [Clear History…] · [Show Intro Again] · [Share Usage and Diagnostics, Privacy Policy, version]; "Show on Map" the toggle becomes "Show Blocks"; the export pulse moves to the gear; Your Blocks opens on a status section (line plus Stop Recording, Start Recording or Open Settings) and its footer loses the status lines; focus returns to the calendar or the gear after their sheets close, and to the gear wherever the old menu was the fallback | Owner decisions 2026-11-30 and the design review; `figure.walk` now appears once on the map screen, and recording and the history file commands, used rarely, sit with the account instead of beside the map's two destinations |

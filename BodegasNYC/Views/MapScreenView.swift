@@ -56,13 +56,15 @@ struct MapScreenView: View {
     /// Walked blocks (#108, `MapScreenView+WalkedBlocks.swift`): what the
     /// map draws, changed only at camera rest (design D10), and its width.
     @State var walkedDisplay = WalkedOverlayDisplay()
-    /// Your Blocks (#108 PR 2, design D7) or Your Walks (#170), one at a time.
+    /// Your Blocks (#108 PR 2, design D7) or Your Walks (#170), one at a time,
+    /// and the button it opened from, which gets focus back (#213 PR 3).
     @State var streetsSheet: StreetsSheet?
+    @State var streetsSheetOrigin: StreetsSheetOrigin?
     /// The Streets Walked intro (#126, `MapScreenView+StreetsWalkedIntro.swift`).
     @State var showingStreetsWalkedIntro = false
     @State var introStartsRecording = false
     @Environment(SharedWalkInbox.self) var sharedWalkInbox: SharedWalkInbox? // presents before the intro (#177)
-    @AccessibilityFocusState var isStreetsWalkedMenuFocused: Bool
+    @AccessibilityFocusState var focusedTopBarButton: TopBarButton? // Your Walks or Settings (#213 PR 3)
     /// The floating buttons (#213 PR 2, `MapScreenView+FloatingButtons.swift`):
     /// the scope, the bottom slot's height and the map's safe size they are
     /// placed from, the rail's frame (a pin-label obstacle), and focus.
@@ -108,6 +110,10 @@ struct MapScreenView: View {
     /// The intro's seen flag; `nil` (previews) presents nothing on its own.
     let firstRunState: FirstRunState?
     let telemetry: Telemetry // `locate_me_tapped` (#147)
+    /// The Settings menu's account and app sections from `BrowseView` (#213 R5);
+    /// each closed account sheet bumps the count, which focuses the gear again.
+    let settingsSections: SettingsAccountSections?
+    let settingsFocusRequest: Int
 
     init(
         viewModel: BodegaMapViewModel,
@@ -125,7 +131,9 @@ struct MapScreenView: View {
         hasLeftMap: Bool = false,
         isForeground: Bool = false,
         firstRunState: FirstRunState? = nil,
-        telemetry: Telemetry
+        telemetry: Telemetry,
+        settingsSections: SettingsAccountSections? = nil,
+        settingsFocusRequest: Int = 0
     ) {
         self.viewModel = viewModel
         _cameraPosition = cameraPosition
@@ -143,6 +151,8 @@ struct MapScreenView: View {
         self.isForeground = isForeground
         self.firstRunState = firstRunState
         self.telemetry = telemetry
+        self.settingsSections = settingsSections
+        self.settingsFocusRequest = settingsFocusRequest
     }
 
     /// The bottom slot's one occupant: the placement card while placing,
@@ -223,12 +233,8 @@ struct MapScreenView: View {
             // The map showing is one of the times matching runs (eng R2).
             await streetsWalkedViewModel?.refreshWalkedBlocks()
         }
-        .toolbar {
-            // Innermost in the trailing group, before Account and Add (#23).
-            mapToolbarItems
-        }
+        .toolbar { topBarItems } // Your Walks and Settings, before Add (#213 PR 3)
         .onChange(of: streetsWalkedViewModel?.boroughMask != nil) { maskDidArrive() }
-        // Clear History's confirmation is in `MapScreenView+WalkHistoryFile.swift` (#180 DS3).
     }
 
     private func map(_ proxy: MapProxy) -> some View {
@@ -388,11 +394,5 @@ extension MapScreenView {
         let underCrosshair = crosshairPoint.flatMap { proxy.convert($0, from: .global) }
         onConfirmPlacement(underCrosshair ?? lastVisibleRegion?.center ?? Self.newYorkCityDefault.center)
         isPlacingBodega = false
-    }
-
-    /// Locate Me left the top bar for the map's corner (#213 PR 2).
-    @ToolbarContentBuilder
-    private var mapToolbarItems: some ToolbarContent {
-        streetsWalkedToolbarItem
     }
 }

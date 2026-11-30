@@ -25,6 +25,8 @@ nonisolated extension AppCopy {
         /// Shown with a trailing ellipsis (`withTrailingEllipsis`), 0.5s into
         /// a first count (design D8).
         case countingStatus
+        /// The status section's line while recording (#213 PR 3).
+        case recordingOn
         case recordingOff
         /// Recording's intent is on but a problem pauses it (#123 DS3).
         case recordingPaused
@@ -63,6 +65,7 @@ nonisolated extension AppCopy {
                         + "Your walks stay on this phone unless you share one."
                 )
             case .countingStatus: CopyString(kind: .value, text: "Counting your blocks")
+            case .recordingOn: CopyString(kind: .body, text: "Recording is on.")
             case .recordingOff: CopyString(kind: .body, text: "Recording is off. Your blocks stay.")
             case .recordingPaused: CopyString(kind: .body, text: "Recording is paused. Your blocks stay.")
             case .streetMapUnavailable:

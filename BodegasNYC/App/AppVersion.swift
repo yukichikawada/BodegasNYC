@@ -1,7 +1,7 @@
 import Foundation
 
 /// The installed marketing version and build, read from the bundle (#191):
-/// the one place the app formats them, for the Account menu's version row,
+/// the one place the app formats them, for the Settings menu's version row,
 /// the walk history export file's `appVersion` and Sentry's release name, so
 /// the three cannot drift. A missing key reads as "0", as before.
 nonisolated struct AppVersion: Hashable, Sendable {

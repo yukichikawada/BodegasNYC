@@ -65,8 +65,9 @@ signed in they carry your user identifier; otherwise they are anonymous.
 Sentry handles the crash reports and PostHog the usage reports, both in the
 United States. Neither is used for advertising or tracking.
 
-You can turn this off on any device, signed in or not: tap the Account
-button in the top bar and uncheck Share Usage and Diagnostics. From then on
+You can turn this off on any device, signed in or not: open Settings (the
+gear in the top bar; the Account button before version 1.3.0) and uncheck
+Share Usage and Diagnostics. From then on
 nothing more is sent from that device and no crash is recorded. A crash is
 reported only if sharing was on when it happened and still on the next time
 the app opened after it.
@@ -83,8 +84,9 @@ and the server uses HTTPS.
 
 ## Deleting your data
 
-You can delete your account inside the app: tap the Account button in the
-top bar, choose Your Account, then Delete Account. If you signed in with
+You can delete your account inside the app: open Settings (the gear in the
+top bar; the Account button before version 1.3.0), choose Your Account, then
+Delete Account. If you signed in with
 Apple, the app asks you to confirm with Apple once more, and the app's Sign
 in with Apple access is revoked as part of the deletion.
 
