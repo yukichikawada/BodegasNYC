@@ -1,5 +1,11 @@
 # My Bodegas
 
+<p align="center">
+  <a href="https://apps.apple.com/us/app/my-bodegas/id6830464647">
+    <img src="docs/readme/header.png" alt="The corner store, lit up. Every bodega in New York, on a map that gets out of the way. Two phones show the dark map of the West Village with bodega pins and a walked-streets trail.">
+  </a>
+</p>
+
 A native iOS app for finding and sharing New York City bodegas: the corner
 stores that Apple Maps and Google Maps treat as an afterthought. The map is
 crowdsourced by the people who use them, with the things a business listing
@@ -10,6 +16,12 @@ Privacy policy: <https://yukichikawada.github.io/BodegasNYC/privacy/>
 App Store: <https://apps.apple.com/us/app/my-bodegas/id6830464647> (released 2026-11-06)
 
 ## What it does
+
+<p align="center">
+  <img src="docs/readme/detail.png" width="30%" alt="Ask a regular. A bodega's detail screen with its data points and photos of the store cat.">
+  <img src="docs/readme/onboarding.png" width="30%" alt="Built on the sidewalk. The first onboarding screen: every bodega has something.">
+  <img src="docs/readme/streets-walked.png" width="30%" alt="Leave a trail. The map with the streets you have walked drawn in.">
+</p>
 
 - **Map and list of bodegas** near you, with pins clustered at low zoom and
   capsule labels at block zoom. Tap a pin for the detail screen: the seven
