@@ -107,18 +107,23 @@ struct BodegaFilterSheet: View {
                     .submitLabel(.search)
                     .accessibilityLabel(AppCopy.searchSectionLabel.copy.text)
                     .accessibilityIdentifier(Self.searchFieldID)
-                if !filter.searchText.isEmpty {
-                    Button {
-                        filter = filter.clearingSearch()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(AppCopy.clearTextAction.copy.text)
+                // Always laid out and only hidden while the field is empty,
+                // so its 44pt target never changes the row's height (and the
+                // Results section never jumps) on the first keystroke.
+                let hasText = !filter.searchText.isEmpty
+                Button {
+                    filter = filter.clearingSearch()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
+                .buttonStyle(.borderless)
+                .opacity(hasText ? 1 : 0)
+                .disabled(!hasText)
+                .accessibilityHidden(!hasText)
+                .accessibilityLabel(AppCopy.clearTextAction.copy.text)
             }
         } header: {
             Text(AppCopy.searchSectionLabel.copy.text)

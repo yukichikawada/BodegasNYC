@@ -521,12 +521,13 @@ struct BodegaSearchViewModelTests {
         #expect(search.mayHaveMatches)
     }
 
-    /// protects=the map's search-miss card input says no only when a loaded fetch has no match, and a failed
-    /// fetch leaves the map to decide (#213 design review, "Map cards"); fails_when=a loading fetch or an
-    /// existing far match says no (a miss card over a real match), or a loaded miss says yes; no_claim=the card
-    /// selection itself (MapBottomCardTests).
-    @Test func mayHaveMatchesIsFalseOnlyForALoadedMissOrAFailure() async throws {
+    /// protects=no search-miss card while the search fetch has not succeeded: the map card's input says no only
+    /// when a loaded fetch has no match, and yes (matches unknown) while idle, loading or failed (#213 design
+    /// review, "Map cards"); fails_when=a failed or in-flight search fetch is treated as zero matches, or a loaded
+    /// miss says yes; no_claim=the card selection itself (MapBottomCardTests).
+    @Test func mayHaveMatchesIsFalseOnlyForALoadedMiss() async throws {
         MockURLProtocol.reset()
+        MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
         MockURLProtocol.stub(body: Data("[\(Self.bodegaJSON(name: "El Sol"))]".utf8))
         let viewModel = makeViewModel()
         viewModel.filter = BodegaFilter(searchText: "luna")
@@ -534,17 +535,22 @@ struct BodegaSearchViewModelTests {
         viewModel.loadInitialIfNeeded()
         #expect(viewModel.mayHaveMatches, "loading")
         await viewModel.waitForPendingFetchForTesting()
+        guard case .failed = viewModel.loadState else {
+            Issue.record("expected .failed, got \(viewModel.loadState)")
+            return
+        }
+        #expect(viewModel.mayHaveMatches, "failed: matches unknown")
+        #expect(MapBottomCard.bodegaEmptyState(
+            browseMode: .nearby, isLoadedEmpty: false, isFilteredEmpty: true, isBlockZoom: false,
+            filter: viewModel.filter, searchMayHaveMatches: viewModel.mayHaveMatches
+        ) == nil, "a failed search fetch produced the search-miss card")
+
+        viewModel.retry()
+        #expect(viewModel.mayHaveMatches, "loading again")
+        await viewModel.waitForPendingFetchForTesting()
         #expect(!viewModel.mayHaveMatches, "a loaded miss")
         viewModel.filter = BodegaFilter(searchText: "sol")
         #expect(viewModel.mayHaveMatches, "a loaded match")
-
-        MockURLProtocol.reset()
-        MockURLProtocol.stub(statusCode: 500, body: Data("{\"message\":\"boom\"}".utf8))
-        let failing = makeViewModel()
-        failing.filter = BodegaFilter(searchText: "sol")
-        failing.loadInitialIfNeeded()
-        await failing.waitForPendingFetchForTesting()
-        #expect(!failing.mayHaveMatches, "failed")
     }
 
     /// protects=a result row tap clears the search text, keeps every Must Have switch, and sends the map Show on

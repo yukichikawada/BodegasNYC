@@ -65,15 +65,13 @@ final class BodegaSearchViewModel {
 
     /// Whether `filter` may match a row somewhere in the city, for the map's
     /// search-miss card (#213 design review, "Map cards"): only a loaded
-    /// fetch with no match says no, so a match outside the map's loaded area
-    /// never produces a miss card. A failed fetch knows nothing, so the map
-    /// decides from its own rows.
+    /// fetch with no match says no, so the miss card shows only when the
+    /// result rows are known to be empty. Before the fetch has succeeded
+    /// (idle, loading or failed) the matches are unknown, so this says yes
+    /// and no miss card shows.
     var mayHaveMatches: Bool {
-        switch loadState {
-        case .idle, .loading: true
-        case .failed: false
-        case .loaded: bodegas.contains(where: filter.matches)
-        }
+        guard loadState == .loaded else { return true }
+        return bodegas.contains(where: filter.matches)
     }
 
     /// A result row was tapped (#213 design DS5): the filter with its search

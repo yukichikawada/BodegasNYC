@@ -426,8 +426,7 @@ dot's drawn circle is hidden, never moved. The location dot counts as drawn, a 2
 the blue dot and its white ring; its translucent accuracy halo may be covered, so a user standing
 on a bodega keeps its name. North-first is for pan stability, not relevance: a
 pure pan never swaps which neighbour is named, so do not change it to distance from the centre.
-Labels change only when the camera settles (or the map's size, the text size or the Map tab's
-return); a pinch clears them and the settle brings them back; each fades 0.2s ease-out, opacity
+Labels change only when the camera settles (or the map's size or the text size changes); a pinch clears them and the settle brings them back; each fades 0.2s ease-out, opacity
 only. During the first add only the dropping pin is labelled. A hidden label is recovered by the
 tap, which holds the pin 0.25s and commits to detail. A tap on a shown label opens its pin
 (MapKit hit-tests the whole annotation view, label included); where a label lies over a
