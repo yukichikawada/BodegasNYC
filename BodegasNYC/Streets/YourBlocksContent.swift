@@ -59,8 +59,10 @@ struct YourBlocksContent: Equatable {
     /// says "Recording is paused. Your blocks stay." instead of "off".
     var pausedProblem: RecorderProblem?
     var isMotionDenied: Bool
+    var status: YourBlocksStatus
 
-    /// The Open Settings row while paused for something Settings can fix.
+    /// Open Settings while paused for something Settings can fix: the
+    /// status section's action (#213 PR 3; its own row before).
     var showsPausedSettingsRow: Bool { pausedProblem?.opensSettings == true }
     /// "Walk somewhere. This fills in on its own." under a zero count, but
     /// not while paused: walking would not fill anything in (DS3).
@@ -93,6 +95,7 @@ struct YourBlocksContent: Equatable {
         isRecordingOff = !isRecording && pausedProblem == nil
         self.pausedProblem = pausedProblem
         isMotionDenied = motion == .denied
+        status = YourBlocksStatus.from(isRecording: isRecording, pausedProblem: pausedProblem)
     }
 
     /// Failure first (the street data, then a first count that failed),
@@ -119,5 +122,40 @@ struct YourBlocksContent: Equatable {
         case .denied: return .openSettings
         case .authorized, .unavailable: return .hidden
         }
+    }
+}
+
+/// The status section at the top of the sheet, in every phase (#213
+/// design review, "Your Blocks status row"): one `.body` `.primary`
+/// line and, under it, the one action that changes it.
+struct YourBlocksStatus: Equatable {
+    enum Line: Equatable {
+        /// "Recording is on."
+        case recording
+        /// "Recording is off. Your blocks stay."
+        case off
+        /// "Recording is paused. Your blocks stay."
+        case paused
+    }
+
+    enum Action: Equatable {
+        case stopRecording
+        /// Closes the sheet, then runs the Settings menu's Start Recording.
+        case startRecording
+        /// Paused for something Settings can fix.
+        case openSettings
+    }
+
+    var line: Line
+    /// `nil` while paused for something Settings cannot fix (restricted).
+    var action: Action?
+
+    static func from(isRecording: Bool, pausedProblem: RecorderProblem?) -> YourBlocksStatus {
+        if let pausedProblem {
+            return YourBlocksStatus(line: .paused, action: pausedProblem.opensSettings ? .openSettings : nil)
+        }
+        return isRecording
+            ? YourBlocksStatus(line: .recording, action: .stopRecording)
+            : YourBlocksStatus(line: .off, action: .startRecording)
     }
 }

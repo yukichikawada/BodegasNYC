@@ -124,7 +124,9 @@ extension MapScreenView {
     func streetsButtonTapped(_ tap: StreetsWalkedButtonFace.Tap) {
         switch tap {
         case .intro: presentStreetsWalkedIntro()
-        case .yourBlocks: streetsSheet = .yourBlocks
+        case .yourBlocks:
+            streetsSheetOrigin = .mapButton
+            streetsSheet = .yourBlocks
         }
     }
 

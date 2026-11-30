@@ -2,7 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 /// The Account sheet (#127, design DS1 to DS7), opened by "Your Account…" in
-/// the toolbar's Account menu. Inset-grouped `Form`, inline title, Done;
+/// the top bar's Settings menu (#213). Inset-grouped `Form`, inline title, Done;
 /// `.medium` and `.large`, `.large` only at the accessibility sizes, on the
 /// opaque grouped ground (the `YourBlocksSheet` precedent, DS2).
 ///

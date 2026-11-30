@@ -22,7 +22,9 @@ extension BrowseView {
                 hasLeftMap: !path.isEmpty,
                 isForeground: isMapForeground,
                 firstRunState: firstRunState,
-                telemetry: telemetry
+                telemetry: telemetry,
+                settingsSections: settingsAccountSections,
+                settingsFocusRequest: settingsFocusRequest
             )
             // Pin → detail (#23 T1): the held pin's state and the zoom's
             // namespace, and the pop / placement events it reacts to.
@@ -30,17 +32,17 @@ extension BrowseView {
             .environment(\.pinZoomNamespace, detailTransition)
             .pinMotionEvents(pinMotion, presentedBodegaID: path.last?.id, isPlacing: isPlacingBodega)
 
-            // Hosts Account and Add after the map's own toolbar items, so
-            // those sit innermost (toolbar items merge in view order).
+            // Hosts Add after the map's own toolbar items (Your Walks,
+            // Settings), so those come first (toolbar items merge in view order).
             Color.clear
                 .frame(width: 0, height: 0)
                 .toolbar { trailingToolbar }
         }
-        // The Account sheet (#127): VoiceOver returns to the Account menu
-        // after any dismissal (DS7).
+        // The Account sheet (#127): VoiceOver returns to the gear after any
+        // dismissal (DS7, #213 PR 3).
         .sheet(
             isPresented: $showingAccount,
-            onDismiss: { accountMenuFocused = true },
+            onDismiss: accountSheetDidDismiss,
             content: { AccountView(accountService: accountService, sessionStore: sessionStore, telemetry: telemetry) }
         )
     }

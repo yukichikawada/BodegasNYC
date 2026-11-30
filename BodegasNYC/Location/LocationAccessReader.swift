@@ -16,7 +16,10 @@ final class LocationAccessReader: NSObject, CLLocationManagerDelegate {
     }
 
     var access: LocationAccess {
-        LocationAccess(
+        #if DEBUG
+        if UITestFixtures.grantsLocationAlways { return LocationAccess(status: .authorizedAlways) }
+        #endif
+        return LocationAccess(
             status: manager.authorizationStatus,
             isPrecise: manager.accuracyAuthorization == .fullAccuracy,
             servicesEnabled: servicesEnabled

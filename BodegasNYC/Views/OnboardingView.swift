@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Three-page first-run intro (#21, spec D5/D6, design DD1). `RootView`
 /// lays it over everything (including the loading spinner) on first launch,
-/// and `BrowseView`'s Account menu brings it back ("Show Intro Again").
+/// and the Settings menu (the gear, #213) brings it back ("Show Intro Again").
 ///
 /// Ends on every path by calling `onFinish(wantsToAdd)`: Skip and "Just
 /// Look Around" pass `false`, "Add a Bodega You Know" passes `true`. It

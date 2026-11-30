@@ -21,13 +21,13 @@ struct HistoryExportPresentation {
     }
 }
 
-// Walk history files (#180): the Streets Walked menu's Export History,
+// Walk history files (#180): the Settings menu's Export History (#213),
 // its confirmation (design DS2, D12), the pulse and announcement (D7, on
 // the view model), the failure alert with Retry (D7), the share sheet, and
 // Clear History's confirmation with Export First (DS3). Kept out of
 // `MapScreenView.swift`, which is at its length limit.
 extension MapScreenView {
-    /// The menu's walk history section, directly above Clear History
+    /// The Settings menu's walk history section, directly above Clear History
     /// (design D11): no icons, the labels with an ellipsis. Export History
     /// is disabled with no history and while a transfer or a Clear runs;
     /// Import History (`MapScreenView+WalkHistoryImport.swift`) under it.
@@ -141,17 +141,5 @@ extension MapScreenView {
         let body = AppCopy.HistoryFile.exportConfirmBody.copy.text
         guard historyExport.partCount > 1 else { return body }
         return body + " " + AppCopy.historyFileParts(historyExport.partCount).text
-    }
-
-    /// The Streets Walked toolbar glyph: it pulses from 0.5 s into an
-    /// export (design D7, the Locate Me precedent), never under Reduce
-    /// Motion.
-    func streetsWalkedMenuLabel(_ viewModel: StreetsWalkedViewModel) -> some View {
-        Label {
-            Text(AppCopy.streetsWalkedMenuLabel.copy.text)
-        } icon: {
-            Image(systemName: "figure.walk")
-                .symbolEffect(.pulse, isActive: viewModel.showsHistoryExportProgress && !reduceMotion)
-        }
     }
 }

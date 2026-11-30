@@ -86,7 +86,7 @@
 			</array>
 		</dict>
 		<!-- Usage and diagnostics (#147), on by default and switched off with
-		     Share Usage and Diagnostics in the Account menu. Linked: when
+		     Share Usage and Diagnostics in the Settings menu. Linked: when
 		     signed in, both vendors receive the user id. Not tracking: neither
 		     vendor is used for advertising or shares with data brokers.
 		     Sentry (crash and hang reports, handled-error codes): -->

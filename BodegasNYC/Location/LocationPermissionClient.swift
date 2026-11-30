@@ -79,7 +79,7 @@ final class LocationPermissionClient: NSObject, CLLocationManagerDelegate {
         self.notificationCenter = notificationCenter
         self.promptForAlways = promptForAlways
         self.authorizationRequestTimeout = authorizationRequestTimeout
-        self.authorizationStatus = manager.authorizationStatus
+        self.authorizationStatus = Self.reported(manager.authorizationStatus)
         self.accuracyAuthorization = manager.accuracyAuthorization
         super.init()
         manager.delegate = self
@@ -160,12 +160,22 @@ final class LocationPermissionClient: NSObject, CLLocationManagerDelegate {
     /// a prompt the system never shows.
     private func appDidBecomeActive() {
         guard !pendingContinuations.isEmpty else { return }
-        let status = manager.authorizationStatus
+        let status = Self.reported(manager.authorizationStatus)
         authorizationStatus = status
         accuracyAuthorization = manager.accuracyAuthorization
         for id in pendingContinuations.keys {
             resumePending(id: id, status: status)
         }
+    }
+
+    /// Core Location's status, or Always under the DEBUG UI-test argument
+    /// `-UITestLocationAlways` (#213 PR 3).
+    private nonisolated static func reported(_ status: CLAuthorizationStatus) -> CLAuthorizationStatus {
+        #if DEBUG
+        return UITestFixtures.reportedStatus(status)
+        #else
+        return status
+        #endif
     }
 
     private func resumePending(id: UUID, status: CLAuthorizationStatus) {
@@ -205,7 +215,7 @@ final class LocationPermissionClient: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+        let status = Self.reported(manager.authorizationStatus)
         let accuracy = manager.accuracyAuthorization
         Task { @MainActor in
             authorizationStatus = status

@@ -20,11 +20,17 @@ import UIKit
 /// `.primary` line; a first count shows "—" and,
 /// 0.5s in, "Counting your blocks…"; a recount keeps the last counts; zero
 /// adds "Walk somewhere. This fills in on its own." (not while paused). The
-/// footer adds "Recording is off." or "Recording is paused." and the Motion
-/// denial line when they apply; paused for something Settings fixes adds an
-/// Open Settings row (#123 design DS3).
+/// footer adds the Motion denial line when it applies.
+///
+/// Above everything, in every state, the status section (#213 PR 3): "Recording
+/// is on." with Stop Recording, the off line with Start Recording, or the
+/// paused line with Open Settings when Settings can fix it (#123 design DS3);
+/// restricted has no action. Start Recording closes the sheet first
+/// (`onStartRecording`), so the system prompt never stacks on it.
 struct YourBlocksSheet: View {
     let viewModel: StreetsWalkedViewModel
+    /// Closes the sheet and runs the Settings menu's Start Recording path.
+    var onStartRecording: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
@@ -37,6 +43,7 @@ struct YourBlocksSheet: View {
         let content = viewModel.yourBlocks
         NavigationStack {
             List {
+                statusSection(content.status)
                 if let failure = Self.failureLine(content.phase) {
                     Section {
                         Text(failure.copy.text)
@@ -54,11 +61,6 @@ struct YourBlocksSheet: View {
                         ForEach(content.boroughs) { YourBlocksRow(row: $0) }
                     } footer: {
                         footer(content)
-                    }
-                }
-                if content.showsPausedSettingsRow {
-                    Section {
-                        Button(AppCopy.YourBlocks.openSettings.copy.text) { openSettings() }
                     }
                 }
                 motionSection(content.motionRow)
@@ -127,6 +129,34 @@ struct YourBlocksSheet: View {
         }
     }
 
+    /// The status line over its one action, a plain tint row.
+    private func statusSection(_ status: YourBlocksStatus) -> some View {
+        Section {
+            Text(Self.statusLine(status.line).copy.text)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("yourBlocks.status")
+            switch status.action {
+            case .stopRecording:
+                Button(AppCopy.stopRecordingAction.copy.text) { viewModel.disableTracking() }
+            case .startRecording:
+                Button(AppCopy.startRecordingAction.copy.text) { onStartRecording() }
+            case .openSettings:
+                Button(AppCopy.YourBlocks.openSettings.copy.text) { openSettings() }
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    static func statusLine(_ line: YourBlocksStatus.Line) -> AppCopy.YourBlocks {
+        switch line {
+        case .recording: .recordingOn
+        case .off: .recordingOff
+        case .paused: .recordingPaused
+        }
+    }
+
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }
@@ -134,12 +164,6 @@ struct YourBlocksSheet: View {
     private func footer(_ content: YourBlocksContent) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(AppCopy.YourBlocks.footer.copy.text)
-            if content.isRecordingOff {
-                Text(AppCopy.YourBlocks.recordingOff.copy.text)
-            }
-            if content.pausedProblem != nil {
-                Text(AppCopy.YourBlocks.recordingPaused.copy.text)
-            }
             if content.isMotionDenied {
                 Text(AppCopy.YourBlocks.motionDenied.copy.text)
             }

@@ -11,12 +11,13 @@ struct HistoryImportPresentation {
     var pickedURL: URL?
     /// A file opened with no Streets Walked store (spec validation table).
     var isShowingUnavailable = false
-    /// Start Recording on the done state: the menu's path runs once the
-    /// sheet has gone (design DS4).
+    /// Start Recording on the import's done state (design DS4) or in Your
+    /// Blocks' status section (#213 PR 3): the Settings menu's path runs
+    /// once the sheet has gone.
     var startsRecordingAfterDismiss = false
-    /// The import sheet was up: VoiceOver returns to the Streets Walked
-    /// item when it closes (design D14).
-    var focusesMenuAfterDismiss = false
+    /// The import sheet was up: VoiceOver returns to the gear, where Import
+    /// History… lives, when it closes (design D14, #213 PR 3).
+    var focusesSettingsAfterDismiss = false
 }
 
 // Import History… (design D11), the picker, and the incoming-file rules
@@ -25,7 +26,7 @@ struct HistoryImportPresentation {
 // waiting behind anything else presented. Kept out of `MapScreenView.swift`,
 // which is at its length limit.
 extension MapScreenView {
-    /// The menu item, under Export History… (D11): no icon, the label with
+    /// The Settings menu item, under Export History… (D11): no icon, the label with
     /// an ellipsis, available with or without history, disabled while busy.
     func historyImportMenuItem(_ viewModel: StreetsWalkedViewModel) -> some View {
         Button(AppCopy.HistoryImport.menuItem.menuItemWithEllipsis) {
@@ -76,20 +77,22 @@ extension MapScreenView {
     }
 
     /// Any Streets Walked sheet closed: Start Recording from the import's
-    /// done state runs the menu's path now that nothing covers the system
-    /// prompt (DS4); otherwise a closed import returns VoiceOver to the menu.
+    /// done state or Your Blocks runs the Settings menu's path now that
+    /// nothing covers the system prompt (DS4); otherwise, with nothing
+    /// replacing the sheet, VoiceOver returns to the button it opened from
+    /// (the gear after an import, #213 PR 3).
     func streetsSheetDidDismiss() {
-        defer { historyImportUI.focusesMenuAfterDismiss = false }
+        defer { historyImportUI.focusesSettingsAfterDismiss = false }
         if historyImportUI.startsRecordingAfterDismiss {
             historyImportUI.startsRecordingAfterDismiss = false
+            streetsSheetOrigin = nil
             if streetsWalkedViewModel?.recordingState == .off {
                 Task { await toggleStreetsWalked() }
             }
             return
         }
-        if historyImportUI.focusesMenuAfterDismiss, streetsSheet == nil {
-            isStreetsWalkedMenuFocused = true
-        }
+        guard streetsSheet == nil else { return }
+        returnFocusAfterStreetsSheet(importWasUp: historyImportUI.focusesSettingsAfterDismiss)
     }
 
     private func openPickedHistoryFile() {
@@ -104,7 +107,7 @@ extension MapScreenView {
     private func syncHistoryImportSheet() {
         let isMine = streetsWalkedViewModel?.historyImport?.owner == streetsSceneToken
         if isMine, streetsSheet != .importHistory, streetsWalkedViewModel?.historyImport?.phase.isCancellable == true {
-            historyImportUI.focusesMenuAfterDismiss = true
+            historyImportUI.focusesSettingsAfterDismiss = true
             streetsSheet = .importHistory
         } else if !isMine, streetsSheet == .importHistory {
             streetsSheet = nil

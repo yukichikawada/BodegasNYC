@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task.detached { WalkHistoryTransfer.sweepInbox(keeping: waiting) }
         setUpStreetsWalked(
             container: Self.makeStreetsWalkedContainer(),
+            backend: Self.makeWalkLocationBackend(),
             isBackgroundLaunch: application.applicationState == .background
         )
         return true
@@ -94,6 +95,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         )
         streetsWalkedViewModel = viewModel
         return viewModel
+    }
+
+    /// The live backend, except under `-UITestLocationAlways` (#213 PR 3),
+    /// where the recorder runs on one that delivers nothing.
+    private static func makeWalkLocationBackend() -> any WalkLocationBackend {
+        #if DEBUG
+        if UITestFixtures.grantsLocationAlways { return SilentWalkLocationBackend() }
+        #endif
+        return LiveWalkLocationBackend()
     }
 
     /// The on-disk store, except in a DEBUG build launched with

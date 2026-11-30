@@ -18,7 +18,8 @@ struct BrowseView: View {
     @State var searchViewModel: BodegaSearchViewModel
     @State var showingSignIn = false
     @State var showingAccount = false // the Account sheet (#127)
-    @AccessibilityFocusState var accountMenuFocused: Bool // back here after it closes (DS7)
+    /// Bumped as Sign In or the Account sheet closes: the gear takes focus (DS7).
+    @State var settingsFocusRequest = 0
     @State var isPlacingBodega = false
     @State var addRoute = TelemetryEvent.AddRoute.Tracker() // `add_started`'s route (#147 E6)
     @State private var addBodegaViewModel: AddBodegaViewModel?
@@ -43,7 +44,7 @@ struct BrowseView: View {
     /// Passed in by `RootView`, which owns it (and the onboarding overlay)
     /// rather than putting it on `AppEnvironment`; see `RootView`.
     let firstRunState: FirstRunState
-    /// `RootView`'s overlay flag: the Account menu's "Show Intro Again"
+    /// `RootView`'s overlay flag: the Settings menu's "Show Intro Again"
     /// sets it, and it going false is this view's cue to land on the map.
     @Binding var showingOnboarding: Bool
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -55,7 +56,7 @@ struct BrowseView: View {
     @Namespace var detailTransition // pin → detail zoom source (#23)
     @State var pinMotion = PinMotionState()
     @State var userLocation: UserLocationProvider // distances (#68), see BrowseView+Distance.swift
-    let telemetry: Telemetry // events and the menu's switch (#147), see BrowseView+Account.swift
+    let telemetry: Telemetry // events and the Settings menu's switch (#147), see BrowseView+Account.swift
 
     init(
         bodegaService: BodegaService,
@@ -96,7 +97,7 @@ struct BrowseView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         filterButton
                     }
-                    // Account and Add: see `content`.
+                    // Your Walks, Settings and Add: see `content`.
                 }
                 .navigationDestination(for: Bodega.self) { bodega in
                     // `path` is deliberately left holding the pre-edit
@@ -124,7 +125,7 @@ struct BrowseView: View {
                         await addTipState.donateDidOpenBodegaDetail()
                     }
                 }
-                .sheet(isPresented: $showingSignIn) {
+                .sheet(isPresented: $showingSignIn, onDismiss: accountSheetDidDismiss) {
                     SignInView(sessionStore: sessionStore)
                 }
                 .sheet(isPresented: $showingFilters, onDismiss: flyToChosenResult) { filterSheet }
@@ -184,14 +185,10 @@ struct BrowseView: View {
         }
     }
 
-    /// Account and Add. Declared by `content` after `MapScreenView`, so the
-    /// map's Locate Me and Streets Walked come before them, innermost in the
-    /// trailing group (#23).
+    /// Add. Declared by `content` after `MapScreenView`, so the map's Your
+    /// Walks and Settings come before it (#23, #213 PR 3).
     @ToolbarContentBuilder
     var trailingToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            accountMenu
-        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button("Drop a Pin on Map", systemImage: "mappin.and.ellipse") {
