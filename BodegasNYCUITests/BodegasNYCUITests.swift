@@ -510,11 +510,13 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(exportItem.isEnabled, "Export History… is disabled with history")
         exportItem.tap()
 
-        let body = app.staticTexts[
-            "The file holds everywhere you walked and when, to the second. It isn't locked. "
-                + "Anyone who gets it can read it."
-        ].firstMatch
+        // A predicate, not a subscript: the message is past XCUITest's 128-character identifier limit.
+        let message = "The file holds everywhere you walked and when, to the second. It isn't locked. "
+            + "Anyone who gets it can read it. "
+            + "Save it to Files or AirDrop it. On the other phone, open Settings and choose Import History."
+        let body = app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch
         XCTAssertTrue(body.waitForExistence(timeout: 10), "Export History… never showed its confirmation")
+        XCTAssertTrue(app.alerts.firstMatch.exists, "the export confirmation is not a centred alert")
         XCTAssertTrue(app.buttons["Export History"].firstMatch.exists, "the confirmation has no Export History action")
         dismissDialog(app)
         XCTAssertTrue(body.waitForNonExistence(timeout: 5), "Cancel left the export confirmation up")
