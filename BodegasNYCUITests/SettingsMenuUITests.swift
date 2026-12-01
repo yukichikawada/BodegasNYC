@@ -37,6 +37,18 @@ final class SettingsMenuUITests: XCTestCase {
         return app
     }
 
+    /// The status section is the sheet's last, below the `.medium` detent's
+    /// fold, and a `List` builds its rows lazily: wait for the sheet, then
+    /// swipe up (which also raises it to `.large`) until the line exists.
+    @MainActor
+    private func revealStatus(_ app: XCUIApplication, _ status: XCUIElement) {
+        let city = app.descendants(matching: .any)["yourBlocks.row.0"]
+        guard city.waitForExistence(timeout: 10) else { return }
+        for _ in 0 ..< 3 where !status.isHittable {
+            city.swipeUp()
+        }
+    }
+
     @MainActor
     private func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval) -> Bool {
         let predicate = NSPredicate(format: "label == %@", label)
@@ -159,6 +171,7 @@ final class SettingsMenuUITests: XCTestCase {
         button.tap()
 
         let status = app.staticTexts["yourBlocks.status"]
+        revealStatus(app, status)
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Your Blocks has no status line")
         XCTAssertEqual(status.label, "Recording is off. Your blocks stay.")
         let start = app.buttons["Start Recording"].firstMatch
@@ -167,6 +180,7 @@ final class SettingsMenuUITests: XCTestCase {
         XCTAssertTrue(status.waitForNonExistence(timeout: 5), "Start Recording left Your Blocks up")
 
         button.tap()
+        revealStatus(app, status)
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Your Blocks did not reopen")
         XCTAssertTrue(waitForLabel(status, "Recording is on.", timeout: 10), "after Start it reads \"\(status.label)\"")
         let stop = app.buttons["Stop Recording"].firstMatch
