@@ -227,8 +227,8 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     /// day-ordered prefix) on a synthetic 365-day, 5,000-block history over
     /// the real bundle stays under 16 ms. The day measured is yesterday, so
     /// nearly every block is in the base.
-    /// fails_when: the median passes 16 ms (Release) or 1.5 s (opted-in
-    /// Debug).
+    /// fails_when: the median passes 16 ms (Release) or 300 ms (opted-in
+    /// Debug; measured 37 ms on the simulator in Debug, 2026-12-01).
     /// no_claim: device timings (the owner's drag check, D2); the map's
     /// redraw of the new runs; building the prefix, once per history version.
     func testRewindDayChangeBudget() throws {
@@ -256,7 +256,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
         XCTContext.runActivity(named: report) { _ in }
         XCTAssertFalse(layer.base.runs.isEmpty)
         XCTAssertFalse(layer.new.isEmpty)
-        XCTAssertLessThan(Self.median(times), Self.ceiling(release: .milliseconds(16), debug: .milliseconds(1_500)))
+        XCTAssertLessThan(Self.median(times), Self.ceiling(release: .milliseconds(16), debug: .milliseconds(300)))
     }
 
     /// `blocks` Manhattan blocks of the bundle, in file order, spread over
