@@ -474,7 +474,8 @@ Rewind is open, under placement and over every other card. `{components.card}`'s
 and shadow with no symbol column (a written departure from DD13): 16pt top, 12pt bottom, the text
 16pt from the leading edge, the close top-trailing (44pt, "Close Rewind"). Two text lines at one
 reserved height, so nothing the card shows changes it: the date `.headline` ("Fri, Nov 20", ", 2025"
-in another year, "Today, Nov 30" on today), one line scaling to 0.85, then 4pt, the count
+in another year, "Today, Nov 30" on today), one line scaling to 0.85 below `.accessibility1` and
+two lines reserved from it (an amendment to DS4.3, 2026-12-01: one line cut the date at AX5), then 4pt, the count
 `.subheadline` `.primary` monospaced digits ("1,204 blocks · 9 new", "1 block", the new part left
 out at zero, " · estimate" on an estimated day; over the run cap "Zoom in to see your blocks." in the
 same slot), one line reserved below `.accessibility1` and two from it. 8pt, then the ruler row edge

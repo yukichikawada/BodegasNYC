@@ -21,8 +21,10 @@ struct RewindCard: View {
     /// accessibility sizes, and the text keeps clear of it.
     @State private var closeWidth: CGFloat = 44
 
-    /// One reserved count line, two from `.accessibility1` (DS4.12).
-    private var countLines: Int { dynamicTypeSize >= .accessibility1 ? 2 : 1 }
+    /// One reserved line each for the date and the count, two from
+    /// `.accessibility1` (DS4.12; the date's second line is the
+    /// orchestrator's DS4.3 amendment of 2026-12-01).
+    private var reservedLines: Int { dynamicTypeSize >= .accessibility1 ? 2 : 1 }
     private var index: Int { range.index(of: selection) ?? range.count - 1 }
 
     private var countLine: String {
@@ -32,15 +34,18 @@ struct RewindCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.dateLine)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
                 // The hidden lines reserve the height, so no day, estimate
                 // or zoom-in line changes the card's height (DS4.1).
                 ZStack(alignment: .topLeading) {
-                    Text(verbatim: countLines == 2 ? "0\n0" : "0").hidden()
-                    Text(countLine).lineLimit(countLines)
+                    reservedHeight
+                    Text(card.dateLine)
+                        .lineLimit(reservedLines)
+                        .minimumScaleFactor(reservedLines == 1 ? 0.85 : 1)
+                }
+                .font(.headline)
+                ZStack(alignment: .topLeading) {
+                    reservedHeight
+                    Text(countLine).lineLimit(reservedLines)
                 }
                 .font(.subheadline)
                 .monospacedDigit()
@@ -73,6 +78,11 @@ struct RewindCard: View {
         .accessibilityIdentifier("rewind.card")
         // Focus moves to the day on open (DS4.11).
         .task { isDayFocused = true }
+    }
+
+    /// `reservedLines` lines of the surrounding font, invisible.
+    private var reservedHeight: some View {
+        Text(verbatim: reservedLines == 2 ? "0\n0" : "0").hidden()
     }
 
     private var rulerRow: some View {
