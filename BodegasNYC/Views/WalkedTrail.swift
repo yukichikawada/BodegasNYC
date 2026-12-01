@@ -75,3 +75,42 @@ struct WalkedTrail: MapContent {
         }
     }
 }
+
+/// Rewind's selected day's new blocks (#220 design DS1), drawn after
+/// `WalkedTrail` so they sit over the rest: continuous against the dotted
+/// trail. At the breadcrumb bands a solid `walked` line at the dot width
+/// (8 and 6.5pt) over the same 35% track; at the line bands a solid line at
+/// double the width (6 and 4pt). Increase Contrast keeps the widths and
+/// draws no track.
+struct WalkedNewBlocksTrail: MapContent {
+    let runs: [WalkedRun]
+    let lineWidth: Double
+    let isContrastIncreased: Bool
+
+    /// The solid line's width and the track under it (`nil`: none).
+    nonisolated static func stroke(width: Double, isContrastIncreased: Bool) -> (line: Double, track: Double?) {
+        switch WalkedOverlay.trailStyle(width: width) {
+        case .breadcrumbs(let dot, _, let track): (dot, isContrastIncreased ? nil : track)
+        case .line(let width): (width * 2, nil)
+        }
+    }
+
+    var body: some MapContent {
+        let stroke = Self.stroke(width: lineWidth, isContrastIncreased: isContrastIncreased)
+        if let track = stroke.track {
+            ForEach(runs) { run in
+                MapPolyline(run.polyline)
+                    .stroke(
+                        Color.walked.opacity(0.35),
+                        style: StrokeStyle(lineWidth: track, lineCap: .round, lineJoin: .round)
+                    )
+                    .mapOverlayLevel(level: .aboveRoads)
+            }
+        }
+        ForEach(runs) { run in
+            MapPolyline(run.polyline)
+                .stroke(Color.walked, style: StrokeStyle(lineWidth: stroke.line, lineCap: .round, lineJoin: .round))
+                .mapOverlayLevel(level: .aboveRoads)
+        }
+    }
+}

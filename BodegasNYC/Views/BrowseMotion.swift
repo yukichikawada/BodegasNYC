@@ -30,6 +30,8 @@ nonisolated enum BrowseMotion {
     /// runs the slot transition.
     enum BottomSlot: Hashable, Sendable {
         case placing
+        /// The Rewind card (#220): under placement, over every card.
+        case rewind
         case card(MapBottomCard.Content)
         case empty
 
@@ -39,8 +41,9 @@ nonisolated enum BrowseMotion {
         /// popover anchors to a button that has stopped moving.
         static let placementTipDelaySeconds: TimeInterval = 0.3
 
-        static func select(isPlacing: Bool, card: MapBottomCard.Content?) -> BottomSlot {
+        static func select(isPlacing: Bool, isRewindOpen: Bool = false, card: MapBottomCard.Content?) -> BottomSlot {
             if isPlacing { return .placing }
+            if isRewindOpen { return .rewind }
             if let card { return .card(card) }
             return .empty
         }

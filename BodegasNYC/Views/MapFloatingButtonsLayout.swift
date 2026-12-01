@@ -11,7 +11,9 @@ import CoreGraphics
 /// otherwise it rises to 12 pt above the card. The Streets Walked button
 /// hides when less than 44 pt would remain between it and MapKit's
 /// top-trailing controls as they show now (none, the compass, the pitch
-/// toggle, or both); Locate Me never hides for room.
+/// toggle, or both); Locate Me never hides for room. Rewind (#220), when
+/// offered, sits above Streets Walked and hides first: it shows only when
+/// the three-button stack leaves the same 44 pt.
 nonisolated enum MapFloatingButtonsLayout {
     /// Both buttons are 52 pt tall (design DS1).
     static let buttonSide: CGFloat = 52
@@ -46,6 +48,8 @@ nonisolated enum MapFloatingButtonsLayout {
         /// From the safe area's bottom edge to the rail's bottom edge.
         var bottomInset: CGFloat
         var showsStreetsWalked: Bool
+        /// Rewind's button (#220 spec rule 2); false whenever it is not offered.
+        var showsRewind = false
     }
 
     /// - Parameters:
@@ -55,8 +59,10 @@ nonisolated enum MapFloatingButtonsLayout {
     ///     `nil` with no card.
     ///   - attributionClearance: `MapScreenView.attributionClearance`.
     ///   - controlsBottom: `mapKitControlsBottom` for the controls showing.
+    ///   - offersRewind: Rewind is available (a history day before today).
     static func place(
-        size: CGSize, slotHeight: CGFloat?, attributionClearance: CGFloat, controlsBottom: CGFloat
+        size: CGSize, slotHeight: CGFloat?, attributionClearance: CGFloat, controlsBottom: CGFloat,
+        offersRewind: Bool = false
     ) -> Placement {
         let baseline = attributionClearance + cardBottomPadding
         var bottom = baseline
@@ -64,9 +70,11 @@ nonisolated enum MapFloatingButtonsLayout {
             bottom = max(baseline, slotHeight + cardGap)
         }
         let topOfStack = size.height - bottom - buttonSide - spacing - buttonSide
+        let topOfThree = topOfStack - spacing - buttonSide
         return Placement(
             bottomInset: bottom,
-            showsStreetsWalked: topOfStack - controlsBottom >= minimumRoomUnderControls
+            showsStreetsWalked: topOfStack - controlsBottom >= minimumRoomUnderControls,
+            showsRewind: offersRewind && topOfThree - controlsBottom >= minimumRoomUnderControls
         )
     }
 

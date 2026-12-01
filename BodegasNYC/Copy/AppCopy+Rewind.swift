@@ -4,15 +4,31 @@ import Foundation
 
 nonisolated extension AppCopy {
     /// Rewind's fixed strings, nested like `YourWalks` (`AppCopy`'s body
-    /// sits at SwiftLint's type length). PR 2 adds the button's and the
-    /// card's labels here.
+    /// sits at SwiftLint's type length).
     nonisolated enum Rewind: CaseIterable, Hashable, Sendable {
         /// The ruler's last tick (DS4.7).
         case today
+        /// The rail button's VoiceOver label and large-content title (DS4.10).
+        case button
+        /// The rail button's VoiceOver hint (DS4.10).
+        case buttonHint
+        /// The card's close button (DS4.5).
+        case close
+        /// The chevrons (spec rule 17); hidden from VoiceOver (DS4.11).
+        case previousDay
+        case nextDay
+        /// The card's one adjustable VoiceOver element (DS4.11).
+        case day
 
         var copy: CopyString {
             switch self {
             case .today: CopyString(kind: .value, text: "Today")
+            case .button: CopyString(kind: .label, text: "Rewind")
+            case .buttonHint: CopyString(kind: .body, text: "Shows your blocks as of a past day.")
+            case .close: CopyString(kind: .label, text: "Close Rewind")
+            case .previousDay: CopyString(kind: .label, text: "Previous Day")
+            case .nextDay: CopyString(kind: .label, text: "Next Day")
+            case .day: CopyString(kind: .label, text: "Day")
             }
         }
     }
