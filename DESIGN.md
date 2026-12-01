@@ -907,13 +907,16 @@ section directly above Clear History: "Export History…", then "Import History�
 stored without the ellipsis and shown through `menuItemWithEllipsis`, hints "Saves your walks to a
 file." and "Adds walks from a file.". Export is disabled with no history; Import is there with or
 without history. While an export runs, an import reads, previews or saves, or a Clear deletes, Export,
-Import and Clear History are disabled in every window. Export opens a confirmation dialog, "Export
+Import and Clear History are disabled in every window. Export opens a centred alert (not a
+confirmation dialog: iOS 26 anchors a dialog to its source, and from a closed menu item it landed off
+to one side; owner, 2026-11-30), "Export
 your walked history?" with "The file holds everywhere you walked and when, to the second. It isn't
-locked. Anyone who gets it can read it." (plus "It comes as 2 files. Keep them together and import
+locked. Anyone who gets it can read it. Save it to Files or AirDrop it. On the other phone, open
+Settings and choose Import History." (plus "It comes as 2 files. Keep them together and import
 each one." when the history comes as parts) and "Export History"; from 0.5 s into an export the
 top bar's gear (`gearshape`, #213 PR 3; `figure.walk` before) pulses (none under Reduce Motion) and VoiceOver hears "Making the file.";
 a failure is the alert "The file didn't come out." with Retry and Cancel; a completed or cancelled
-share shows nothing. Clear History's dialog gains a third action, "Export First", between Delete
+share shows nothing. Clear History's confirmation is an alert for the same reason and gains a third action, "Export First", between Delete
 History and Cancel: it closes the dialog and opens the export confirmation, never continues to the
 delete, and is hidden while a transfer is busy. Import History… opens the system picker (single
 selection); a `.mybodegas` file opened from Files, AirDrop or Mail reaches the same sheet. The Import

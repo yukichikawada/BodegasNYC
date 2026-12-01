@@ -69,10 +69,12 @@ extension MapScreenView {
     /// sheet, wrapped around `content`.
     func historyFileDialogs(_ content: some View) -> some View {
         clearHistoryDialog(content)
-            .confirmationDialog(
+            // An alert, not a confirmation dialog (owner, 2026-11-30): iOS 26
+            // anchors a dialog to its source, and from a menu item that has
+            // closed it landed off to one side. An alert is centred.
+            .alert(
                 AppCopy.HistoryFile.exportConfirmTitle.copy.text,
-                isPresented: $historyExport.isConfirming,
-                titleVisibility: .visible
+                isPresented: $historyExport.isConfirming
             ) {
                 Button(AppCopy.HistoryFile.exportAction.copy.text) {
                     let tapTime = Date()
@@ -102,10 +104,9 @@ extension MapScreenView {
     /// to the export confirmation, wrapped around `content`.
     private func clearHistoryDialog(_ content: some View) -> some View {
         content
-            .confirmationDialog(
+            .alert(
                 AppCopy.clearHistoryConfirmTitle.copy.text,
-                isPresented: $showingClearConfirmation,
-                titleVisibility: .visible
+                isPresented: $showingClearConfirmation
             ) {
                 Button(AppCopy.deleteHistoryAction.copy.text, role: .destructive) {
                     // An export another window started while this dialog was
@@ -135,10 +136,11 @@ extension MapScreenView {
             }
     }
 
-    /// DS2's body, then D12's parts line when the history comes as more
-    /// than one file.
+    /// DS2's body and where to send the file, then D12's parts line when the
+    /// history comes as more than one file.
     private var exportConfirmMessage: String {
         let body = AppCopy.HistoryFile.exportConfirmBody.copy.text
+            + " " + AppCopy.HistoryFile.exportConfirmNextStep.copy.text
         guard historyExport.partCount > 1 else { return body }
         return body + " " + AppCopy.historyFileParts(historyExport.partCount).text
     }

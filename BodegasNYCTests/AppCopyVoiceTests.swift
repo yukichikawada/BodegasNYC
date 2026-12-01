@@ -462,6 +462,8 @@ struct AppCopyVoiceTests {
             (.exportConfirmBody, .body,
              "The file holds everywhere you walked and when, to the second. It isn't locked. "
                 + "Anyone who gets it can read it."),
+            (.exportConfirmNextStep, .body,
+             "Save it to Files or AirDrop it. On the other phone, open Settings and choose Import History."),
             (.exportAction, .label, "Export History"),
             (.exportAnnouncement, .body, "Making the file."),
             (.exportFailed, .title, "The file didn't come out."),

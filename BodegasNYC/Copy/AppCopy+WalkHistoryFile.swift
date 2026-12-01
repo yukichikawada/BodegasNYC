@@ -15,6 +15,9 @@ nonisolated extension AppCopy {
         /// The export confirmation (design DS2).
         case exportConfirmTitle
         case exportConfirmBody
+        /// Where to send the file and how it gets back in (owner, 2026-11-30:
+        /// the share sheet alone left the next step to guesswork).
+        case exportConfirmNextStep
         case exportAction
         /// Announced from 0.5 s into an export (design D7).
         case exportAnnouncement
@@ -34,6 +37,11 @@ nonisolated extension AppCopy {
                     kind: .body,
                     text: "The file holds everywhere you walked and when, to the second. It isn't locked. "
                         + "Anyone who gets it can read it."
+                )
+            case .exportConfirmNextStep:
+                CopyString(
+                    kind: .body,
+                    text: "Save it to Files or AirDrop it. On the other phone, open Settings and choose Import History."
                 )
             case .exportAction: CopyString(kind: .label, text: "Export History")
             case .exportAnnouncement: CopyString(kind: .body, text: "Making the file.")
