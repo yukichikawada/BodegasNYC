@@ -49,6 +49,8 @@ nonisolated struct WalkedRun: Identifiable, @unchecked Sendable, Equatable {
 /// device trace showed a graph update on every mid-gesture region change).
 nonisolated struct WalkedOverlayDisplay: Sendable, Equatable {
     var visible = WalkedOverlay.Visible.runs([])
+    /// Rewind's day's new blocks (#220 DS1), drawn over `visible`; empty otherwise.
+    var newRuns: [WalkedRun] = []
     var lineWidth = WalkedOverlay.widestBeyond
 
     /// Recomputes for the current data and settled camera. While the camera
@@ -66,31 +68,33 @@ nonisolated struct WalkedOverlayDisplay: Sendable, Equatable {
         showsOverlay: Bool,
         region: WalkedRegion?,
         visibleHeightMeters: Double?,
-        isCameraMoving: Bool
+        isCameraMoving: Bool,
+        newRuns: [WalkedRun] = []
     ) -> Bool {
         guard !isCameraMoving else { return false }
         let before = self
         if let visibleHeightMeters {
             lineWidth = WalkedOverlay.lineWidth(visibleHeightMeters: visibleHeightMeters, current: lineWidth)
         }
+        self.newRuns = []
         if showsOverlay, let region {
-            // The cap follows the settled width's style (#154 eng D8).
+            // The cap follows the settled width's style (#154 eng D8) and
+            // counts Rewind's new runs with the rest (#220 spec rule 11).
             let cap = WalkedOverlay.maxVisibleRuns(for: WalkedOverlay.trailStyle(width: lineWidth))
-            visible = index.runs.count <= cap ? .runs(index.runs) : index.visible(in: region, cap: cap)
+            if index.runs.count + newRuns.count <= cap {
+                visible = .runs(index.runs)
+                self.newRuns = newRuns
+            } else if case .runs(let new) = WalkedOverlay.visible(newRuns, in: region, cap: cap) {
+                visible = index.visible(in: region, cap: cap - new.count)
+                if case .runs = visible { self.newRuns = new }
+            } else {
+                visible = .overCap
+            }
         } else {
             visible = .runs([])
         }
         return self != before
     }
-}
-
-/// A settled camera's visible region as plain numbers, so the overlay's
-/// culling stays a pure function.
-nonisolated struct WalkedRegion: Sendable, Equatable {
-    var centerLatitude: Double
-    var centerLongitude: Double
-    var latitudeDelta: Double
-    var longitudeDelta: Double
 }
 
 /// The overlay's pure rules (#108 spec Implementation 6, eng R3, design D2/D3).

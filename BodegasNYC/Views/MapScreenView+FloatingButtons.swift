@@ -10,10 +10,16 @@ extension MapScreenView {
     nonisolated static let mapSpace = "browseMap"
 
     /// Whether the bottom slot holds a card (not placement, not empty): the
-    /// corner rule reads it.
+    /// corner rule reads it. The Rewind card is a card here (#220 eng E2).
     var bottomSlotHasCard: Bool {
-        if case .card = bottomSlot { return true }
-        return false
+        Self.slotHasCard(bottomSlot)
+    }
+
+    nonisolated static func slotHasCard(_ slot: BrowseMotion.BottomSlot) -> Bool {
+        switch slot {
+        case .card, .rewind: true
+        case .placing, .empty: false
+        }
     }
 
     /// Placement and the first add's choreography own the corner.
@@ -35,7 +41,8 @@ extension MapScreenView {
                 showsPitchToggle: BodegaMapViewModel.showsPitchToggle(
                     settledDistance: lastSettledCamera?.distance, isPlacing: isPlacingBodega
                 )
-            )
+            ),
+            offersRewind: streetsWalkedViewModel?.isRewindAvailable ?? false
         )
     }
 
@@ -65,7 +72,7 @@ extension MapScreenView {
             // accessibility element is left behind (opacity and
             // `accessibilityHidden` alone left Locate Me in the tree).
             if !hidden {
-                floatingRail(showsStreetsWalked: placement.showsStreetsWalked)
+                floatingRail(placement)
                     .padding(.trailing, MapFloatingButtonsLayout.trailingInset)
                     .padding(.bottom, placement.bottomInset)
                     .opacity(floatingRailOpacity)
@@ -100,9 +107,13 @@ extension MapScreenView {
         }
     }
 
-    private func floatingRail(showsStreetsWalked: Bool) -> some View {
+    private func floatingRail(_ placement: MapFloatingButtonsLayout.Placement) -> some View {
         VStack(alignment: .trailing, spacing: MapFloatingButtonsLayout.spacing) {
-            if showsStreetsWalked, let streetsWalkedViewModel {
+            // Rewind (#220): above Streets Walked, first to hide for room.
+            if placement.showsRewind, let streetsWalkedViewModel {
+                RewindMapButton(isSelected: streetsWalkedViewModel.isRewindOpen) { rewindCommands?.toggle() }
+            }
+            if placement.showsStreetsWalked, let streetsWalkedViewModel {
                 StreetsWalkedMapButton(face: streetsWalkedViewModel.mapButtonFace(scope: floatingButtonScope.borough)) {
                     streetsButtonTapped($0)
                 }
@@ -138,17 +149,59 @@ extension MapScreenView {
     }
 }
 
-/// The 52 pt glass circle shared by both buttons' symbol faces (design DS1).
+/// The 52 pt glass circle shared by the buttons' symbol faces (design DS1).
+/// Selected (Rewind open, #220 DS2): inverted label-colour glass with the
+/// symbol in the system background, the rail's one tint exception.
 private struct FloatingGlass: ViewModifier {
+    var isSelected = false
+
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(.primary)
+            .foregroundStyle(isSelected ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.primary))
             .frame(minWidth: MapFloatingButtonsLayout.buttonSide)
             .frame(height: MapFloatingButtonsLayout.buttonSide)
             .contentShape(.rect(cornerRadius: MapFloatingButtonsLayout.buttonSide / 2))
             // System Liquid Glass, no tint, no custom shadow. A corner radius
             // of half the height is a circle at 52 pt wide and a capsule wider.
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: MapFloatingButtonsLayout.buttonSide / 2))
+            .glassEffect(
+                isSelected ? .regular.tint(Color.primary).interactive() : .regular.interactive(),
+                in: .rect(cornerRadius: MapFloatingButtonsLayout.buttonSide / 2)
+            )
+    }
+}
+
+/// Rewind (#220 DS2, DS4.10): `clock.arrow.circlepath` in a glass circle,
+/// inverted while Rewind is open (0.15 s ease-out, instant under Reduce
+/// Motion). VoiceOver focus returns here when Rewind closes (DS4.11).
+struct RewindMapButton: View {
+    static let symbol = "clock.arrow.circlepath"
+
+    let isSelected: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var isFocused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: Self.symbol)
+                .font(.title3.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .modifier(FloatingGlass(isSelected: isSelected))
+        }
+        .buttonStyle(.plain)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isSelected)
+        .accessibilityLabel(AppCopy.Rewind.button.copy.text)
+        .accessibilityHint(AppCopy.Rewind.buttonHint.copy.text)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("map.rewind")
+        .accessibilityFocused($isFocused)
+        .accessibilityShowsLargeContentViewer {
+            Label(AppCopy.Rewind.button.copy.text, systemImage: Self.symbol)
+        }
+        .onChange(of: isSelected) { wasSelected, selected in
+            if wasSelected, !selected { isFocused = true }
+        }
     }
 }
 

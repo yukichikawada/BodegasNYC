@@ -158,7 +158,7 @@ struct MapScreenView: View {
     /// The bottom slot's one occupant: the placement card while placing,
     /// else the card `MapBottomCard.select` picks, else nothing.
     var bottomSlot: BrowseMotion.BottomSlot {
-        BrowseMotion.BottomSlot.select(isPlacing: isPlacingBodega, card: bottomCardContent)
+        BrowseMotion.BottomSlot.select(isPlacing: isPlacingBodega, isRewindOpen: isRewindOpen, card: bottomCardContent)
     }
 
     /// What the bottom slot shows when the placement card isn't up — see
@@ -239,7 +239,7 @@ struct MapScreenView: View {
 
     private func map(_ proxy: MapProxy) -> some View {
         Map(position: $cameraPosition, selection: $selectedItemID) {
-            ForEach(orderedDisplayItems) { item in
+            ForEach(isRewindOpen ? [] : orderedDisplayItems) { item in // no pins in Rewind (#220)
                 switch item {
                 case .pin(let bodega):
                     // One pin view for all (D10); the tag keeps tap-to-detail.
@@ -264,7 +264,7 @@ struct MapScreenView: View {
                     .annotationTitles(.hidden)
                 }
             }
-            pinMotion.standInAnnotation(among: viewModel.displayItems)
+            if !isRewindOpen { pinMotion.standInAnnotation(among: viewModel.displayItems) }
             walkedBlockOverlay
             // The standard blue dot + heading cone, same as Apple/Google
             // Maps. Silently renders nothing until When-In-Use is granted
@@ -351,6 +351,7 @@ extension MapScreenView {
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { placementCardHeight = $0 }
                 .transition(slotTransition)
+            case .rewind: rewindCardHost.transition(slotTransition) // #220, `MapScreenView+Rewind.swift`
             case .card(let content):
                 // `.id` makes a change of content a remove + insert, so
                 // every swap in the slot runs the same transition.

@@ -21,6 +21,12 @@ extension MapScreenView {
                 lineWidth: walkedDisplay.lineWidth,
                 isContrastIncreased: colorSchemeContrast == .increased
             )
+            // Rewind's day's new blocks, over the rest (#220 DS1).
+            WalkedNewBlocksTrail(
+                runs: walkedDisplay.newRuns,
+                lineWidth: walkedDisplay.lineWidth,
+                isContrastIncreased: colorSchemeContrast == .increased
+            )
         }
     }
 
@@ -38,7 +44,7 @@ extension MapScreenView {
         // the intro's gate, so the two never compete for one presentation
         // (#126 eng).
         streetsWalkedIntro(
-            settingsFocusHooks(historyImportHooks(historyFileDialogs(content)))
+            settingsFocusHooks(historyImportHooks(historyFileDialogs(rewindHooks(content, proxy: proxy))))
                 .onChange(of: streetsWalkedViewModel?.walkedRunsVersion) { refreshWalkedOverlay(proxy) }
                 .onChange(of: streetsWalkedViewModel?.showsWalkedOverlay) { refreshWalkedOverlay(proxy) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
@@ -78,13 +84,21 @@ extension MapScreenView {
         // to the far field and the run cap stays the valve (eng D3).
         let measured = measuredHeightMeters(proxy)
         let height = settledFrame(measuredHeight: measured).map(\.heightMeters) ?? measured
+        // Live or Rewind, read here so a settle applies the latest day (#220 E4).
+        let source = WalkedLayerSource.select(
+            liveIndex: streetsWalkedViewModel.walkedRunIndex,
+            showsLiveOverlay: streetsWalkedViewModel.showsWalkedOverlay,
+            isRewindOpen: streetsWalkedViewModel.isRewindOpen,
+            rewindLayer: streetsWalkedViewModel.rewindLayer
+        )
         var next = walkedDisplay
         let changed = next.refresh(
-            index: streetsWalkedViewModel.walkedRunIndex,
-            showsOverlay: streetsWalkedViewModel.showsWalkedOverlay,
+            index: source.index,
+            showsOverlay: source.showsOverlay,
             region: lastVisibleRegion.map(WalkedRegion.init),
             visibleHeightMeters: height,
-            isCameraMoving: isCameraMoving
+            isCameraMoving: isCameraMoving,
+            newRuns: source.newRuns
         )
         guard changed else { return }
         walkedDisplay = next

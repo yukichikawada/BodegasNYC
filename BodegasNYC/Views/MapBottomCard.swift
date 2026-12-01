@@ -237,9 +237,12 @@ struct MapBottomCardChrome: ViewModifier {
     /// Clips the content to the card's shape, so something entering from
     /// outside (the first-add cat) is cut at the card's edge (DD11).
     var clips = false
+    /// 16pt on every side but the Rewind card's (#220 DS4.5: 16 top, 12
+    /// bottom, its ruler edge to edge).
+    var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
 
     func body(content: Content) -> some View {
-        clipped(content.padding(16))
+        clipped(content.padding(insets))
             // The material and the small card shadow (DESIGN.md Elevation,
             // radius 2 y 1) sit behind the content, so the text casts none
             // and a clipped card still keeps its shadow.
@@ -273,6 +276,7 @@ struct MapBottomCardChrome: ViewModifier {
 /// `.accessibility1` up the glyph outgrows the 44pt frame, so the pull would
 /// push it past the card edge (and TipView clips there); it sits in place.
 struct CardCloseButton: View {
+    var label = AppCopy.dismissAction.copy.text
     let action: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -291,7 +295,7 @@ struct CardCloseButton: View {
         .buttonStyle(.plain)
         .padding(.top, inset)
         .padding(.trailing, inset)
-        .accessibilityLabel(AppCopy.dismissAction.copy.text)
+        .accessibilityLabel(label)
     }
 }
 

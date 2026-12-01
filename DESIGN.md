@@ -126,14 +126,16 @@ components:
     voiceOverOrder: "toolbar, floating buttons (top to bottom), map controls, bottom card, map content (#213)"
     label: "MapKit's own: \"2D mode\" while pitched, \"3D mode\" while level (ids ModeButton2D / ModeButton3D); the one string on the map outside AppCopy"
   map-floating-buttons:          # #213 PR 2, design DS1, DS2, DS8; MapFloatingButtonsLayout, StreetsWalkedButtonFace
-    buttons: "Streets Walked (map.streetsWalked) above Locate Me (map.locateMe), 12pt apart, trailing edges aligned"
+    buttons: "Rewind (map.rewind, #220) above Streets Walked (map.streetsWalked) above Locate Me (map.locateMe), 12pt apart, trailing edges aligned"
+    rewind: "clock.arrow.circlepath, .title3 medium, Rewind's alone; label \"Rewind\", hint \"Shows your blocks as of a past day.\", large-content viewer; only when the history's first day is before today (#220 DS2, DS4.9, DS4.10)"
+    selected: "Rewind open: inverted label-colour glass (.glassEffect(.regular.tint(Color.primary).interactive())) with the symbol in systemBackground, trait isSelected, flipping 0.15s ease-out, instant under Reduce Motion; the rail's one tint exception, never Deli Green (#220 DS2)"
     form: "52pt Liquid Glass circle for a symbol face; the text face a fixed-width glass capsule 52pt tall, as wide as its widest strings (NYC over <0.1%)"
     material: "system Liquid Glass (.glassEffect(.regular.interactive())); label-coloured foreground, no tint, no custom shadow, no outer container"
     text: ".caption2 semibold scope label over .footnote semibold monospacedDigit percentage, 2pt apart, centred; capped at .xxLarge with the large-content viewer (cap exception 2)"
     scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle)"
     placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
     motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
-    hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
+    hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Rewind first for room, when the three-button stack would leave under 44pt below MapKit's controls (it stays open if it was; the card's close still closes it, #220 spec rule 2); Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
 ---
 
 # BodegasNYC
@@ -159,9 +161,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 - Operate: map, filters (with search, #213), add flow, placement card. System controls in the
   tint; glass for controls, material for the one content card. The map is the only browse surface:
   #213 removed the List tab and its Map/List switch, so the top bar is
-  `{components.browse-toolbar.order}` at every width and text size. Two glass buttons float at the
-  map's bottom-trailing corner, Locate Me and Streets Walked (`{components.map-floating-buttons}`,
-  #213 PR 2). Your Walks is one tap on the top bar's `calendar`; recording, the history file
+  `{components.browse-toolbar.order}` at every width and text size. Three glass buttons float at the
+  map's bottom-trailing corner, Rewind, Streets Walked and Locate Me (`{components.map-floating-buttons}`,
+  #213 PR 2, #220). Your Walks is one tap on the top bar's `calendar`; recording, the history file
   commands and the account live in the Settings (gear) menu (#213 PR 3). The map's top edge is clear at
   every width (`{components.browse-toolbar.scrollEdgeEffect}`). On iOS 26, the shipping OS, no scroll-edge band
   is drawn over the map. On iOS 27 the band at the top of the map (about 116 pt tall, roughly
@@ -182,7 +184,8 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   only (#154).
 - Violet is a walk someone sent you and nothing else. Where it ever shares a map with cyan, the
   two also differ in shape: yours breadcrumbs, theirs a solid line at every band. No violet
-  controls, washes or badges.
+  controls, washes or badges. The one solid line of yours: Rewind's selected day's new blocks
+  (#220 DS1), which never share a map with violet.
 - One tint, Deli Green, for every control and every bodega pin: it means tappable, and it is
   the brand green. It never means status or success.
 - System face everywhere; one display register (heavy, condensed) on four surfaces in the app,
@@ -224,9 +227,10 @@ corner at night; the map tiles already switch, so the chrome follows the system 
 - Deli Green signals "tappable" in content: buttons, links, text actions, toggles-on, the
   selected tab. Icon and text buttons on Liquid Glass toolbars (filter, account, add,
   walked, `{components.browse-toolbar.itemColor}`; a sheet's
-  Cancel) and the map's two floating glass buttons (Locate Me and Streets Walked,
+  Cancel) and the map's three floating glass buttons (Rewind, Streets Walked and Locate Me,
   `{components.map-floating-buttons}`) take the label color, which is the iOS 26 system behavior for glass;
-  do not force the tint on them. It is never used for a status ("open now", success, loading
+  do not force the tint on them. One exception: Rewind while open is inverted label-colour glass, never
+  Deli Green (#220 DS2). It is never used for a status ("open now", success, loading
   spinners). The `pin` asset carries the same green for bodega pins, cluster badges, the
   first-add legend symbol (an icon, not a control) and the placement crosshair (#154); it is a
   separate asset so a brighter daylight pin can diverge later without touching controls. The `AccentColor` asset carries it; toggles need an explicit
@@ -240,7 +244,8 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
   detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
-  and its per-day bars, and nothing else (#154, superseding #108 D1; widened by #170 D2 and #188): the
+  and its per-day bars, Rewind's ruler dots and its selected day's new-block line, and nothing else
+  (#154, superseding #108 D1; widened by #170 D2, #188 and #220): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
   A mark is never a wash: no fill under the chart line (#170 DS6), and a dot is never the only
   signal (the day's number is `.primary` when walked, DS8.1). A bar's lighter part (blocks walked
@@ -254,7 +259,12 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   is one settle at the 2 km edge (2,200 m on the way out). Every track is drawn before any dots,
   so a track never covers another run's dots at a crossing. While breadcrumbs draw, the layer
   hides past 500 visible runs (two polylines a run), and past 1,000 for the line. Increase
-  Contrast draws dots or line in the contrast slots with no track (#154 DS7). Full opacity
+  Contrast draws dots or line in the contrast slots with no track (#154 DS7). While Rewind is open
+  (#220 DS1) the selected day's new blocks are drawn over the rest, distinguished by shape, never by a
+  second tone: at the breadcrumb bands a solid line at the dot width (8 and 6.5pt) over the same 35%
+  track, at the line bands a solid line at double the width (6 and 4pt); Increase Contrast keeps the
+  widths with no track. Today shows it too, so opening Rewind on a day with new blocks changes the
+  map: that change is the mode cue. Full opacity
   with round caps and joins. Each walked block is a line on its street's centerline, chained into runs, drawn above
   the roads and under the labels, pins and location dot (`.mapOverlayLevel(level: .aboveRoads)`),
   8pt up to 400 m of visible height, 5pt to 2 km, 3pt to 8 km, 2pt above, with 10% hysteresis on
@@ -314,7 +324,9 @@ full browsable list on 2026-11-30). The second cap exception is the map's floati
 button (#213 design DS1): its scope label and percentage scale to `.xxLarge` and stop, because the
 52pt glass capsule cannot grow without covering the map's corner; it and Locate Me show the system
 large-content viewer past the cap, and Your Blocks, one tap away, carries the same numbers at every
-size. Another exception is the exported Share a Walk picture (#177 DS2):
+size. The third cap exception is Rewind's ruler labels (#220 DS4.7): `.caption2` capped at
+`.xxLarge`, because the 58pt ruler keeps its height at every size; the card's date and count above
+it scale fully and VoiceOver reads the day in full. Another exception is the exported Share a Walk picture (#177 DS2):
 its type is fixed (34 pt count, 17 pt lines, nothing under 17 pt because the image lands near
 12 pt in a message thread) and ignores the sender's Dynamic Type, appearance and Increase
 Contrast, because it is made for other people; the form around it scales fully. Hierarchy comes
@@ -347,10 +359,10 @@ at the 16pt inset.
 `maxWidth: 560pt`, top-aligned at 25% of the height.
 
 **Density:** medium on the map (one floating object at a time in the bottom slot; precedence
-placement card > first-add card > recorder problem > empty state (loadFailed, noneNearby or
+placement card > Rewind card (#220) > first-add card > recorder problem > empty state (loadFailed, noneNearby or
 noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > zoom in for
 blocks, #123 DS2, #213), comfortable on
-onboarding and detail. The two floating buttons at the bottom-trailing corner are controls, not a
+onboarding and detail. The floating buttons at the bottom-trailing corner are controls, not a
 second slot occupant: they sit beside the card when the width leaves their column free and 12pt
 above it otherwise, and never cover it (`{components.map-floating-buttons.placement}`, #213 DS8). At block zoom the pin layer carries names (#67); the bottom-slot rule is
 unchanged. The map is never replaced by a results screen: search results are rows in the Filters
@@ -456,6 +468,31 @@ tap, which holds the pin 0.25s and commits to detail. A tap on a shown label ope
 neighbour's 44pt target, a tap there still opens the neighbour (checked live on #67). Labels under the glass toolbar or the bottom
 card are illegible, as pins there already are. Drop: spring 0.5s bounce 0.35 with success haptic; Reduce Motion:
 0.2s fade in place. VoiceOver: name, "Has a cat" (or "Has a Bathroom" on the pink pin, #210; a cat pin reads only the cat), button trait.
+
+**Rewind card** (`RewindCard`, `RewindRuler`, #220 DS3, DS4): the bottom slot's occupant while
+Rewind is open, under placement and over every other card. `{components.card}`'s material, radius
+and shadow with no symbol column (a written departure from DD13): 16pt top, 12pt bottom, the text
+16pt from the leading edge, the close top-trailing (44pt, "Close Rewind"). Two text lines at one
+reserved height, so nothing the card shows changes it: the date `.headline` ("Fri, Nov 20", ", 2025"
+in another year, "Today, Nov 30" on today), one line scaling to 0.85, then 4pt, the count
+`.subheadline` `.primary` monospaced digits ("1,204 blocks · 9 new", "1 block", the new part left
+out at zero, " · estimate" on an estimated day; over the run cap "Zoom in to see your blocks." in the
+same slot), one line reserved below `.accessibility1` and two from it. 8pt, then the ruler row edge
+to edge: a 44pt Deli Green `chevron.left` and `chevron.right` (system disabled look at the ends,
+holding repeats) either side of the 58pt ruler, 22pt per day: ticks 1pt `.secondary`, 18pt on a
+walked day under a 6pt `walked` dot and 10pt otherwise; a 2 x 24pt `.primary` needle fixed at the
+centre; `.caption2` `.primary` labels ("Today" on the last tick, the month on the 1st and the first
+tick, the year on January 1st, the 8th, 15th and 22nd; a label within two ticks of a higher-ranked
+one dropped); an edge fade on both sides, none under Increase Contrast, where the ticks are
+`.primary`. Dragging moves a day per 22pt and snaps on release; both ends clamp with no rubber band
+and no momentum; tapping "Today" jumps to today. No haptic, no play button, nothing remembered
+between opens; it opens on today, survives backgrounding and is closed on a cold launch. Pins, pin
+labels and the stand-in leave the map while it is open, with no fade; the location dot stays and
+the Streets Walked button keeps today's live percentage. The X, the Rewind button again, starting
+placement and Clear History close it; sheets leave it open. VoiceOver: date, count and ruler are one
+adjustable element, "Day", valued like "Friday, November 20, 1,204 blocks, 9 new, estimate" ("today"
+after today's date), stepping a day; the chevrons are hidden (the adjustable action covers them);
+focus goes to it on open and back to the Rewind button on close. The camera is never written.
 
 **Placement card** (`PlacementBottomBar`, #23): the bottom slot's top-precedence occupant, in the
 card family. Chrome `{components.card}`: `.regularMaterial` in a `{rounded.lg}` 16pt rounded
@@ -1027,8 +1064,9 @@ on the card and in the popover it is `.primary` (#95 D11).
 ## Do's and Don'ts
 
 - Do: take every string from `AppCopy`; new copy gets a case and passes the voice test.
-- Do: use Dynamic Type text styles; cap only the pin label and the floating Streets Walked button's
-  text (`.xxLarge`, the second with the large-content viewer, #213 DS1).
+- Do: use Dynamic Type text styles; cap only the pin label, the floating Streets Walked button's
+  text (`.xxLarge`, the second with the large-content viewer, #213 DS1) and Rewind's ruler labels
+  (`.xxLarge`, #220 DS4.7).
 - Do: keep one floating object in the map's bottom slot; use the precedence list. The floating
   buttons move clear of it (beside or 12pt above, #213 DS8) and are never a second card.
 - Do: give every object with mass a spring and every content swap a 0.25s ease-in-out.
@@ -1048,6 +1086,10 @@ on the card and in the popover it is `.primary` (#95 D11).
   advance 0.3s, onboarding exit 0.35s); `easeOut` 0.15 to 0.2s for small state flips.
 - **Duration:** micro 0.15s, short 0.25s, medium 0.3 to 0.4s, long 0.5 to 0.6s (camera pans);
   camera flights over three zoom levels 0.9s.
+- **Rewind (#220 DS2, DS4.6):** the rail button flips to and from its selected look over 0.15s
+  ease-out; the ruler snaps to the day under the needle over 0.15s ease-out on release and on a
+  chevron step; both instant under Reduce Motion. The map's layer swaps in place with no fade, at the
+  next camera rest if a day changes mid-glide.
 - **Locate Me (#84, #156; a floating glass button at the map's bottom-trailing corner since #213 PR
   2, `{components.map-floating-buttons}`, same symbol, pulse, action and label; "the toolbar
   symbol" below is that button's):** a precise fix (100 m or better) flies the camera to the block-zoom
@@ -1192,3 +1234,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-30 | #213 PR 1 the List goes, search moves into Filters (owner 2026-11-30; eng R1, R3, R4; design DS4, DS5): the List tab, the Map/List switch in all three forms, the list slide, List Order, `DistancesTip` and `browse_tab_switched` are removed, and the top bar is Filters (leading), then Locate Me, Streets Walked, Account, Add; the Filters sheet is Search (a field, "Name or address"), Results while the text is not empty, Must Have; results are `BodegaRow`s from a fetch of every bodega, honouring the whole filter, nearest first with a fix and newest first without, with loading (0.5 s), match, search-miss, Must Have miss and failed states; a row clears the text, closes the sheet and flies to the pin through Show on Map's event; the map gains a search-miss card (Clear Search, only when the search matches nothing anywhere) and a load-failed card (Retry, no close) at the empty-state rank | The top bar carried six controls; the list duplicated the map. After Locate Me the map holds only nearby bodegas, so search needs its own fetch (eng R1); without the list nothing else recovered a failed first load (eng R3) |
 | 2026-11-30 | #213 PR 2 floating buttons (eng R2, R6; design DS1, DS2, DS7, DS8 and the face table): Locate Me leaves the top bar (now Filters | Streets Walked menu, Account, Add) for a 52pt glass circle at the map's bottom-trailing corner, with a Streets Walked button 12pt above it, 16pt from the trailing safe area, on the card's baseline or 12pt above a card under their column, hidden during placement and the first add, the Streets Walked button also when under 44pt would remain below MapKit's controls; the Streets Walked button is `figure.walk` (or the paused problem's symbol) opening the intro with no history and no recording, else a fixed-width glass capsule with the scope (MN, BK, QN, BX, SI, NYC from a per-cell borough mask on camera settle) over that scope's percentage, opening Your Blocks (the problem's symbol replaces the scope while paused, "—" while counting, `figure.walk` when the count failed); its text caps at `.xxLarge` with the large-content viewer (the second cap exception); the percent format becomes "0%", "<0.1%", one decimal under 10%, whole from 10%, all rounded down; the menu loses Your Blocks and How Streets Walked Works; the intro's find-it-later line names the map corner and the gear; VoiceOver reads the toolbar, the buttons, the bottom card, then the map | The Streets Walked menu held nine items of mixed weight and Your Blocks needed an entry point before the menu dissolves in PR 3 (eng R4 sequencing); most histories read "<1%" under whole percents, so one decimal makes walking visible (owner 2026-11-30) |
 | 2026-11-30 | #213 PR 3 Your Walks in one tap, a Settings menu (eng R4, R5; design DS3, DS6, DS7, "Settings menu", "Your Blocks status row"): the top bar is Filters (leading) | Your Walks (`calendar`, one tap to the sheet), Settings (`gearshape`), Add; the Streets Walked and Account menus merge into Settings, sections [Your Account… / Sign In] · "Streets Walked" [Show Blocks] · [Start / Stop Recording, or Recording Paused] · [Export History…, Import History…] · [Clear History…] · [Show Intro Again] · [Share Usage and Diagnostics, Privacy Policy, version]; "Show on Map" the toggle becomes "Show Blocks"; the export pulse moves to the gear; Your Blocks ends on a status section (line plus Stop Recording, Start Recording or Open Settings; it opened the sheet until the owner moved it below the counts the same day) and its footer loses the status lines; focus returns to the calendar or the gear after their sheets close, and to the gear wherever the old menu was the fallback | Owner decisions 2026-11-30 and the design review; `figure.walk` now appears once on the map screen, and recording and the history file commands, used rarely, sit with the account instead of beside the map's two destinations |
+| 2026-12-01 | #220 Rewind (spec, eng E1 to E8, design DS1 to DS4): a third floating button, `clock.arrow.circlepath`, above Streets Walked and first to hide for room, inverted label-colour glass while open (the rail's one tint exception); a Rewind card in the bottom slot under placement and over every other card, date over "1,204 blocks · 9 new" at a fixed height over a 58pt day ruler with chevrons; the map draws the blocks walked by the end of the selected day, its new blocks as a solid line over the dotted rest (the one solid line of yours), today included; pins leave while open; no haptic, no play button, the camera never moves; the ruler labels are the third Dynamic Type cap exception | Owner wants to see the walked map grow day by day on the main map; a second tone of cyan fails contrast (#188), so the new blocks differ by shape; a fixed-height card keeps the ruler still while the text changes |
