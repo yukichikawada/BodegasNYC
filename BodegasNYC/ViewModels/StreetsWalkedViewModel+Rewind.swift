@@ -20,6 +20,12 @@ struct RewindState {
     /// Builds a layer; `nil` uses the matcher. Tests resolve requests out
     /// of order through it.
     var loadLayer: (@MainActor (WalkedDayKey, Set<UInt32>?) async -> WalkRewindLayer)?
+    /// The availability read (neither Your Walks nor Rewind open) has been
+    /// tried this launch: it runs at most once, whatever its outcome.
+    var availabilityReadAttempted = false
+    /// Reads the history for that one read; `nil` uses the matcher. Tests
+    /// count and fail reads through it.
+    var readHistory: (@MainActor () async -> BlockMatchingActor.HistoryOutcome)?
 }
 
 // Rewind (#220 PR 1): the day range and card come from the history already
@@ -118,11 +124,28 @@ extension StreetsWalkedViewModel {
         if isYourWalksOpen || walksHistory != nil { await loadWalksHistory() }
     }
 
-    /// The history is read after a pass while Your Walks or Rewind is open,
-    /// or until one has been read (the button's availability). Availability
-    /// only needs the first day, which a later pass never moves.
-    var needsWalksHistory: Bool {
-        isYourWalksOpen || rewind.isOpen || (walksHistory == nil && hasHistory)
+    /// After a pass: while Your Walks or Rewind is open the history is read
+    /// as before. Otherwise one availability read per launch, while no
+    /// history has been read and fixes exist (the button only needs the
+    /// first day, which a later pass never moves). A failed or unavailable
+    /// availability read is not retried and does not set
+    /// `walksHistoryFailed`: Your Walks still does its own read on open.
+    func readWalksHistoryAfterPass() async {
+        if isYourWalksOpen || rewind.isOpen {
+            await loadWalksHistory()
+            return
+        }
+        guard walksHistory == nil, hasHistory, !rewind.availabilityReadAttempted else { return }
+        rewind.availabilityReadAttempted = true
+        let generation = matcher.generation
+        let outcome: BlockMatchingActor.HistoryOutcome
+        if let read = rewind.readHistory {
+            outcome = await read()
+        } else {
+            outcome = await matcher.history()
+        }
+        guard matcher.generation == generation, case .ready(let history) = outcome else { return }
+        if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
     }
 
     private var rewindToday: WalkedDayKey { WalkedDayKey(date: rewind.clock()) }

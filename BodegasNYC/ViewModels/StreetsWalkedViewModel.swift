@@ -357,7 +357,7 @@ final class StreetsWalkedViewModel {
             lastMatchError = message
             countState = hasCounted ? .ready : .failed
         }
-        if needsWalksHistory { await loadWalksHistory() }
+        await readWalksHistoryAfterPass() // Your Walks, Rewind (#220)
     }
 
     /// Publishes a summary only when its runs changed: the matcher's

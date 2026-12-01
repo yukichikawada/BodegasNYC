@@ -22,14 +22,24 @@ import Testing
 @MainActor
 final class RewindLayerGate {
     private var waiting: [WalkedDayKey: CheckedContinuation<Void, Never>] = [:]
+    private var watchers: [WalkedDayKey: CheckedContinuation<Void, Never>] = [:]
     private(set) var requested: [WalkedDayKey] = []
 
     func isWaiting(_ day: WalkedDayKey) -> Bool { waiting[day] != nil }
 
     func load(_ day: WalkedDayKey) async -> WalkRewindLayer {
         requested.append(day)
-        await withCheckedContinuation { waiting[day] = $0 }
+        await withCheckedContinuation { continuation in
+            waiting[day] = continuation
+            watchers.removeValue(forKey: day)?.resume()
+        }
         return .empty(day)
+    }
+
+    /// Returns once `day`'s request is parked at the gate, without polling.
+    func parked(_ day: WalkedDayKey) async {
+        guard !isWaiting(day) else { return }
+        await withCheckedContinuation { watchers[day] = $0 }
     }
 
     func release(_ day: WalkedDayKey) {
@@ -216,18 +226,92 @@ struct StreetsWalkedViewModelRewindTests {
         viewModel.rewind.loadLayer = { day, _ in await gate.load(day) }
         viewModel.openRewind()
         viewModel.selectRewindDay(Self.monday)
-        await waitUntil { gate.isWaiting(Self.monday) }
+        let mondayRequest = try #require(viewModel.rewind.pending)
+        await gate.parked(Self.monday)
         viewModel.selectRewindDay(Self.tuesday)
-        await waitUntil { gate.isWaiting(Self.tuesday) }
+        let tuesdayRequest = try #require(viewModel.rewind.pending)
+        await gate.parked(Self.tuesday)
         #expect(gate.requested == [Self.monday, Self.tuesday])
 
         gate.release(Self.tuesday)
-        await waitUntil { viewModel.rewindLayer?.day == Self.tuesday }
+        await tuesdayRequest.value
+        #expect(viewModel.rewindLayer?.day == Self.tuesday)
+        // The stale request resolves last; once its task has finished, the
+        // later day's layer still stands.
         gate.release(Self.monday)
-        for _ in 0 ..< 50 { await Task.yield() }
-        try await Task.sleep(for: .milliseconds(20))
+        await mondayRequest.value
         #expect(viewModel.rewindLayer?.day == Self.tuesday)
         #expect(viewModel.rewindSelection == Self.tuesday)
+    }
+
+    /// protects=close drops a layer request in flight: when it completes
+    /// after the close, Rewind stays closed with no layer (stored or
+    /// shown); fails_when=the late result lands in the closed state or
+    /// reopens anything; no_claim=the matcher's own work being cancelled
+    /// (it finishes; only its result is dropped).
+    @Test func closeDropsALayerRequestInFlight() async throws {
+        let viewModel = try await makeHarness().viewModel
+        let gate = RewindLayerGate()
+        viewModel.rewind.loadLayer = { day, _ in await gate.load(day) }
+        viewModel.openRewind()
+        viewModel.selectRewindDay(Self.monday)
+        let request = try #require(viewModel.rewind.pending)
+        await gate.parked(Self.monday)
+
+        viewModel.closeRewind()
+        gate.release(Self.monday)
+        await request.value
+        #expect(!viewModel.isRewindOpen)
+        #expect(viewModel.rewindLayer == nil && viewModel.rewind.layer == nil)
+        #expect(viewModel.rewindSelection == nil && viewModel.rewindCard == nil)
+    }
+
+    /// protects=the availability read (neither Your Walks nor Rewind open)
+    /// runs at most once per launch: after it fails, later passes do not
+    /// read the history again, and the failure does not mark Your Walks'
+    /// history as failed; fails_when=every pass re-reads a failing history
+    /// for people who never open Rewind, or Your Walks opens on a failure
+    /// it never read itself; no_claim=why a real read fails (store tests;
+    /// the seam returns `.failed`).
+    @Test func aFailedAvailabilityReadIsNotRetried() async throws {
+        let harness = try await makeHarness(fixes: [])
+        let viewModel = harness.viewModel
+        var reads = 0
+        viewModel.rewind.readHistory = {
+            reads += 1
+            return .failed
+        }
+        try F.seed(Self.history, in: harness.container.mainContext)
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 1)
+        await viewModel.refreshWalkedBlocks()
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 1)
+        #expect(viewModel.walksHistory == nil && !viewModel.walksHistoryFailed)
+        #expect(!viewModel.isRewindAvailable)
+    }
+
+    /// protects=after a failed availability read, Your Walks' own read on
+    /// open (through the matcher) makes Rewind available; fails_when=the
+    /// failed background read leaves Rewind unavailable for the launch;
+    /// no_claim=the button appearing (PR 2).
+    @Test func aLaterYourWalksReadMakesRewindAvailable() async throws {
+        let harness = try await makeHarness(fixes: [])
+        let viewModel = harness.viewModel
+        var reads = 0
+        viewModel.rewind.readHistory = {
+            reads += 1
+            return .failed
+        }
+        try F.seed(Self.history, in: harness.container.mainContext)
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 1 && !viewModel.isRewindAvailable)
+
+        viewModel.yourWalksDidOpen()
+        while viewModel.isRefreshing { await Task.yield() }
+        #expect(reads == 1) // Your Walks reads through the matcher itself
+        #expect(viewModel.walksHistory?.walkedDays.map(\.day) == [Self.monday, Self.tuesday, Self.thursday])
+        #expect(viewModel.isRewindAvailable)
     }
 
     /// protects=eng E3: Clear History closes Rewind, and with no history
