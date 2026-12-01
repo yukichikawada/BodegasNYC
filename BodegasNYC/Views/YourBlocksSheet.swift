@@ -22,10 +22,11 @@ import UIKit
 /// adds "Walk somewhere. This fills in on its own." (not while paused). The
 /// footer adds the Motion denial line when it applies.
 ///
-/// Above everything, in every state, the status section (#213 PR 3): "Recording
-/// is on." with Stop Recording, the off line with Start Recording, or the
-/// paused line with Open Settings when Settings can fix it (#123 design DS3);
-/// restricted has no action. Start Recording closes the sheet first
+/// Below everything, in every state, the status section (#213 PR 3; moved
+/// from the top, owner decision 2026-11-30: the counts are what the sheet is
+/// opened for): "Recording is on." with Stop Recording, the off line with
+/// Start Recording, or the paused line with Open Settings when Settings can
+/// fix it (#123 design DS3); restricted has no action. Start Recording closes the sheet first
 /// (`onStartRecording`), so the system prompt never stacks on it.
 struct YourBlocksSheet: View {
     let viewModel: StreetsWalkedViewModel
@@ -43,7 +44,6 @@ struct YourBlocksSheet: View {
         let content = viewModel.yourBlocks
         NavigationStack {
             List {
-                statusSection(content.status)
                 if let failure = Self.failureLine(content.phase) {
                     Section {
                         Text(failure.copy.text)
@@ -64,6 +64,7 @@ struct YourBlocksSheet: View {
                     }
                 }
                 motionSection(content.motionRow)
+                statusSection(content.status)
             }
             .listStyle(.insetGrouped)
             .navigationTitle(AppCopy.YourBlocks.title.copy.text)

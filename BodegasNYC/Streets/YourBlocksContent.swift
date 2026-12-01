@@ -120,7 +120,7 @@ struct YourBlocksContent: Equatable {
     }
 }
 
-/// The status section at the top of the sheet, in every phase (#213
+/// The status section at the bottom of the sheet, in every phase (#213
 /// design review, "Your Blocks status row"): one `.body` `.primary`
 /// line and, under it, the one action that changes it.
 struct YourBlocksStatus: Equatable {
