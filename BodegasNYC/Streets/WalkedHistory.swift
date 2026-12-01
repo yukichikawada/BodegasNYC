@@ -12,8 +12,21 @@ nonisolated struct WalkedDaySummary: Sendable, Equatable, Identifiable {
     /// Walked IDs whose running total first passed on this day.
     let newCount: Int
     let meters: Double
+    /// The IDs `newCount` counts (#220 eng E1, Rewind's day-ordered prefix).
+    /// In memory only: rebuilt from the day rows, never stored.
+    let newIDs: Set<UInt32>
 
     var id: WalkedDayKey { day }
+
+    /// `newIDs` defaults to empty for hand-made fixtures that only need the
+    /// count; `WalkedHistory.build` always fills both, so they agree.
+    init(day: WalkedDayKey, walkedIDs: Set<UInt32>, newCount: Int, meters: Double, newIDs: Set<UInt32> = []) {
+        self.day = day
+        self.walkedIDs = walkedIDs
+        self.newCount = newCount
+        self.meters = meters
+        self.newIDs = newIDs
+    }
 
     /// A day earns a calendar dot only when a block was walked (eng E3):
     /// distance alone, or walking outside the five boroughs, is not enough.
@@ -82,17 +95,23 @@ nonisolated struct WalkedHistory: Sendable, Equatable {
         cumulative.reserveCapacity(keys.count)
         for day in keys {
             var walked: Set<UInt32> = []
-            var new = 0
+            var newIDs: Set<UInt32> = []
             for (physicalID, mask) in dayMasks[day] ?? [:] where grid.index(ofPhysicalID: physicalID) != nil {
                 let before = running[physicalID] ?? 0
                 let after = before | mask
                 running[physicalID] = after
                 let isNew = !BlockMatcher.isWalked(mask: before) && BlockMatcher.isWalked(mask: after)
-                if isNew { new += 1 }
+                if isNew { newIDs.insert(physicalID) }
                 if isNew || BlockMatcher.isWalked(mask: mask) { walked.insert(physicalID) }
             }
-            count += new
-            days.append(WalkedDaySummary(day: day, walkedIDs: walked, newCount: new, meters: dayMeters[day] ?? 0))
+            count += newIDs.count
+            days.append(WalkedDaySummary(
+                day: day,
+                walkedIDs: walked,
+                newCount: newIDs.count,
+                meters: dayMeters[day] ?? 0,
+                newIDs: newIDs
+            ))
             cumulative.append(CumulativePoint(day: day, count: count))
         }
         return WalkedHistory(

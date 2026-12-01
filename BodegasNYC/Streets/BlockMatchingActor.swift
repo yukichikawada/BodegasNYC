@@ -55,6 +55,8 @@ actor BlockMatchingActor {
     /// The last queued job: each new one waits for it, so passes and clears
     /// run strictly in the order they were asked for.
     private var tail: Task<Void, Never>?
+    /// Rewind's day-ordered blocks for the last history version read (#220).
+    private var rewindPrefix: WalkRewindPrefix?
 
     /// - Parameters:
     ///   - onGridLoadFailure: `assertionFailure` by default, so a broken
@@ -124,6 +126,22 @@ actor BlockMatchingActor {
     func dayRuns(_ day: WalkedDayKey) async -> [WalkedRun] {
         await enqueue { actor in
             (try? actor.prepareStore()?.dayRuns(day)) ?? []
+        }
+    }
+
+    /// Rewind's layer for `day` (#220), built here, off the main actor, from
+    /// the cached history: `base` holds the blocks walked before the day and
+    /// `new` the day's new blocks. With `liveIDs` (today, design DS1) the
+    /// two split the live set instead. The day-ordered prefix is rebuilt
+    /// only when the history version moves (eng E1). Empty when the history
+    /// is unavailable.
+    func rewindRuns(through day: WalkedDayKey, liveIDs: Set<UInt32>? = nil) async -> WalkRewindLayer {
+        await enqueue { actor in
+            guard let store = actor.prepareStore(), let history = try? store.history() else { return .empty(day) }
+            if actor.rewindPrefix?.version != history.version {
+                actor.rewindPrefix = WalkRewindPrefix(history: history)
+            }
+            return actor.rewindPrefix?.layer(through: day, liveIDs: liveIDs, grid: store.grid) ?? .empty(day)
         }
     }
 

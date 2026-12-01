@@ -19,8 +19,8 @@ nonisolated enum TelemetryValue: Equatable, Sendable {
 
 /// The app's only named events (16 after design DS3, 18 with #150's two, 20 with #177's
 /// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`, one fewer since
-/// #213 dropped `browse_tab_switched` with the List tab). The SDK adds its own
-/// lifecycle events and default properties; nothing else leaves the app.
+/// #213 dropped `browse_tab_switched` with the List tab, 22 with #220's `rewind_opened`). The SDK
+/// adds its own lifecycle events and default properties; nothing else leaves the app.
 /// `bodega_id` (the public row UUID) appears on `bodega_opened` only: the
 /// authorship events carry no id, so no vendor can tie an account to what
 /// it added (eng E4).
@@ -104,6 +104,9 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     /// An import saved at least one fix (#180 PR 2). No properties: no
     /// count, date, size or source.
     case walkHistoryImported
+    /// Rewind opened (#220 eng D3): once per open. No properties: no day,
+    /// count or camera.
+    case rewindOpened
 
     var name: String {
         switch self {
@@ -128,6 +131,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         case .sharedWalkOpened: "shared_walk_opened"
         case .walkHistoryExported: "walk_history_exported"
         case .walkHistoryImported: "walk_history_imported"
+        case .rewindOpened: "rewind_opened"
         }
     }
 
@@ -153,7 +157,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
             ["result": .string(result.rawValue)]
         case .locateMeTapped, .duplicateChosen, .reviewAdded, .walkStarted, .walkStopped,
              .signedIn, .signedOut, .accountDeleted, .directionsOpened, .walkShared, .walkHistoryExported,
-             .walkHistoryImported:
+             .walkHistoryImported, .rewindOpened:
             [:]
         }
     }

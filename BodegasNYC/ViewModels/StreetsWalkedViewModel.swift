@@ -110,6 +110,7 @@ final class StreetsWalkedViewModel {
     var walksHistory: WalkedHistory?
     var walksHistoryFailed = false
     var isYourWalksOpen = false
+    var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
     /// Walk history files (#180, `StreetsWalkedViewModel+WalkHistoryFile.swift`):
     /// the app's one transfer (eng A4), what it is doing, whether an export
     /// has run 0.5 s (the menu's pulse, design D7), and a Clear in progress.
@@ -261,7 +262,7 @@ final class StreetsWalkedViewModel {
             if !hasCounted, countState != .unavailable { countState = .failed }
         }
         hasHistory = storedPointCount() > 0
-        if isYourWalksOpen { await loadWalksHistory() }
+        await historyDidClear() // closes Rewind (#220 eng E3)
         if hasHistory { scheduleRefresh() }
     }
 
@@ -356,7 +357,7 @@ final class StreetsWalkedViewModel {
             lastMatchError = message
             countState = hasCounted ? .ready : .failed
         }
-        if isYourWalksOpen { await loadWalksHistory() }
+        await readWalksHistoryAfterPass() // Your Walks, Rewind (#220)
     }
 
     /// Publishes a summary only when its runs changed: the matcher's

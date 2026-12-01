@@ -222,6 +222,68 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
         XCTAssertLessThan(Self.median(times), Self.ceiling(release: .milliseconds(5), debug: .milliseconds(30)))
     }
 
+    /// protects: #220 eng D2: one Rewind day change (the card's text and the
+    /// layer, base and new runs with the base's spatial index, from the
+    /// day-ordered prefix) on a synthetic 365-day, 5,000-block history over
+    /// the real bundle stays under 16 ms. The day measured is yesterday, so
+    /// nearly every block is in the base.
+    /// fails_when: the median passes 16 ms (Release) or 300 ms (opted-in
+    /// Debug; measured 37 ms on the simulator in Debug, 2026-12-01).
+    /// no_claim: device timings (the owner's drag check, D2); the map's
+    /// redraw of the new runs; building the prefix, once per history version.
+    func testRewindDayChangeBudget() throws {
+        try skipUnlessMeasurable()
+        let grid = try StreetGrid.loadBundled()
+        let history = Self.rewindHistory(grid: grid, days: 365, blocks: 5_000)
+        XCTAssertEqual(history.cumulative.last?.count, 5_000)
+        let prefix = WalkRewindPrefix(history: history)
+        let today = try XCTUnwrap(history.days.last?.day).advanced(by: 1)
+        let range = try XCTUnwrap(WalkRewind(history: history, today: today))
+        let yesterday = today.advanced(by: -1)
+        var times: [Duration] = []
+        var layer = WalkRewindLayer.empty(yesterday)
+        let clock = ContinuousClock()
+        measure(metrics: [XCTClockMetric()], options: manualOptions) {
+            startMeasuring()
+            let start = clock.now
+            _ = range.card(for: yesterday, liveTotal: nil)
+            layer = prefix.layer(through: yesterday, liveIDs: nil, grid: grid)
+            times.append(clock.now - start)
+            stopMeasuring()
+        }
+        let report = "Rewind day change median: \(Self.median(times)), \(layer.base.runs.count) base runs"
+        print(report)
+        XCTContext.runActivity(named: report) { _ in }
+        XCTAssertFalse(layer.base.runs.isEmpty)
+        XCTAssertFalse(layer.new.isEmpty)
+        XCTAssertLessThan(Self.median(times), Self.ceiling(release: .milliseconds(16), debug: .milliseconds(300)))
+    }
+
+    /// `blocks` Manhattan blocks of the bundle, in file order, spread over
+    /// `days` consecutive days ending 2026-11-29, each day also re-walking
+    /// ten blocks first walked earlier.
+    static func rewindHistory(grid: StreetGrid, days: Int, blocks: Int) -> WalkedHistory {
+        var ids: [UInt32] = []
+        var seen: Set<UInt32> = []
+        for index in 0 ..< grid.segmentCount where ids.count < blocks && grid.borough(for: index) == .manhattan {
+            let id = grid.physicalIDs[index]
+            if seen.insert(id).inserted { ids.append(id) }
+        }
+        let first = WalkedDayKey(value: 20261129).advancedNumerically(by: -(days - 1))
+        var masks: [WalkedDayKey: [UInt32: UInt16]] = [:]
+        for offset in 0 ..< days {
+            let day = first.advancedNumerically(by: offset)
+            let range = ids.count * offset / days ..< ids.count * (offset + 1) / days
+            var dayMasks: [UInt32: UInt16] = [:]
+            for id in ids[range] { dayMasks[id] = 0x3FF }
+            for repeatIndex in stride(from: 0, to: range.lowerBound, by: max(1, range.lowerBound / 10)).prefix(10) {
+                dayMasks[ids[repeatIndex]] = 0x3FF
+            }
+            masks[day] = dayMasks
+        }
+        return WalkedHistory.build(dayMasks: masks, dayMeters: [:], grid: grid, estimatedThroughDay: nil, version: 1)
+    }
+
     /// Times `plan()` + `apply()` of ten new fixes walking north from the end
     /// of the seeded history, once per measure iteration. Returns the whole
     /// pass and the plan alone.
