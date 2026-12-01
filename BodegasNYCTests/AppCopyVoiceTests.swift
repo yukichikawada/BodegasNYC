@@ -137,6 +137,8 @@ struct AppCopyVoiceTests {
         + [2, 3, 1_204].map(AppCopy.historyFileParts)
         + AppCopy.HistoryImport.allCases.map(\.copy)
         + [1, 2, 84, 1_204].map(AppCopy.historyImportDays)
+        + AppCopy.Rewind.allCases.map(\.copy)
+        + rewindCopy
         + yourBlocksFixtures.flatMap { walked, total in
             [
                 AppCopy.boroughBlockCount(walked: walked, total: total),
@@ -180,6 +182,24 @@ struct AppCopyVoiceTests {
                 AppCopy.walkDayLabel(summary, isToday: true, isEstimate: true)
             ]
         }
+    }()
+
+    /// Rewind's templates (#220): the date line on today, in this year and
+    /// in another; the spoken value over zero, one and many, new or not,
+    /// estimated or not, today or not; every ruler label. The count line
+    /// runs past a value's four words and is checked in `WalkRewindTests`.
+    static let rewindCopy: [CopyString] = {
+        let today = WalkedDayKey(value: 20261130)
+        let days = [today, WalkedDayKey(value: 20261120), WalkedDayKey(value: 20251231)]
+        let labels: [WalkRewindTick.Label] = [.today, .month, .year, .dayNumber]
+        return days.map { AppCopy.rewindDateLine($0, today: today) }
+            + days.flatMap { day in
+                [(0, 0, false), (1, 1, true), (1_204, 9, true), (1_204, 0, false)].map { count, new, estimate in
+                    AppCopy.rewindSpokenValue(day, today: today, count: count, new: new, isEstimate: estimate)
+                }
+            }
+            + labels.map { AppCopy.rewindTickLabel($0, day: WalkedDayKey(value: 20270101)) }
+            + [AppCopy.rewindTickLabel(.dayNumber, day: WalkedDayKey(value: 20261122))]
     }()
 
     /// Your Walks' Progress templates (#170 PR 2): every range's names,

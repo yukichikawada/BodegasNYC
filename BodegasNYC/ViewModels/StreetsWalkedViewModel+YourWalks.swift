@@ -28,6 +28,7 @@ extension StreetsWalkedViewModel {
         case .ready(let history):
             walksHistoryFailed = false
             if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
+            rewindHistoryRead() // a new version or walk day rebuilds Rewind (#220)
         case .failed:
             walksHistoryFailed = true
         case .unavailable:
