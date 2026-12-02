@@ -49,6 +49,7 @@ final class BodegasNYCUITests: XCTestCase {
         if extraArguments.contains("-UITestWalkedDays") {
             app.launchArguments += ["-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)]
         }
+        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
         return app
     }

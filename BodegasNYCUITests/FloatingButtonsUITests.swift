@@ -31,6 +31,7 @@ final class FloatingButtonsUITests: XCTestCase {
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
+        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
         return app
     }
