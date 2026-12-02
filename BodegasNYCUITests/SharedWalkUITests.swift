@@ -32,7 +32,9 @@ final class SharedWalkUITests: XCTestCase {
         app.launchArguments += [
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", onboarded ? "YES" : "NO",
-            "-firstRun.hasSeenStreetsWalkedIntro", "YES"
+            "-firstRun.hasSeenStreetsWalkedIntro", "YES",
+            // Recording off: the persisted intent outlives a run on the pinned device (#227).
+            "-streetsWalked.isTrackingEnabled", "NO"
         ] + arguments
         app.launch()
         return app

@@ -31,6 +31,8 @@ final class RewindUITests: XCTestCase {
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
+            // Recording off: the persisted intent outlives a run on the pinned device (#227).
+            "-streetsWalked.isTrackingEnabled", "NO",
             "-UITestWalkedDays",
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
         ]

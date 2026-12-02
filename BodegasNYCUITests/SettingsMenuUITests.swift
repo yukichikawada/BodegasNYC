@@ -31,22 +31,29 @@ final class SettingsMenuUITests: XCTestCase {
         app.launchArguments += [
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", "YES",
-            "-firstRun.hasSeenStreetsWalkedIntro", "YES"
+            "-firstRun.hasSeenStreetsWalkedIntro", "YES",
+            // Recording off: the persisted intent outlives a run on the pinned device (#227).
+            "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
         app.launch()
         return app
     }
 
     /// The status section is the sheet's last, below the `.medium` detent's
-    /// fold, and a `List` builds its rows lazily: wait for the sheet, then
-    /// swipe up (which also raises it to `.large`) until the line exists.
+    /// fold, and a `List` builds its rows lazily: wait for the sheet, then tap
+    /// its grabber to raise it to `.large`, where the whole sheet fits. Not
+    /// `swipeUp()` (#227): Xcode 27.2 synthesizes it as press, hold, a 57 pt
+    /// drag and hold, so it ends with no velocity and the sheet settles back
+    /// at `.medium` with the line never built.
     @MainActor
     private func revealStatus(_ app: XCUIApplication, _ status: XCUIElement) {
         let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        guard city.waitForExistence(timeout: 10) else { return }
-        for _ in 0 ..< 3 where !status.isHittable {
-            city.swipeUp()
-        }
+        guard city.waitForExistence(timeout: 10), !status.isHittable else { return }
+        let grabber = app.buttons["Sheet Grabber"].firstMatch
+        guard grabber.exists, grabber.value as? String == "Half screen" else { return }
+        grabber.tap()
+        let raised = NSPredicate(format: "value != %@", "Half screen")
+        _ = XCTWaiter().wait(for: [expectation(for: raised, evaluatedWith: grabber)], timeout: 5)
     }
 
     @MainActor

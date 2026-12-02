@@ -42,7 +42,9 @@ final class BodegasNYCUITests: XCTestCase {
             "-UITestFixtures",
             // NSArgumentDomain overrides UserDefaults: skip onboarding.
             "-firstRun.hasCompletedOnboarding", "YES",
-            "-firstRun.hasSeenStreetsWalkedIntro", seenStreetsWalkedIntro ? "YES" : "NO"
+            "-firstRun.hasSeenStreetsWalkedIntro", seenStreetsWalkedIntro ? "YES" : "NO",
+            // Recording off: the persisted intent outlives a run on the pinned device (#227).
+            "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
         if extraArguments.contains("-UITestWalkedDays") {
             app.launchArguments += ["-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)]
