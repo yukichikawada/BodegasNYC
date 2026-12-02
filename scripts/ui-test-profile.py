@@ -27,6 +27,7 @@ Uses `xcrun xcresulttool get test-results` only: read-only on the bundle.
 
 import collections
 import json
+import os
 import subprocess
 import sys
 
@@ -121,6 +122,22 @@ def main(argv):
         print(__doc__)
         return 2
     bundle, wanted = args[0], args[1:]
+    if not os.path.isdir(bundle):
+        print(f"ui-test-profile.py: no result bundle at {bundle}", file=sys.stderr)
+        return 1
+    try:
+        return profile(bundle, wanted, show_titles)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip().splitlines()
+        print(f"ui-test-profile.py: xcresulttool could not read {bundle}"
+              + (f": {detail[0]}" if detail else ""), file=sys.stderr)
+        return 1
+    except (json.JSONDecodeError, KeyError) as error:
+        print(f"ui-test-profile.py: unexpected xcresulttool output for {bundle}: {error!r}", file=sys.stderr)
+        return 1
+
+
+def profile(bundle, wanted, show_titles):
     tests = ui_tests(xcresult("tests", "--path", bundle))
     if not tests:
         print("no UI tests in", bundle)
