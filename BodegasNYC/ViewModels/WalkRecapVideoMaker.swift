@@ -40,6 +40,9 @@ final class WalkRecapVideoMaker {
     /// Bumped when the share sheet closes, so VoiceOver focus returns to
     /// Share Video (DS5).
     private(set) var shareClosedCount = 0
+    /// Bumped when a video lands while VoiceOver was on Cancel: the one
+    /// "Video ready." announcement (DS7).
+    private(set) var readyAnnouncements = 0
 
     @ObservationIgnored private let root: URL
     @ObservationIgnored private let writer: Writer
@@ -47,6 +50,13 @@ final class WalkRecapVideoMaker {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// The job in flight; a result for any other job is dropped.
     @ObservationIgnored private var job: UUID?
+    /// VoiceOver is on Cancel, as last reported while a render was in
+    /// flight. Kept here because landing removes Cancel, and the focus
+    /// state clears with it in the same update.
+    @ObservationIgnored private var cancelFocused = false
+    /// The share Clear History closed: the presenter's late report of that
+    /// sheet closing changes nothing.
+    @ObservationIgnored private var clearedShare: Share?
 
     init(
         root: URL = WalkRecapVideoFiles.defaultRoot,
@@ -81,6 +91,7 @@ final class WalkRecapVideoMaker {
         self.job = job
         making = request
         progress = 0
+        cancelFocused = false
         let writer = writer
         let scene = picture.scene
         let bodegas = picture.bodegasAdded
@@ -106,6 +117,7 @@ final class WalkRecapVideoMaker {
         job = nil
         making = nil
         progress = 0
+        cancelFocused = false
     }
 
     /// The tab's request is now `request` (E5): a render for another one is
@@ -129,15 +141,29 @@ final class WalkRecapVideoMaker {
         cancel()
         failed = nil
         if let sharing {
+            clearedShare = sharing
             self.sharing = nil
             WalkRecapVideoFiles.discard(sharing.file)
         }
     }
 
+    /// Where VoiceOver is in the bar: counts only while a render is in
+    /// flight, so the focus clearing as Cancel goes away does not.
+    func cancelFocusChanged(isOnCancel: Bool) {
+        guard making != nil else { return }
+        cancelFocused = isOnCancel
+    }
+
     /// The share sheet closed. Completed: one `recap_video_shared`, and the
     /// file stays for the destination until the next sweep. Cancelled (or
     /// closed by Clear History): the file goes now.
+    /// The sheet Clear History closed reports back as a cancel: nothing
+    /// more happens, and focus stays where it is (Share Video is gone).
     func shareFinished(_ share: Share, completed: Bool) {
+        if clearedShare == share {
+            clearedShare = nil
+            return
+        }
         if sharing == share { sharing = nil }
         if completed {
             WalkRecapVideoFiles.markDone(share.file)
@@ -166,6 +192,8 @@ final class WalkRecapVideoMaker {
         self.job = nil
         making = nil
         progress = 1
+        if cancelFocused { readyAnnouncements += 1 }
+        cancelFocused = false
         WalkRecapVideoFiles.markLive(file)
         sharing = Share(request: request, file: file)
     }

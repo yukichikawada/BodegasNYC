@@ -304,37 +304,61 @@ struct WalkRecapVideoTests {
         #expect(lastDay > totals * 2, "the hold's band is as near the last day (\(lastDay)) as the totals (\(totals))")
     }
 
-    /// protects=E10's streaming: memory while writing October's 300 frames
-    /// does not grow with the frames written. The footprint levels off once
-    /// the encoder is running: after frame 100 it never rises more than 25
-    /// MB (three frames) above its level at frame 100, while 300 frames held
-    /// would add 8.3 MB a frame; and the whole rise stays under 600 MB
-    /// against 2.5 GB for 300 frames held. Measured on the pinned simulator
-    /// (iOS 26.5, software encoder), 2026-12-01: about +385 MB, level from
-    /// about frame 45, most of it the encoder's own working set;
-    /// fails_when=frames are made ahead and held, a picture is kept per
-    /// frame, or each state's buffer outlives its frames;
-    /// no_claim=the phone's footprint (eng's 150 MB target is for the
-    /// phone's hardware encoder: owner check), memory freed between samples.
-    @Test func writingHoldsOneFrameAtATime() async throws {
-        let (scene, _) = try await Self.scene()
-        let url = Self.temporaryFile()
+    /// Writes `month` over `scene` and returns the footprint after each
+    /// frame and the footprint before the first.
+    private static func footprints(
+        _ scene: WalkRecapScene,
+        month: WalkRecapMonth
+    ) async throws -> (baseline: UInt64, samples: [UInt64]) {
+        let url = temporaryFile()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let baseline = Footprint.now()
         let trace = Footprint.Trace()
+        try await WalkRecapVideo.write(scene, month: month, bodegasAdded: 1, to: url) { _ in trace.sample() }
+        return (baseline, trace.samples)
+    }
+
+    /// protects=E10's streaming: memory while writing does not grow with the
+    /// frames written or with the steps a month has. Three checks: (1) for
+    /// October's 300 frames the footprint after frame 100 never rises more
+    /// than 25 MB (three frames) above its level at frame 100, while frames
+    /// held would add 8.3 MB each; (2) October (31 days, 32 drawn steps plus
+    /// the totals) peaks within 60 MB of a one-day month (two steps plus
+    /// the totals) written the same way after a warm-up write, so steps
+    /// drawn ahead before the first frame (8.3 MB each, about 250 MB for
+    /// October's extra 30) would show; (3) the whole rise stays under 600
+    /// MB against 2.5 GB for 300 frames held. Measured on the pinned
+    /// simulator (iOS 26.5, software encoder): about +385 MB for either
+    /// month, level from about frame 45, most of it the encoder's own
+    /// working set;
+    /// fails_when=frames or steps are made ahead and held, a picture is kept
+    /// per frame, or each step's buffer outlives its frames;
+    /// no_claim=the phone's footprint (eng's 150 MB target is for the
+    /// phone's hardware encoder: owner check), memory freed between samples.
+    @Test func writingHoldsOneFrameAtATime() async throws {
+        let oneDay = WalkRecapMonth(month: R.november, history: R.history(), today: WalkedDayKey(value: 20261101))
+        let (shortScene, _) = try await Self.scene(oneDay)
+        let (scene, _) = try await Self.scene()
+        // A warm-up, so neither measured write carries the encoder's first load.
+        _ = try await Self.footprints(shortScene, month: oneDay)
+        let short = try await Self.footprints(shortScene, month: oneDay)
         let start = ContinuousClock.now
-        try await WalkRecapVideo.write(scene, month: Self.october, bodegasAdded: 1, to: url) { _ in trace.sample() }
+        let long = try await Self.footprints(scene, month: Self.october)
         let elapsed = ContinuousClock.now - start
-        let samples = trace.samples
-        #expect(samples.count == 300)
-        let megabytes = { (bytes: UInt64) in (Double(bytes) - Double(baseline)) / 1_048_576 }
-        let atHundred = megabytes(samples[99])
-        let laterPeak = megabytes(samples[99...].max() ?? 0)
-        let peak = megabytes(samples.max() ?? 0)
-        print("WalkRecapVideoTests: 300 frames in \(elapsed); footprint +\(Int(atHundred)) MB at frame 100, "
-            + "peak +\(Int(peak)) MB")
+        #expect(short.samples.count == 120 && long.samples.count == 300)
+        func megabytes(_ bytes: UInt64, from baseline: UInt64) -> Double {
+            (Double(bytes) - Double(baseline)) / 1_048_576
+        }
+        let atHundred = megabytes(long.samples[99], from: long.baseline)
+        let laterPeak = megabytes(long.samples[99...].max() ?? 0, from: long.baseline)
+        let peak = megabytes(long.samples.max() ?? 0, from: long.baseline)
+        let shortPeak = megabytes(short.samples.max() ?? 0, from: short.baseline)
+        let firstFrame = megabytes(long.samples[0], from: long.baseline)
+        print("WalkRecapVideoTests: October 300 frames in \(elapsed); +\(Int(firstFrame)) MB at frame 1, "
+            + "+\(Int(atHundred)) MB at frame 100, peak +\(Int(peak)) MB; one-day month peak +\(Int(shortPeak)) MB")
         #expect(laterPeak - atHundred < 25, "memory grew \(laterPeak - atHundred) MB after frame 100")
+        #expect(peak - shortPeak < 60, "October peaked \(peak - shortPeak) MB over a one-day month")
         #expect(peak < 600, "writing raised the footprint by \(peak) MB")
     }
 

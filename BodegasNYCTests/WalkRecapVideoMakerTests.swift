@@ -264,23 +264,68 @@ struct WalkRecapVideoMakerTests {
 
     /// protects=DS5's Clear History: it closes the share sheet (the item
     /// goes, which the presenter treats as a cancel) and deletes its file
-    /// at once; while making, it cancels the render; fails_when=the sheet's
-    /// item stays, or the file outlives the clear; no_claim=the system
-    /// sheet's dismissal animation (presenter, on screen).
+    /// at once; the presenter's later report of that sheet closing is a
+    /// no-op: no second discard and no focus request (Share Video is gone
+    /// with the history), while the next ordinary share still counts;
+    /// fails_when=the sheet's item stays, the file outlives the clear, or
+    /// the late report bumps `shareClosedCount`; no_claim=the system sheet's
+    /// dismissal animation (presenter, on screen).
     @Test func clearHistoryClosesTheShareSheet() async throws {
         let root = Self.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let maker = WalkRecapVideoMaker(root: root, writer: StubWriter(ending: .finish).writer)
         let request = Self.request(Self.october)
-        maker.start(request, picture: try await Self.picture(for: request), month: Self.october)
+        let picture = try await Self.picture(for: request)
+        maker.start(request, picture: picture, month: Self.october)
         await maker.waitForJob()
         let share = try #require(maker.sharing)
         maker.historyCleared()
         #expect(maker.sharing == nil)
         #expect(!FileManager.default.fileExists(atPath: share.file.path))
-        // The presenter's late finish for the closed sheet changes nothing.
         maker.shareFinished(share, completed: false)
+        #expect(maker.shareClosedCount == 0, "the cleared sheet's late report moved focus")
         #expect(Self.files(root).isEmpty)
+
+        maker.start(request, picture: picture, month: Self.october)
+        await maker.waitForJob()
+        let next = try #require(maker.sharing)
+        maker.shareFinished(next, completed: false)
+        #expect(maker.shareClosedCount == 1)
+    }
+
+    /// protects=DS7's "Video ready." only when VoiceOver was on Cancel: the
+    /// focus reported while the render runs decides it, and the focus
+    /// clearing as Cancel goes away at landing does not; with focus
+    /// elsewhere nothing is announced; fails_when=the announcement never
+    /// comes after focus on Cancel, or comes without it; no_claim=what
+    /// VoiceOver speaks (owner check), the view's focus binding.
+    @Test func videoReadyOnlyWhenFocusWasOnCancel() async throws {
+        let root = Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = StubWriter(ending: .finishIgnoringCancel)
+        let maker = WalkRecapVideoMaker(root: root, writer: stub.writer)
+        let request = Self.request(Self.october)
+        let picture = try await Self.picture(for: request)
+
+        maker.cancelFocusChanged(isOnCancel: true)
+        maker.start(request, picture: picture, month: Self.october)
+        maker.cancelFocusChanged(isOnCancel: true)
+        await maker.waitForJob()
+        #expect(maker.readyAnnouncements == 1)
+        // Cancel is gone now; its focus clearing changes nothing.
+        maker.cancelFocusChanged(isOnCancel: false)
+        maker.shareFinished(try #require(maker.sharing), completed: false)
+
+        maker.start(request, picture: picture, month: Self.october)
+        maker.cancelFocusChanged(isOnCancel: true)
+        maker.cancelFocusChanged(isOnCancel: false)
+        await maker.waitForJob()
+        #expect(maker.readyAnnouncements == 1, "announced with focus off Cancel")
+        maker.shareFinished(try #require(maker.sharing), completed: false)
+
+        maker.start(request, picture: picture, month: Self.october)
+        await maker.waitForJob()
+        #expect(maker.readyAnnouncements == 1, "announced without focus ever on Cancel")
     }
 
     /// protects=E5's late results: a render that finishes after it was
@@ -341,5 +386,108 @@ struct WalkRecapVideoMakerTests {
         await session.make(stillRequest, month: still, history: Self.history, bodegas: .signedOut)
         session.shareVideo(stillRequest, month: still)
         #expect(maker.making == nil, "a month with no new block made a video")
+    }
+
+    // MARK: With the month-end card (PR 3)
+
+    private static func cardSession(_ maker: WalkRecapVideoMaker) -> WalkRecapSession {
+        WalkRecapSession(
+            opening: R.october,
+            snapshotter: UITestFixtures.FlatWalkSnapshotter(),
+            loadLayers: { month, history in
+                WalkRecapLayers.make(
+                    month: month, prefix: WalkRewindPrefix(history: history), grid: StreetFixtures.cornerGrid()
+                )
+            },
+            recordPlayed: { _ in },
+            fromCard: true,
+            isVoiceOverRunning: { false },
+            clock: ManualClock(),
+            video: maker
+        )
+    }
+
+    /// protects=PR 2 with PR 3: Play Recap's autoplay never starts while
+    /// the month's video is being made (the intent is spent), and Share
+    /// Video pauses an autoplay in progress; fails_when=playback starts
+    /// under a render, or keeps running once Share Video is tapped;
+    /// no_claim=the view's calls (it calls `autoplayIfReady` on each phase).
+    @Test func autoplayAndShareVideoNeverOverlap() async throws {
+        let root = Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = Self.request(Self.october)
+
+        // A render in flight before the intent is acted on.
+        let making = WalkRecapVideoMaker(root: root, writer: StubWriter(ending: .waitForCancel).writer)
+        let first = Self.cardSession(making)
+        await first.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        first.show(Self.october)
+        making.start(request, picture: try #require(first.state.readyPicture(for: request)), month: Self.october)
+        #expect(first.autoplayIfReady(Self.october, phase: .ready) == .none)
+        #expect(!first.playback.isPlaying, "autoplay started under a render")
+        making.cancel()
+        await making.waitForJob()
+
+        // An autoplay in progress, then Share Video.
+        let maker = WalkRecapVideoMaker(root: root, writer: StubWriter(ending: .waitForCancel).writer)
+        let second = Self.cardSession(maker)
+        await second.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        second.show(Self.october)
+        #expect(second.autoplayIfReady(Self.october, phase: .ready) == .played)
+        #expect(second.playback.isPlaying)
+        second.shareVideo(request, month: Self.october)
+        #expect(!second.playback.isPlaying, "Share Video left the autoplay running")
+        #expect(maker.isMaking(request))
+        maker.cancel()
+        await maker.waitForJob()
+    }
+
+    /// protects=leaving the Recap tab both drops Play Recap's intent (PR 3)
+    /// and cancels a render (PR 2), with no file and no line; returning to
+    /// Recap does neither; fails_when=the intent survives the switch, or
+    /// the render goes on behind another tab; no_claim=the view's own
+    /// disappearing (it does the same).
+    @Test func leavingTheTabDropsTheIntentAndCancelsTheRender() async throws {
+        let root = Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let maker = WalkRecapVideoMaker(root: root, writer: StubWriter(ending: .waitForCancel).writer)
+        let session = Self.cardSession(maker)
+        let request = Self.request(Self.october)
+        await session.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        maker.start(request, picture: try #require(session.state.readyPicture(for: request)), month: Self.october)
+        YourWalksSheet.tabDidChange(to: .recap, recap: session)
+        #expect(maker.isMaking(request))
+        YourWalksSheet.tabDidChange(to: .calendar, recap: session)
+        #expect(!maker.isMaking(request) && !maker.hasFailed(request))
+        await maker.waitForJob()
+        #expect(Self.files(root).isEmpty)
+        session.show(Self.october)
+        #expect(session.autoplayIfReady(Self.october, phase: .ready) == .none, "the intent survived the switch")
+        #expect(!session.playback.isPlaying)
+    }
+
+    /// protects=Clear History in a sheet the card opened: the share sheet
+    /// closes, its file goes, the late report is a no-op, and nothing
+    /// autoplays afterwards from the cleared request; fails_when=the file
+    /// stays, focus is asked for, or playback starts; no_claim=the history
+    /// states the tab drops to (YourWalksSheet, on screen).
+    @Test func clearHistoryInACardOpenedSheet() async throws {
+        let root = Self.root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let maker = WalkRecapVideoMaker(root: root, writer: StubWriter(ending: .finish).writer)
+        let session = Self.cardSession(maker)
+        let request = Self.request(Self.october)
+        await session.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        session.show(Self.october)
+        #expect(session.autoplayIfReady(Self.october, phase: .ready) == .played)
+        session.shareVideo(request, month: Self.october)
+        await maker.waitForJob()
+        let share = try #require(maker.sharing)
+        maker.historyCleared()
+        maker.shareFinished(share, completed: false)
+        #expect(maker.sharing == nil && maker.shareClosedCount == 0)
+        #expect(Self.files(root).isEmpty)
+        #expect(!session.playback.isPlaying)
+        #expect(session.autoplayIfReady(Self.october, phase: .ready) == .none)
     }
 }
