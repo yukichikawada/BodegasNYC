@@ -22,6 +22,11 @@ import UIKit
 /// element, "Day", stepping one step and pausing; Play is its own button.
 /// Nothing is announced per day; the totals are announced once when
 /// playback ends, and a failure once.
+///
+/// Under the play row (PR 2, DS3 items 5 and 6, DS5, DS8): the privacy
+/// lines, then Share Video in a bottom `safeAreaInset` on the same ground,
+/// at the end of the scroll when the pinned bar would leave under 200 pt
+/// to read (`WalkRecapView+Share.swift`).
 struct WalkRecapView: View {
     let recap: WalkRecap
     let session: WalkRecapSession
@@ -37,6 +42,10 @@ struct WalkRecapView: View {
     @State private var monthRowHeight: CGFloat = 0
     /// Play Recap under VoiceOver opens on the totals with focus on "Day" (#221 DS6).
     @AccessibilityFocusState private var isDayFocused: Bool
+    /// Share Video's bar, measured for the 200 pt rule.
+    @State var shareBarHeight: CGFloat = 0
+    /// VoiceOver on Share Video or Cancel (DS5, DS7).
+    @AccessibilityFocusState var shareFocus: ShareFocus?
 
     static let pageInset: CGFloat = 16
     static let minimumPictureHeight: CGFloat = 200
@@ -48,7 +57,14 @@ struct WalkRecapView: View {
         let phase = session.state.phase(for: request)
         let picture = session.state.readyPicture(for: request)
         let text = month.text(session.playback.presentation, bodegasAdded: picture?.bodegasAdded ?? 0)
-        let page = RecapPage(month: month, phase: phase, picture: picture, text: text)
+        let page = RecapPage(
+            month: month,
+            request: request,
+            phase: phase,
+            picture: picture,
+            text: text,
+            isMakingVideo: session.video.isMaking(request)
+        )
         GeometryReader { proxy in
             Group {
                 if verticalSizeClass == .compact, !dynamicTypeSize.isAccessibilitySize {
@@ -73,7 +89,10 @@ struct WalkRecapView: View {
         }
         // A new request (a month, a history version, a sign-in or sign-out,
         // the rollover) cancels what is in flight and pauses playback (E5, E9).
-        .onChange(of: request) { session.playback.pause() }
+        .onChange(of: request) {
+            session.playback.pause()
+            session.video.requestChanged(to: request)
+        }
         .onChange(of: TimelineKey(month: month.month, days: month.dayCount), initial: true) {
             session.show(month)
         }
@@ -89,7 +108,9 @@ struct WalkRecapView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { session.playback.pause() }
+            if phase == .background { session.video.leftForeground() }
         }
+        .modifier(RecapShareAnnouncements(page: page, video: session.video, focus: $shareFocus))
         .onChange(of: AutoplayKey(month: month.month, phase: phase), initial: true) {
             // The month-end card's Play Recap (#221 DS6).
             if session.autoplayIfReady(month, phase: phase) == .focusDay { isDayFocused = true }
@@ -97,6 +118,8 @@ struct WalkRecapView: View {
         .onDisappear {
             session.playback.pause()
             session.dropAutoplay()
+            // Leaving the tab or the sheet cancels a render (DS5: no line).
+            session.video.cancel()
         }
     }
 
@@ -108,13 +131,19 @@ struct WalkRecapView: View {
     /// What one render of the page shows.
     struct RecapPage {
         let month: WalkRecapMonth
+        let request: WalkRecapRequest
         let phase: WalkRecapState.Phase
         let picture: WalkRecapPicture?
         let text: WalkRecapText
+        /// Share Video is making this request's video (DS5).
+        let isMakingVideo: Bool
 
-        /// Play and the slider work only on a ready month with a new block
+        /// The month can be played and shared: ready, with a new block
         /// (design D3).
-        var canPlay: Bool { phase == .ready && month.hasNewBlocks }
+        var canShare: Bool { phase == .ready && month.hasNewBlocks }
+        /// Play and the slider: as `canShare`, and not while the video is
+        /// made (DS5).
+        var canPlay: Bool { canShare && !isMakingVideo }
     }
 
     private struct MakeKey: Hashable {
@@ -143,18 +172,46 @@ struct WalkRecapView: View {
     // MARK: Layouts
 
     private func portrait(_ page: RecapPage, size: CGSize) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                monthRow(page.month)
-                dayGroup(page, pictureSize: pictureSize(page, in: size), stacked: true)
+        let pinsBar = StreetsWalkedIntro.pinsButtonBar(availableHeight: size.height, barHeight: shareBarHeight)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                // Measured without the privacy lines: the picture's cap
+                // keeps the month row, labels and play row on screen (DS3).
+                VStack(alignment: .leading, spacing: 12) {
+                    monthRow(page.month)
+                    dayGroup(page, pictureSize: pictureSize(page, in: size), stacked: true)
+                }
+                .padding([.horizontal, .top], Self.pageInset)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    let chrome = max(0, height + Self.pageInset - pictureSize(page, in: size).height)
+                    // Whole points only: the picture's height follows this
+                    // and the pinned bar's, and sub-point changes between
+                    // the two would lay the page out forever.
+                    if abs(chrome - columnChrome) >= 1 { columnChrome = chrome.rounded(.up) }
+                }
                 lines(page)
+                    .padding(.horizontal, Self.pageInset)
+                if !pinsBar {
+                    shareControls(page)
+                        .padding(.horizontal, Self.pageInset)
+                }
             }
-            .padding(Self.pageInset)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                columnChrome = max(0, height - pictureSize(page, in: size).height)
-            }
+            .padding(.bottom, Self.pageInset)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinsBar {
+                shareControls(page)
+                    .padding(.horizontal, Self.pageInset)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(.systemGroupedBackground))
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if abs(height - shareBarHeight) >= 1 { shareBarHeight = height.rounded(.up) }
+                    }
+            }
+        }
     }
 
     /// Compact height (DS3): the month row over the picture, leading, and
@@ -169,9 +226,13 @@ struct WalkRecapView: View {
                 monthRow(page.month)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { monthRowHeight = $0 }
                 dayGroup(page, pictureSize: picture, stacked: false)
-                // Under the trailing column, outside the "Day" element.
-                lines(page)
-                    .padding(.leading, picture.width + Self.pageInset)
+                // Under the trailing column, outside the "Day" element: the
+                // privacy lines, then Share Video (DS3's trailing column).
+                VStack(alignment: .leading, spacing: 16) {
+                    lines(page)
+                    shareControls(page)
+                }
+                .padding(.leading, picture.width + Self.pageInset)
             }
             .padding(.horizontal, Self.pageInset)
             .padding(.vertical, 8)
@@ -191,7 +252,8 @@ struct WalkRecapView: View {
             height = max(Self.minimumPictureHeight, size.height - monthRowHeight - 8 - 16)
             return CGSize(width: min(height * Self.aspect, width / 2), height: min(height, width / 2 / Self.aspect))
         }
-        let available = size.height - columnChrome
+        let pinsBar = StreetsWalkedIntro.pinsButtonBar(availableHeight: size.height, barHeight: shareBarHeight)
+        let available = size.height - columnChrome - (pinsBar ? shareBarHeight : 0)
         height = min(natural, max(Self.minimumPictureHeight, available))
         return CGSize(width: height * Self.aspect, height: height)
     }
@@ -225,7 +287,7 @@ struct WalkRecapView: View {
         }
         .buttonStyle(.borderless)
         .tint(.accentColor)
-        .disabled(month == nil)
+        .disabled(month == nil || session.video.making != nil)
         .accessibilityLabel(label.copy.text)
     }
 

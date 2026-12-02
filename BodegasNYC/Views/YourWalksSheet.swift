@@ -103,13 +103,29 @@ struct YourWalksSheet: View {
             // Clear History emptied the open day (DS8.3).
             path.removeAll { !walked.contains($0) }
         }
+        // Recap's video on the share sheet (#221 eng E11), here so the
+        // sheet outlives the tab; Clear History cancels a render and closes
+        // the share sheet (DS5).
+        .background {
+            FileSharePresenter(item: Bindable(recap.video).sharing) { share, completed in
+                recap.video.shareFinished(share, completed: completed)
+            }
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
+        .onChange(of: viewModel.isClearingHistory) { _, isClearing in
+            if isClearing { recap.video.historyCleared() }
+        }
     }
 
     /// Leaving Recap drops Play Recap's intent (#221 DS6), also when Recap
     /// showed a history state and never drew its view (which drops it on
-    /// disappearing too).
+    /// disappearing too), and cancels a video being made (PR 2, DS5: no
+    /// line; the view's disappearing does the same).
     static func tabDidChange(to tab: Tab, recap: WalkRecapSession) {
-        if tab != .recap { recap.dropAutoplay() }
+        guard tab != .recap else { return }
+        recap.dropAutoplay()
+        recap.video.cancel()
     }
 
     /// After a completed share, VoiceOver goes back to the entry button

@@ -38,6 +38,79 @@ nonisolated extension AppCopy {
     }
 }
 
+// MARK: - Recap video (#221 PR 2, design DS5, DS7, DS8)
+
+nonisolated extension AppCopy {
+    /// Share Video's strings: the button and its hint, the making and
+    /// failure lines, the one announcement, and the privacy lines above
+    /// the button (DS8; the fourth line is Share a Walk's
+    /// `consequencePassedOn`, reused, and line 2's second sentence shows
+    /// only when the month has a bodega you added). Cancel is the app's
+    /// `cancelAction`.
+    nonisolated enum RecapVideo: CaseIterable, Hashable, Sendable {
+        case shareVideo
+        case shareVideoHint
+        /// While the video is made, with a trailing ellipsis
+        /// (`withTrailingEllipsis`), under the determinate bar.
+        case makingVideo
+        /// A writer failure, or the app leaving the foreground mid-render.
+        case videoFailed
+        /// Announced when the video lands with VoiceOver on Cancel (DS7).
+        case videoReady
+        /// The privacy lines (DS8), `.subheadline` `.primary`.
+        case privacyWhatGoes
+        case privacyBefore
+        case privacyBodegas
+        case privacyWhereYouLive
+
+        var copy: CopyString {
+            switch self {
+            case .shareVideo: CopyString(kind: .label, text: "Share Video")
+            case .shareVideoHint: CopyString(kind: .body, text: "Shares the whole month.")
+            case .makingVideo: CopyString(kind: .value, text: "Making the video")
+            case .videoFailed: CopyString(kind: .body, text: "The video didn't come out. Try again.")
+            case .videoReady: CopyString(kind: .body, text: "Video ready.")
+            case .privacyWhatGoes:
+                CopyString(
+                    kind: .body,
+                    text: "The video shows the blocks you walked this month and the day each one was new."
+                )
+            case .privacyBefore:
+                CopyString(kind: .body, text: "Blocks you walked before show too, where they're on the map.")
+            case .privacyBodegas: CopyString(kind: .body, text: "So do bodegas you added.")
+            case .privacyWhereYouLive: CopyString(kind: .body, text: "Where you walk most can show where you live.")
+            }
+        }
+
+        /// The text with a trailing "…" (a status still in progress).
+        var withTrailingEllipsis: String {
+            copy.text + "\u{2026}"
+        }
+    }
+
+    /// The privacy lines above Share Video, in order (DS8): line 2 gains
+    /// "So do bodegas you added." when the month has one.
+    static func recapVideoPrivacyLines(hasBodegasAdded: Bool) -> [CopyString] {
+        var before = RecapVideo.privacyBefore.copy
+        if hasBodegasAdded {
+            before = CopyString(kind: .body, text: before.text + " " + RecapVideo.privacyBodegas.copy.text)
+        }
+        return [
+            RecapVideo.privacyWhatGoes.copy,
+            before,
+            RecapVideo.privacyWhereYouLive.copy,
+            ShareWalk.consequencePassedOn.copy
+        ]
+    }
+
+    /// The share sheet's title and the file's name (DS8): "Walks, October
+    /// 2026"; the current month by its dates, as the frame's month line,
+    /// "Walks, Dec 1–9, 2026".
+    static func recapVideoTitle(_ month: WalkRecapMonth) -> CopyString {
+        CopyString(kind: .value, text: "Walks, " + month.text(.totals, bodegasAdded: 0).bandMonth)
+    }
+}
+
 /// Months, days and counts are data, so these are templates, built from
 /// Your Walks' helpers (`walkMonthTitle`, `walkMonthNewBlocks`,
 /// `walksSeparator`, `walkDateStyle`) so the three tabs never drift.

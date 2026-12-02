@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # My Bodegas Privacy Policy
 
-_Last updated: November 19, 2026_
+_Last updated: December 1, 2026_
 
 My Bodegas is a free iOS app for finding and sharing bodegas in New York
 City. It is made by one person, has no ads, and does not sell personal data.
@@ -53,6 +53,16 @@ A share can also include a link. The link itself holds the same blocks,
 dates and counts; it is not stored on our servers. Anyone who has the link
 can open it in the app.
 
+You can also share a short video of a month of your walking. It shows the
+blocks you walked that month and the day each one was new. Blocks you walked
+before that month show too, where they fall on the map, and so do bodegas
+you added that month. Where you walk most can show where you live. The video
+is made on your phone only when you ask for it, and you pick who gets it
+through the share sheet; it is not sent to us. Anyone who has it can pass it
+on, and it cannot be recalled once sent. If you save it to Photos, iOS asks
+once whether the app may add to your photo library; the app cannot see your
+library.
+
 ## Usage and crash reports
 
 The app sends us a short record of how it is used: which features were used
@@ -94,7 +104,7 @@ Deleting your account removes your email, user identifier, photos, reviews
 and flags from our server for good. Bodegas you added stay in the shared map
 without any link to you. Your Streets Walked history is kept only on your
 device and is not touched; clear it from the Streets Walked menu or by
-deleting the app. Pictures you already shared are not affected.
+deleting the app. Pictures and videos you already shared are not affected.
 
 If you can't use the app, email the address below from the account you
 signed in with and we will delete the account for you.

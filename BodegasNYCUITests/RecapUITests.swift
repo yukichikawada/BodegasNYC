@@ -164,4 +164,54 @@ final class RecapUITests: XCTestCase {
             "the device did not come back to portrait"
         )
     }
+
+    /// protects=#221 PR 2 end to end (DS3 items 5 and 6, DS5, DS8): the privacy lines show above Share Video;
+    /// Share Video makes October's video and the system share sheet opens with it, titled "Walks, October 2026";
+    /// closing the sheet leaves the tab as it was, Share Video enabled and no failure line.
+    /// fails_when=there is no Share Video or privacy lines, the render fails, or no share sheet opens.
+    /// no_claim=the video's frames (decoded in unit tests), the file's deletion (unit tests: the app's tmp is
+    /// out of the runner's reach), Save Video (the share sheet's actions are the system's), MapKit's tiles
+    /// (the flat stub), the making state's look (it lasts well under a second for October here).
+    @MainActor
+    func testShareVideoReachesTheShareSheet() throws {
+        let app = launch()
+        let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
+        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        yourWalks.tap()
+        let recapTab = app.buttons["Recap"].firstMatch
+        XCTAssertTrue(recapTab.waitForExistence(timeout: 20), "there is no Recap tab")
+        recapTab.tap()
+
+        let share = app.buttons["recap.shareVideo"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "Recap has no Share Video")
+        XCTAssertTrue(wait(share, "isEnabled == %@", true, timeout: 20), "Share Video never enabled")
+        XCTAssertTrue(app.descendants(matching: .any)["recap.privacy"].exists, "no privacy lines")
+        XCTAssertTrue(
+            app.staticTexts["Where you walk most can show where you live."].exists, "the privacy lines are not DS8's"
+        )
+
+        share.tap()
+        // The system sheet: its list, or its header naming the file.
+        let sheet = app.otherElements["ActivityListView"]
+        let title = app.staticTexts["Walks, October 2026"]
+        let opened = NSPredicate { _, _ in sheet.exists || title.exists }
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 30), .completed,
+            "no share sheet opened"
+        )
+        XCTAssertFalse(app.descendants(matching: .any)["recap.videoFailed"].exists, "the video failed")
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "recap-share-sheet"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Close the sheet by tapping above it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        let closed = NSPredicate { _, _ in !sheet.exists && !title.exists }
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation(for: closed, evaluatedWith: nil)], timeout: 10), .completed,
+            "the share sheet did not close"
+        )
+        XCTAssertTrue(wait(share, "isEnabled == %@", true, timeout: 5), "Share Video is not back after the sheet")
+    }
 }
