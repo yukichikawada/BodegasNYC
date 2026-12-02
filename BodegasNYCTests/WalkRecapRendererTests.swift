@@ -1,0 +1,223 @@
+//
+//  WalkRecapRendererTests.swift
+//  BodegasNYCTests
+//
+//  The recap's layers and renderer (#221 eng E1, E2, E4, E7; design DS1,
+//  DS2; AC 4, AC 5): one matcher job's layers for a month, and the pixels
+//  of the start, a day, the next day and the totals over the flat
+//  snapshotter, at the video's 3x.
+//
+
+import CoreGraphics
+import MapKit
+import Testing
+import UIKit
+
+@testable import BodegasNYC
+
+@Suite
+@MainActor
+struct WalkRecapRendererTests {
+    private typealias F = StreetFixtures
+    private typealias R = WalkRecapTests
+
+    private static var month: WalkRecapMonth {
+        WalkRecapMonth(month: R.october, history: R.history(), today: R.nov5)
+    }
+
+    private static var layers: WalkRecapLayers {
+        WalkRecapLayers.make(month: month, prefix: WalkRewindPrefix(history: R.history()), grid: F.cornerGrid())
+    }
+
+    /// Run ids are the lowest block id in each run.
+    private static func ids(_ runs: [WalkedRun]) -> Set<UInt32> { Set(runs.map(\.id)) }
+
+    // MARK: Layers (E4, AC 4)
+
+    /// protects=AC 4 and E4: the start draws exactly the blocks first walked
+    /// before the month (Sep 28's 100), each day draws only its own new
+    /// blocks (Oct 3: 200; Oct 14: 201 and 300; Oct 20's repeat and every
+    /// other day: none), so the last step draws exactly the blocks walked
+    /// through the month's last day; the frame holds every block walked in
+    /// the month, the repeat included (E2); fails_when=the start holds a
+    /// day-1 block, a repeat is drawn as new, a day draws another day's
+    /// blocks, or a block walked before the month is missing at the end;
+    /// no_claim=MapKit's tiles; the matcher's own history read (the job is
+    /// given the history, see `theMatcherBuildsTheSameLayers`).
+    @Test func theStartIsTheBlocksBeforeTheMonthAndEachDayItsNewBlocks() {
+        let layers = Self.layers
+        #expect(layers.days.count == 31)
+        #expect(Self.ids(layers.before) == [100])
+        #expect(Self.ids(layers.days[2]) == [200])
+        let october14 = WalkedOverlay.runs(walkedIDs: [201, 300], grid: F.cornerGrid())
+        #expect(layers.days[13] == october14)
+        for (index, day) in layers.days.enumerated() where ![2, 13].contains(index) {
+            #expect(day.isEmpty, "day \(index + 1) draws blocks")
+        }
+        let drawnAtEnd = WalkedOverlay.runs(walkedIDs: [100, 200, 201, 300], grid: F.cornerGrid())
+        let endCoordinates = Set((layers.before + layers.days.flatMap { $0 }).flatMap(\.coordinates).map(\.latitude))
+        #expect(endCoordinates == Set(drawnAtEnd.flatMap(\.coordinates).map(\.latitude)))
+        #expect(Self.ids(layers.framed) == Self.ids(WalkedOverlay.runs(walkedIDs: Self.month.walkedIDs, grid: F.cornerGrid())))
+    }
+
+    /// protects=E4: the matcher's one job returns the same layers for the
+    /// month as building them directly from the given history; fails_when=
+    /// the job reads another history or rebuilds per day; no_claim=the
+    /// queue's ordering with recording passes (BlockMatchingActorTests).
+    @Test func theMatcherBuildsTheSameLayers() async throws {
+        let matcher = BlockMatchingActor(
+            container: try makeInMemoryModelContainer(),
+            activityProvider: FakeMotionProvider(),
+            loadGrid: { F.cornerGrid() },
+            onGridLoadFailure: { _ in }
+        )
+        let built = try #require(await matcher.recapLayers(month: Self.month, history: R.history()))
+        #expect(Self.ids(built.before) == Self.ids(Self.layers.before))
+        #expect(built.days.map(Self.ids) == Self.layers.days.map(Self.ids))
+        #expect(built.version == 1 && built.month == R.october && built.lastDay == WalkedDayKey(value: 20261031))
+    }
+
+    // MARK: Pixels (E1, E7, DS1, DS2, AC 5)
+
+    private static let ground = [0x24, 0x24, 0x26]
+    private static let band = [0x1C, 0x1C, 0x1E]
+    private static let trail = [0x5A, 0xE3, 0xFF]
+
+    private struct Pixels {
+        let width: Int
+        let height: Int
+        let rgba: [UInt8]
+
+        init(_ image: UIImage) throws {
+            let cgImage = try #require(image.cgImage)
+            width = cgImage.width
+            height = cgImage.height
+            var rgba = [UInt8](repeating: 0, count: width * height * 4)
+            let context = try #require(CGContext(
+                data: &rgba, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            self.rgba = rgba
+        }
+
+        /// The colour at a point of the frame (3 px per point).
+        func color(_ point: CGPoint) -> [Int] {
+            let offset = (Int(point.y * 3) * width + Int(point.x * 3)) * 4
+            return (0 ..< 3).map { Int(rgba[offset + $0]) }
+        }
+    }
+
+    private static func near(_ actual: [Int], _ expected: [Int], tolerance: Int = 6) -> Bool {
+        zip(actual, expected).allSatisfy { abs($0 - $1) <= tolerance }
+    }
+
+    /// Where a corner-grid point (metres) falls on the map, as the flat
+    /// snapshotter projects it.
+    private static func point(_ x: Double, _ y: Double, region: MKCoordinateRegion) -> CGPoint {
+        let coordinate = F.coordinate(x: x, y: y)
+        return UITestFixtures.FlatWalkSnapshotter.project(
+            CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude),
+            region: region,
+            size: WalkRecapRenderer.mapSize
+        )
+    }
+
+    /// The scene over the flat snapshot, with one of the owner's bodegas
+    /// added on Oct 14 in the middle of the corner's square.
+    private static func scene() async throws -> (WalkRecapScene, MKCoordinateRegion) {
+        let layers = Self.layers
+        let region = layers.region
+        let snapshot = try await UITestFixtures.FlatWalkSnapshotter().snapshot(region: region, size: WalkRecapRenderer.mapSize)
+        let middle = F.coordinate(x: 50, y: 40)
+        let bodega = WalkRecapOwnBodega(id: UUID(), coordinate: middle, kind: .standard, stop: 14)
+        return (WalkRecapScene.make(layers: layers, snapshot: snapshot, bodegas: [bodega]), region)
+    }
+
+    private static func frame(_ scene: WalkRecapScene, _ presentation: WalkRecapPresentation) throws -> Pixels {
+        let text = month.text(presentation, bodegasAdded: 1)
+        return try Pixels(WalkRecapRenderer.render(scene, presentation, text: text, part: .frame, scale: 3))
+    }
+
+    /// protects=DS1's frame: 1080 x 1920 px, the map the top 424 pt and the
+    /// opaque #1C1C1E band the 216 pt under it for every presentation; the
+    /// tab's map part is the top 360 x 424 pt alone; fails_when=the band's
+    /// height or colour drifts, the map changes shape with the text, or the
+    /// tab's part carries the band; no_claim=the band's glyphs (live capture).
+    @Test func theFrameIsTheMapOverAFixedBand() async throws {
+        let (scene, _) = try await Self.scene()
+        for presentation in [WalkRecapPresentation.stop(0), .stop(14), .totals] {
+            let pixels = try Self.frame(scene, presentation)
+            #expect(pixels.width == 1_080 && pixels.height == 1_920)
+            #expect(Self.near(pixels.color(CGPoint(x: 358.5, y: 423)), Self.ground), "map above 424 pt")
+            #expect(Self.near(pixels.color(CGPoint(x: 358.5, y: 425)), Self.band), "band from 424 pt")
+            #expect(Self.near(pixels.color(CGPoint(x: 358.5, y: 639)), Self.band), "band to the bottom")
+        }
+        let text = Self.month.text(.totals, bodegasAdded: 1)
+        let map = WalkRecapRenderer.render(scene, .totals, text: text, part: .map, scale: 2)
+        #expect(map.size == WalkRecapRenderer.mapSize && map.scale == 2)
+    }
+
+    /// protects=DS2 and AC 4 in pixels: at the start only the block walked
+    /// before the month is drawn (5 pt line) and no pin; on Oct 3 its new
+    /// block is drawn at double width beside the old block at single width;
+    /// from the next step it is plain; the Oct 14 bodega appears on Oct 14,
+    /// not on Oct 13, and stays through the totals, where every block is
+    /// plain; fails_when=a day's block shows before its day, the mark is
+    /// another colour or missing, the mark outlives its day, the old block
+    /// is marked, or the pin shows early or leaves; no_claim=MapKit's tiles
+    /// (a flat #242426 stand-in) and the pin's exact glyph.
+    @Test func blocksAndPinsAppearOnTheirDay() async throws {
+        let (scene, region) = try await Self.scene()
+        #expect(scene.trailWidth == 5)
+        let old = Self.point(50, 0, region: region)
+        let new = Self.point(0, 40, region: region)
+        // 3.5 pt off a line: inside the 10 pt mark, outside the 5 pt trail.
+        let oldEdge = CGPoint(x: old.x, y: old.y - 3.5)
+        let newEdge = CGPoint(x: new.x + 3.5, y: new.y)
+        let pin = Self.point(50, 40, region: region)
+
+        let start = try Self.frame(scene, .stop(0))
+        #expect(Self.near(start.color(old), Self.trail), "the block from before the month")
+        #expect(Self.near(start.color(new), Self.ground), "Oct 3's block at the start")
+        #expect(Self.near(start.color(pin), Self.ground), "a pin at the start")
+
+        let october3 = try Self.frame(scene, .stop(3))
+        #expect(Self.near(october3.color(new), Self.trail))
+        #expect(Self.near(october3.color(newEdge), Self.trail), "the new block's double width")
+        #expect(Self.near(october3.color(oldEdge), Self.ground), "the old block stays single width")
+
+        let october4 = try Self.frame(scene, .stop(4))
+        #expect(Self.near(october4.color(new), Self.trail))
+        #expect(Self.near(october4.color(newEdge), Self.ground), "the mark outlived its day")
+
+        let october13 = try Self.frame(scene, .stop(13))
+        #expect(Self.near(october13.color(pin), Self.ground), "the pin before its day")
+        let october14 = try Self.frame(scene, .stop(14))
+        #expect(!Self.near(october14.color(pin), Self.ground), "no pin on its day")
+
+        let totals = try Self.frame(scene, .totals)
+        #expect(!Self.near(totals.color(pin), Self.ground), "the pin left at the totals")
+        #expect(Self.near(totals.color(new), Self.trail) && Self.near(totals.color(newEdge), Self.ground))
+        #expect(Self.near(totals.color(old), Self.trail))
+    }
+
+    /// protects=E7 and E14's "three hundred copies of the end frame must
+    /// fail": the frames a 31-day month's video would write at frame 0, a
+    /// middle frame and the hold differ, and the drawing runs off the main
+    /// actor; fails_when=every frame is the same picture or drawing needs
+    /// the main actor; no_claim=the writer and the decoded file (PR 2).
+    @Test func framesDifferAcrossTheMonthAndDrawOffTheMainActor() async throws {
+        let (scene, _) = try await Self.scene()
+        let timeline = Self.month.timeline
+        let picks = [0, timeline.firstFrame(of: 14), timeline.totalFrames - 1].map { timeline.presentation(atFrame: $0) }
+        #expect(picks == [.stop(0), .stop(14), .totals])
+        let text = Self.month.text(.stop(14), bodegasAdded: 1)
+        let offMain = await WalkRecapRenderer.renderMap(scene, .stop(14), text: text, scale: 3)
+        let onMain = WalkRecapRenderer.render(scene, .stop(14), text: text, part: .map, scale: 3)
+        #expect(offMain.pngData() == onMain.pngData())
+        let frames = try picks.map { try Self.frame(scene, $0).rgba }
+        #expect(frames[0] != frames[1] && frames[1] != frames[2] && frames[0] != frames[2])
+    }
+}

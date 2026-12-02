@@ -19,7 +19,8 @@ nonisolated enum TelemetryValue: Equatable, Sendable {
 
 /// The app's only named events (16 after design DS3, 18 with #150's two, 20 with #177's
 /// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`, one fewer since
-/// #213 dropped `browse_tab_switched` with the List tab, 22 with #220's `rewind_opened`). The SDK
+/// #213 dropped `browse_tab_switched` with the List tab, 22 with #220's `rewind_opened`, 23 with #221's
+/// `recap_played`). The SDK
 /// adds its own lifecycle events and default properties; nothing else leaves the app.
 /// `bodega_id` (the public row UUID) appears on `bodega_opened` only: the
 /// authorship events carry no id, so no vendor can tie an account to what
@@ -107,6 +108,11 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     /// Rewind opened (#220 eng D3): once per open. No properties: no day,
     /// count or camera.
     case rewindOpened
+    /// The Recap tab's Play first started a month (#221 eng E15): once per
+    /// month shown per Your Walks opening. `from_card` is whether the
+    /// month-end card's Play Recap opened it (#221 PR 3). No month, count
+    /// or block.
+    case recapPlayed(fromCard: Bool)
 
     var name: String {
         switch self {
@@ -132,6 +138,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         case .walkHistoryExported: "walk_history_exported"
         case .walkHistoryImported: "walk_history_imported"
         case .rewindOpened: "rewind_opened"
+        case .recapPlayed: "recap_played"
         }
     }
 
@@ -155,6 +162,8 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
             ["from_map": .bool(fromMap)]
         case .sharedWalkOpened(let result):
             ["result": .string(result.rawValue)]
+        case .recapPlayed(let fromCard):
+            ["from_card": .bool(fromCard)]
         case .locateMeTapped, .duplicateChosen, .reviewAdded, .walkStarted, .walkStopped,
              .signedIn, .signedOut, .accountDeleted, .directionsOpened, .walkShared, .walkHistoryExported,
              .walkHistoryImported, .rewindOpened:

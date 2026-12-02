@@ -40,7 +40,8 @@ struct TelemetryEventTests {
         .sharedWalkOpened(result: .needsUpdate),
         .walkHistoryExported,
         .walkHistoryImported,
-        .rewindOpened
+        .rewindOpened,
+        .recapPlayed(fromCard: false)
     ]
 
     private static func expected(for event: TelemetryEvent) -> (name: String, keys: Set<String>) {
@@ -67,22 +68,23 @@ struct TelemetryEventTests {
         case .walkHistoryExported: ("walk_history_exported", [])
         case .walkHistoryImported: ("walk_history_imported", [])
         case .rewindOpened: ("rewind_opened", [])
+        case .recapPlayed: ("recap_played", ["from_card"])
         }
     }
 
-    /// protects=the declared contract: 22 events (no `telemetry_disabled`,
+    /// protects=the declared contract: 23 events (no `telemetry_disabled`,
     /// DS3; #150 R4 added `directions_opened` and `show_on_map`, #177
     /// `walk_shared` and `shared_walk_opened`, #180 `walk_history_exported`
     /// and `walk_history_imported`; #213 removed `browse_tab_switched`; #220
-    /// added `rewind_opened`), each with
+    /// added `rewind_opened`, #221 `recap_played` with `from_card`), each with
     /// its table name and exactly its table keys, and no `bodega_id` on the
     /// authorship events (E4); fails_when=a case is renamed, gains or loses a
-    /// key, or a 23rd event appears without a row;
+    /// key, or a 24th event appears without a row;
     /// no_claim=what the SDK adds on its own (lifecycle events, default
     /// properties), which only the live dashboard shows.
     @Test func everyEventMatchesTheTable() {
-        #expect(Self.fixtures.count == 22)
-        #expect(Set(Self.fixtures.map(\.name)).count == 22)
+        #expect(Self.fixtures.count == 23)
+        #expect(Set(Self.fixtures.map(\.name)).count == 23)
         for event in Self.fixtures {
             let expected = Self.expected(for: event)
             #expect(event.name == expected.name)

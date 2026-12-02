@@ -42,23 +42,23 @@ protocol WalkMapSnapshotting: Sendable {
 enum SharedWalkCard {
     /// The picture in points, drawn at `scale`.
     static let size = CGSize(width: 360, height: 450)
-    static let scale: CGFloat = 3
+    nonisolated static let scale: CGFloat = 3
     static let snapshotTimeout: Duration = .seconds(5)
     /// Text inset from the band's edges.
-    static let inset: CGFloat = 16
+    nonisolated static let inset: CGFloat = 16
     /// The app's name on the picture (DS3, a recorded DESIGN.md exception
     /// for this exported image only); kept out of `AppCopy`, whose strings
     /// never name the app.
-    static let appName = "My Bodegas"
+    nonisolated static let appName = "My Bodegas"
 
-    static let trailColor = UIColor(red: 0x5A / 255, green: 0xE3 / 255, blue: 0xFF / 255, alpha: 1)
-    static let bandColor = UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
-    static let mutedTextColor = UIColor(red: 0x98 / 255, green: 0x98 / 255, blue: 0x9F / 255, alpha: 1)
+    nonisolated static let trailColor = UIColor(red: 0x5A / 255, green: 0xE3 / 255, blue: 0xFF / 255, alpha: 1)
+    nonisolated static let bandColor = UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
+    nonisolated static let mutedTextColor = UIColor(red: 0x98 / 255, green: 0x98 / 255, blue: 0x9F / 255, alpha: 1)
 
     /// The bottom-leading corner of the map where MapKit draws its
     /// attribution on a snapshot; the trail is clipped out of it so it
     /// never covers the attribution.
-    static let attributionClearance = CGSize(width: 96, height: 24)
+    nonisolated static let attributionClearance = CGSize(width: 96, height: 24)
 
     enum Result {
         case picture(SharedWalkPicture)
@@ -82,10 +82,10 @@ enum SharedWalkCard {
         )
     }
 
-    static let textOptions: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+    nonisolated static let textOptions: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
 
     /// The whole-point height `text` takes wrapped at `width`.
-    static func textHeight(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
+    nonisolated static func textHeight(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
         let bounds = CGSize(width: width, height: .greatestFiniteMagnitude)
         return ceil(text.boundingRect(with: bounds, options: textOptions, context: nil).height)
     }
@@ -170,22 +170,34 @@ enum SharedWalkCard {
         width: CGFloat,
         context: CGContext
     ) {
-        context.saveGState()
-        // Inside the map, and clear of the attribution corner.
-        let clearance = CGRect(
-            x: mapRect.minX,
-            y: mapRect.maxY - attributionClearance.height,
-            width: attributionClearance.width,
-            height: attributionClearance.height
-        )
-        let clip = UIBezierPath(rect: mapRect)
-        clip.append(UIBezierPath(rect: clearance).reversing())
-        clip.addClip()
-        let path = UIBezierPath()
-        for run in runs {
-            let points = WalkedOverlay.simplified(run.coordinates).map {
+        strokeTrail(projectTrail(runs, on: snapshot), in: mapRect, width: width, context: context)
+    }
+
+    /// The runs' simplified points on `snapshot` (#221 eng E7, E8): a
+    /// snapshot is read on the main actor only, so projecting happens here
+    /// and the stroking, which needs only the points, can run anywhere.
+    static func projectTrail(_ runs: [WalkedRun], on snapshot: WalkMapSnapshot) -> [[CGPoint]] {
+        runs.map { run in
+            WalkedOverlay.simplified(run.coordinates).map {
                 snapshot.point(CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude))
             }
+        }
+    }
+
+    /// Strokes `paths` as the trail (DS2): `trailColor`, round caps and
+    /// joins, `width`, inside the map and clear of its attribution corner.
+    /// Off the main actor too: it draws only the points it is given, into
+    /// the current UIKit context.
+    nonisolated static func strokeTrail(
+        _ paths: [[CGPoint]],
+        in mapRect: CGRect,
+        width: CGFloat,
+        context: CGContext
+    ) {
+        context.saveGState()
+        clipToMap(mapRect)
+        let path = UIBezierPath()
+        for points in paths {
             guard let first = points.first else { continue }
             path.move(to: first)
             for point in points.dropFirst() { path.addLine(to: point) }
@@ -196,6 +208,21 @@ enum SharedWalkCard {
         trailColor.setStroke()
         path.stroke()
         context.restoreGState()
+    }
+
+    /// Clips the current context to `mapRect` less the bottom-leading
+    /// attribution corner; the caller saves and restores the state.
+    nonisolated static func clipToMap(_ mapRect: CGRect) {
+        // Inside the map, and clear of the attribution corner.
+        let clearance = CGRect(
+            x: mapRect.minX,
+            y: mapRect.maxY - attributionClearance.height,
+            width: attributionClearance.width,
+            height: attributionClearance.height
+        )
+        let clip = UIBezierPath(rect: mapRect)
+        clip.append(UIBezierPath(rect: clearance).reversing())
+        clip.addClip()
     }
 
     /// The band's lines, stacked from the 16 pt top inset, leading at the
@@ -249,15 +276,15 @@ enum SharedWalkCard {
 
     /// The display register (D5, `Font.display`) at a fixed 34 pt with
     /// tabular digits: the picture's fixed type, a DESIGN.md exception.
-    static var displayFont: UIFont {
+    nonisolated static var displayFont: UIFont {
         tabular(UIFont.systemFont(ofSize: 34, weight: .heavy, width: .condensed))
     }
 
-    static var bodyFont: UIFont {
+    nonisolated static var bodyFont: UIFont {
         tabular(UIFont.systemFont(ofSize: 17, weight: .regular))
     }
 
-    private static func tabular(_ font: UIFont) -> UIFont {
+    nonisolated private static func tabular(_ font: UIFont) -> UIFont {
         let descriptor = font.fontDescriptor.addingAttributes([
             .featureSettings: [[
                 UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
