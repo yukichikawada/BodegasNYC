@@ -233,6 +233,48 @@ struct WalkRecapRendererTests {
         #expect(maps[0] != maps[2], "the start's map is the hold's")
     }
 
+    /// protects=DS2's width rule as the Share a Walk picture applies it
+    /// (`SharedWalkCard.make` measures the fitted region before any
+    /// widening): a wide, short month (one 3 km east-west block, fitted
+    /// 300 m tall, over 4 km tall once widened to 360:424) draws the 5 pt
+    /// trail and the 10 pt new-day mark, while the frame itself stays
+    /// widened; fails_when=the width is chosen from the widened region (3 pt
+    /// and 6 pt), or the frame stops being widened; no_claim=MapKit's own
+    /// fit of the region (the flat stand-in projects it as given).
+    @Test func theTrailWidthComesFromTheFittedRegionBeforeWidening() async throws {
+        let grid = StreetGrid(segments: [F.segment(900, [(0, 0), (3_000, 0)])])
+        let day = WalkedDayKey(value: 20261014)
+        let history = WalkedHistory.build(
+            dayMasks: [day: [900: 0x3FF]], dayMeters: [:], grid: grid, estimatedThroughDay: nil, version: 1
+        )
+        let month = WalkRecapMonth(month: R.october, history: history, today: R.nov5)
+        let layers = WalkRecapLayers.make(month: month, prefix: WalkRewindPrefix(history: history), grid: grid)
+        let fittedHeight = layers.fittedRegion.span.latitudeDelta * StreetGrid.metersPerDegreeLatitude
+        let widenedHeight = layers.region.span.latitudeDelta * StreetGrid.metersPerDegreeLatitude
+        #expect(fittedHeight <= 2_000 && widenedHeight > 2_000, "fitted \(fittedHeight) m, widened \(widenedHeight) m")
+
+        let snapshot = try await UITestFixtures.FlatWalkSnapshotter().snapshot(region: layers.region, size: WalkRecapRenderer.mapSize)
+        let scene = WalkRecapScene.make(layers: layers, snapshot: snapshot, bodegas: [])
+        #expect(scene.trailWidth == 5)
+
+        // The block's midpoint, and points 3.5 pt and 6 pt off it: inside a
+        // 10 pt mark, outside a 5 pt line, and outside both.
+        let middle = Self.point(1_500, 0, region: layers.region)
+        let inMark = CGPoint(x: middle.x, y: middle.y - 3.5)
+        let outside = CGPoint(x: middle.x, y: middle.y - 6)
+        let onItsDay = try Pixels(WalkRecapRenderer.render(
+            scene, .stop(14), text: month.text(.stop(14), bodegasAdded: 0), part: .map, scale: 3
+        ))
+        #expect(Self.near(onItsDay.color(middle), Self.trail))
+        #expect(Self.near(onItsDay.color(inMark), Self.trail), "the mark is narrower than 10 pt")
+        #expect(Self.near(onItsDay.color(outside), Self.ground), "the mark is wider than 10 pt")
+        let totals = try Pixels(WalkRecapRenderer.render(
+            scene, .totals, text: month.text(.totals, bodegasAdded: 0), part: .map, scale: 3
+        ))
+        #expect(Self.near(totals.color(middle), Self.trail))
+        #expect(Self.near(totals.color(inMark), Self.ground), "the plain line is wider than 5 pt")
+    }
+
     /// protects=DS2's attribution corner for pins: a bodega whose pin
     /// straddles the corner's top edge is drawn above it and nothing of it
     /// inside the bottom-leading 96 x 24 pt, while the map outside the

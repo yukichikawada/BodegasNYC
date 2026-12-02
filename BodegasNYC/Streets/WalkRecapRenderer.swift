@@ -221,7 +221,8 @@ nonisolated struct WalkRecapScene: @unchecked Sendable {
         }
         return WalkRecapScene(
             map: snapshot.image,
-            trailWidth: SharedWalkCard.trailWidth(for: layers.region),
+            // From the fitted region before widening, as the picture's (DS2).
+            trailWidth: SharedWalkCard.trailWidth(for: layers.fittedRegion),
             before: SharedWalkCard.projectTrail(layers.before, on: snapshot),
             days: layers.days.map { SharedWalkCard.projectTrail($0, on: snapshot) },
             pins: pins

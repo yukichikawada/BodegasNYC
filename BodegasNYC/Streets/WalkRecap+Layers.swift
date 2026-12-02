@@ -41,7 +41,14 @@ nonisolated struct WalkRecapLayers: Sendable {
     /// month's walking, widened to the map's 360:424, so the picture never
     /// changes shape. Blocks walked earlier show where they fall inside it.
     @MainActor var region: MKCoordinateRegion {
-        WalkRecap.widened(WalkRunsMap.fittedRegion(framed), to: WalkRecapRenderer.mapSize)
+        WalkRecap.widened(fittedRegion, to: WalkRecapRenderer.mapSize)
+    }
+
+    /// The month's fitted region before it is widened: what the trail's
+    /// width is chosen from (DS2: "5pt when the fitted height is 2 km or
+    /// less"), as the Share a Walk picture chooses it (`SharedWalkCard.make`).
+    @MainActor var fittedRegion: MKCoordinateRegion {
+        WalkRunsMap.fittedRegion(framed)
     }
 }
 
