@@ -51,13 +51,16 @@ struct MapBottomCard: View {
         /// Why recording is paused, or that a stretch didn't save (#123).
         case recorder(RecorderProblem)
         case addTip
+        /// The month-end card (#221 PR 3, design DS6).
+        case recapOffer(RecapOffer)
     }
 
     /// Precedence (#123 design DS2): placement bar (nil) > first-add card >
     /// recorder problem > bodega empty state (loadFailed, noneNearby,
     /// noBodegas, noFilterMatches, noSearchMatches) > add tip > streets
-    /// banner > zoom in for blocks
-    /// (#108 design D3, lowest).
+    /// banner > month-end recap card (#221 eng E12) > zoom in for blocks
+    /// (#108 design D3, lowest). The recap card is also held back while the
+    /// first add's sequence runs (not only its card) and while Rewind is open.
     ///
     /// - Parameters:
     ///   - recorder: the Streets Walked problem to show, if any (already
@@ -66,6 +69,11 @@ struct MapBottomCard: View {
     ///     `bodegaEmptyState`).
     ///   - streets: whether the "No streets yet." banner applies (see
     ///     `showsStreetsBanner`).
+    ///   - recapOffer: the month-end card's offer, if any
+    ///     (`StreetsWalkedViewModel.recapCardOffer`).
+    ///   - isFirstAddActive: the first add's sequence is under way
+    ///     (`AddCompletionCoordinator.isFirstAddSequenceActive`).
+    ///   - isRewindOpen: Rewind is open (its card has the slot anyway).
     ///   - zoomInForBlocks: whether the walked layer is hidden over its cap
     ///     (only while Show on Map is on and history exists).
     nonisolated static func select(
@@ -75,6 +83,9 @@ struct MapBottomCard: View {
         emptyState: EmptyState?,
         addTip: Bool,
         streets: Bool,
+        recapOffer: RecapOffer? = nil,
+        isFirstAddActive: Bool = false,
+        isRewindOpen: Bool = false,
         zoomInForBlocks: Bool = false
     ) -> Content? {
         if isPlacing { return nil }
@@ -83,6 +94,7 @@ struct MapBottomCard: View {
         if let emptyState { return .emptyState(emptyState) }
         if addTip { return .addTip }
         if streets { return .emptyState(.noStreets) }
+        if let recapOffer, !isFirstAddActive, !isRewindOpen { return .recapOffer(recapOffer) }
         if zoomInForBlocks { return .emptyState(.zoomInForBlocks) }
         return nil
     }
@@ -139,10 +151,10 @@ struct MapBottomCard: View {
     let content: Content
     /// The card's action: the empty state's Add a Bodega, Clear Filters,
     /// Clear Search or Retry, the add tip's Add a Bodega, the first-add
-    /// card's Done, or the recorder card's Open Settings.
+    /// card's Done, the recorder card's Open Settings, or Play Recap.
     let onAction: () -> Void
     /// The close button, shown only for dismissible content (`noStreets`,
-    /// every recorder problem).
+    /// every recorder problem, the recap card).
     let onDismiss: () -> Void
 
     var body: some View {
@@ -183,6 +195,8 @@ struct MapBottomCard: View {
             }
             .inlineBodegaTipStyle()
             .modifier(MapBottomCardChrome())
+        case .recapOffer(let offer):
+            RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }
     }
 }

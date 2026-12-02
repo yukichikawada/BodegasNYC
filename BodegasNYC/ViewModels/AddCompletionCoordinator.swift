@@ -95,6 +95,15 @@ final class AddCompletionCoordinator {
     private(set) var firstAddCard: Bodega?
     private(set) var hapticTrigger = 0
 
+    /// The first add's sequence is under way: from the submit, through the
+    /// camera move and the drop, until its card is dismissed. The month-end
+    /// card waits for all of it, not only the card (#221 eng E12), since the
+    /// card is `nil` during the camera move. Observed through `dropState`
+    /// and `firstAddCard`, which change at every step that changes this.
+    var isFirstAddSequenceActive: Bool {
+        firstAddCard != nil || (currentIsFirstAdd && dropState != .none)
+    }
+
     /// Centres the map on the coordinate it's given (`cameraCenter(for:)`).
     /// Assigned once the owning view's state exists (`BrowseView` binds it
     /// to its camera position on appear), hence a `var`.

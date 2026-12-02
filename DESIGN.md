@@ -365,7 +365,7 @@ at the 16pt inset.
 
 **Density:** medium on the map (one floating object at a time in the bottom slot; precedence
 placement card > Rewind card (#220) > first-add card > recorder problem > empty state (loadFailed, noneNearby or
-noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > zoom in for
+noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > month-end recap card (#221) > zoom in for
 blocks, #123 DS2, #213), comfortable on
 onboarding and detail. The floating buttons at the bottom-trailing corner are controls, not a
 second slot occupant: they sit beside the card when the width leaves their column free and 12pt
@@ -499,6 +499,26 @@ placement and Clear History close it; sheets leave it open. VoiceOver: date, cou
 adjustable element, "Day", valued like "Friday, November 20, 1,204 blocks, 9 new, estimate" ("today"
 after today's date), stepping a day; the chevrons are hidden (the adjustable action covers them);
 focus goes to it on open and back to the Rewind button on close. The camera is never written.
+
+**Month-end recap card** (`RecapOfferCard`, #221 PR 3, eng E12, E13, design D3, D4, D6, DS6): the
+bottom slot's offer of the month that just ended, under the streets banner and over "Zoom in to see
+your blocks.", and held back while placing, while the first add's sequence runs (from the submit to
+its card's dismissal, not only while that card is up) and while Rewind is open. The standard
+`TextSlotCard` on the DD13 grid: `play.rectangle` in `.secondary` in the 28pt symbol column, never
+cyan or the tint; title `.headline` "October is in."; body `.subheadline` `.primary` with the month's
+real numbers, "22 days walked, 312 new blocks. Watch the month fill in." ("1 day walked, 1 new
+block."); a `.bordered` Play Recap; the 44pt close. Reading order title, body, action, close. The
+slot's own 0.25s motion, opacity only under Reduce Motion; not announced when it appears. Offered
+only for the last finished month (the 4 a.m. New York walk day) and only when that month has a new
+block; judged when the walk history lands and when the app comes forward, with one fresh history
+read first when a month has ended since the last read. Lifetime: it returns on later opens until
+Play Recap, Close, or opening the Recap tab at that month yourself; after any of those it never
+returns, and the next month's end replaces it. The one stored value is the retired month, a
+`yyyy-MM` string, written before anything else. Play Recap opens Your Walks on Recap at that month
+and plays it from the start once its picture is ready, once (`recap_played` with `from_card`); under
+VoiceOver it opens on the totals with focus on "Day" instead; a failed picture, a month change or
+leaving the tab drops the intent, and Retry lands paused. Closing that sheet returns VoiceOver focus
+to the top bar's Your Walks button.
 
 **Placement card** (`PlacementBottomBar`, #23): the bottom slot's top-precedence occupant, in the
 card family. Chrome `{components.card}`: `.regularMaterial` in a `{rounded.lg}` 16pt rounded
@@ -1299,3 +1319,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-30 | #213 PR 3 Your Walks in one tap, a Settings menu (eng R4, R5; design DS3, DS6, DS7, "Settings menu", "Your Blocks status row"): the top bar is Filters (leading) | Your Walks (`calendar`, one tap to the sheet), Settings (`gearshape`), Add; the Streets Walked and Account menus merge into Settings, sections [Your Account… / Sign In] · "Streets Walked" [Show Blocks] · [Start / Stop Recording, or Recording Paused] · [Export History…, Import History…] · [Clear History…] · [Show Intro Again] · [Share Usage and Diagnostics, Privacy Policy, version]; "Show on Map" the toggle becomes "Show Blocks"; the export pulse moves to the gear; Your Blocks ends on a status section (line plus Stop Recording, Start Recording or Open Settings; it opened the sheet until the owner moved it below the counts the same day) and its footer loses the status lines; focus returns to the calendar or the gear after their sheets close, and to the gear wherever the old menu was the fallback | Owner decisions 2026-11-30 and the design review; `figure.walk` now appears once on the map screen, and recording and the history file commands, used rarely, sit with the account instead of beside the map's two destinations |
 | 2026-12-01 | #220 Rewind (spec, eng E1 to E8, design DS1 to DS4): a third floating button, `clock.arrow.circlepath`, above Streets Walked and first to hide for room, inverted label-colour glass while open (the rail's one tint exception); a Rewind card in the bottom slot under placement and over every other card, date over "1,204 blocks · 9 new" at a fixed height over a 58pt day ruler with chevrons; the map draws the blocks walked by the end of the selected day, its new blocks as a solid line over the dotted rest (the one solid line of yours), today included; pins leave while open; no haptic, no play button, the camera never moves; the ruler labels are the third Dynamic Type cap exception | Owner wants to see the walked map grow day by day on the main map; a second tone of cyan fails contrast (#188), so the new blocks differ by shape; a fixed-height card keeps the ruler still while the text changes |
 | 2026-12-01 | #221 PR 1 Recap tab (eng D1, D2, E1 to E9, E13, E15; design D1, D3, D5, D7, DS1 to DS5, DS7, DS8): Your Walks gains a third segment, Recap, that plays a month of walking: a month row over every month with a walked day, the picture as the recap frame's map only (one renderer for the tab and the video, no SwiftUI `Map`), labels under it as app text and a Play button and slider over the month's N + 1 steps (the start, then each day); play time min(8, N + 1) s; "· 9 that day"; months with no new block are a still; the recap frame is 360 x 640pt over a fixed 216pt band, framed on the month's walking, its count a sixth display-register surface and "My Bodegas" on it the Shared picture's exception, both for exported media only; the new-block mark is the same cyan at double width | One renderer makes "the video shows what the tab played" true by construction; a fixed band keeps the map's shape and leaves room for Stories controls; a second tone on the trail is not allowed (#188), so the mark is shape |
+| 2026-12-01 | #221 PR 3 month-end card (eng E12, E13, E15; design D3, D4, D6, DS6): a `MapBottomCard` content under the streets banner and over "Zoom in to see your blocks.", held back during placement, the first add's whole sequence and Rewind; `play.rectangle` `.secondary`, "October is in." over the month's real numbers, Play Recap and the close; offered for the last finished month with a new block until Play Recap, Close or opening Recap at it, then never again; Play Recap plays the month once its picture is ready (not under VoiceOver, which lands on "Day") | The owner wants the month offered when it ends without a notification; a card that waits until acted on is not lost to a busy open, and a month with no new block has nothing to play |

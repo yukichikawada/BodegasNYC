@@ -89,7 +89,7 @@ struct MapScreenView: View {
     private let onConfirmPlacement: (CLLocationCoordinate2D) -> Void
     private let onSelectBodega: (Bodega) -> Void
     /// The cards' Clear Filters, Clear Search and Retry (#57, #213).
-    private let cardActions: CardActions
+    let cardActions: CardActions
     /// Whether the Filters sheet's search could match a bodega anywhere in the
     /// city (`BodegaSearchViewModel.mayHaveMatches`): a search-only filter
     /// that hides every loaded pin shows the search-miss card only when it
@@ -187,6 +187,9 @@ struct MapScreenView: View {
                     isDismissed: $0.isEmptyBannerDismissed
                 )
             } ?? false,
+            recapOffer: streetsWalkedViewModel?.recapCardOffer, // #221 PR 3
+            isFirstAddActive: addCompletion?.isFirstAddSequenceActive ?? false,
+            isRewindOpen: isRewindOpen,
             zoomInForBlocks: showsZoomInForBlocks
         )
     }
@@ -296,25 +299,6 @@ struct MapScreenView: View {
         }
     }
 
-    private func performBottomCardAction(for content: MapBottomCard.Content) {
-        switch content {
-        case .emptyState(.noneNearby), .emptyState(.noneOnBlock), .emptyState(.noBodegas), .addTip:
-            isPlacingBodega = true
-        case .emptyState(.noFilterMatches):
-            cardActions.clearFilters()
-        case .emptyState(.noSearchMatches):
-            cardActions.clearSearch()
-        case .emptyState(.loadFailed):
-            cardActions.retryLoad()
-        case .firstAdd:
-            addCompletion?.dismissFirstAddCard()
-        case .recorder(let problem):
-            if problem.opensSettings { openSettings() }
-        case .emptyState(.noStreets), .emptyState(.zoomInForBlocks):
-            break
-        }
-    }
-
     /// Standard map UX for a cluster tap: zoom in rather than navigate,
     /// since a cluster has no single `Bodega` to show detail for. Halves the
     /// settled distance, keeping pitch and heading, never under the landing's
@@ -373,16 +357,6 @@ extension MapScreenView {
         // After the floating buttons, before the map's content (#213 design
         // review, VoiceOver).
         .accessibilitySortPriority(1)
-    }
-
-    /// The close: the recorder card hides for its problem (DS5); the
-    /// streets banner for this launch.
-    private func dismissBottomCard(_ content: MapBottomCard.Content) {
-        if case .recorder = content {
-            streetsWalkedViewModel?.dismissRecorderCard()
-        } else {
-            streetsWalkedViewModel?.isEmptyBannerDismissed = true
-        }
     }
 
     private var slotTransition: AnyTransition {

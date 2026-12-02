@@ -52,7 +52,8 @@ struct YourWalksSheet: View {
         case nil: nil
         }
         _tab = State(initialValue: month == nil ? .calendar : .recap)
-        _recap = State(initialValue: WalkRecapSession(opening: month, viewModel: viewModel))
+        // `.recap` is the month-end card's Play Recap (#221 PR 3): it plays.
+        _recap = State(initialValue: WalkRecapSession(opening: month, fromCard: month != nil, viewModel: viewModel))
     }
 
     var body: some View {
@@ -148,6 +149,10 @@ struct YourWalksSheet: View {
     private func recapTab(_ content: YourWalksContent) -> some View {
         if content.phase == .ready, let months = viewModel.walkRecap() {
             WalkRecapView(recap: months, session: recap)
+                // Opening Recap at the last finished month retires its card (#221 D4).
+                .onChange(of: months.listed(recap.selected), initial: true) { _, month in
+                    viewModel.recapMonthShown(month)
+                }
         } else {
             VStack(spacing: 0) {
                 if let line = content.statusLine { YourWalksStatusLine(text: line) }

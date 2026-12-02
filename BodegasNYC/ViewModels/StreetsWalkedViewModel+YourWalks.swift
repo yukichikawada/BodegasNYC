@@ -29,6 +29,7 @@ extension StreetsWalkedViewModel {
             walksHistoryFailed = false
             if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
             rewindHistoryRead() // a new version or walk day rebuilds Rewind (#220)
+            recapHistoryLanded() // the month-end card's month (#221 PR 3)
         case .failed:
             walksHistoryFailed = true
         case .unavailable:

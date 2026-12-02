@@ -111,6 +111,7 @@ final class StreetsWalkedViewModel {
     var walksHistoryFailed = false
     var isYourWalksOpen = false
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
+    var recapOffer = RecapOfferState() // month-end card (#221 PR 3, `+RecapOffer.swift`)
     /// Walk history files (#180, `StreetsWalkedViewModel+WalkHistoryFile.swift`):
     /// the app's one transfer (eng A4), what it is doing, whether an export
     /// has run 0.5 s (the menu's pulse, design D7), and a Clear in progress.
