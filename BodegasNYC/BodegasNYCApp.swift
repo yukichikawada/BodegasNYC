@@ -24,6 +24,7 @@ struct BodegasNYCApp: App {
             try? Tips.resetDatastore()
         }
         UITestFixtures.registerForSharedSession()
+        UITestFixtures.disableAnimationsIfAsked()
         #endif
         // Photos are immutable (uuid paths), and the gallery and the viewer
         // load the same images, so a larger shared cache saves refetching

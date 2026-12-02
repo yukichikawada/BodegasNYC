@@ -36,6 +36,7 @@ final class RewindUITests: XCTestCase {
             "-UITestWalkedDays",
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
         ]
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }

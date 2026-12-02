@@ -36,6 +36,7 @@ final class SharedWalkUITests: XCTestCase {
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO"
         ] + arguments
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
