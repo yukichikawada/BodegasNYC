@@ -49,7 +49,12 @@ final class BodegasNYCUITests: XCTestCase {
         if extraArguments.contains("-UITestWalkedDays") {
             app.launchArguments += ["-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)]
         }
-        app.launchArguments += UITestLaunch.noAnimations
+        // The photo-failure fixture counts requests for one photo (the thumbnail, then the viewer page). With
+        // UIKit animations off the viewer page never showed the failure (#236, 2026-12-02), so the request order
+        // that test depends on needs the animated presentation: it launches without the argument.
+        if !extraArguments.contains("-UITestPhotoFailures") {
+            app.launchArguments += UITestLaunch.noAnimations
+        }
         app.launch()
         return app
     }
