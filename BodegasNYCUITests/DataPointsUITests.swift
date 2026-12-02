@@ -105,15 +105,20 @@ final class DataPointsUITests: XCTestCase {
         for (caption, cell) in zip(Self.captions, cells) {
             XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point in landscape")
         }
-        // Rotation settles after the elements exist (a KVC predicate cannot
-        // read `frame`, so poll it).
+        // Rotation settles after the elements exist. Mid-rotation the window is
+        // already over 800 pt wide but offset and turning (#236: measured
+        // {-14, -179} 876 x 397), so wait for it to sit at the origin, then for
+        // the cells to stop moving.
         let window = app.windows.firstMatch
-        let deadline = Date().addingTimeInterval(10)
-        while window.frame.width < 800, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
+        _ = pollUntil(timeout: 10) { window.frame.width > 800 && window.frame.origin == .zero }
         XCTAssertGreaterThan(window.frame.width, 800, "the device never turned to landscape: \(window.frame)")
-        let frames = cells.map(\.frame)
+        var frames = cells.map(\.frame)
+        for _ in 0..<8 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            let current = cells.map(\.frame)
+            if current == frames { break }
+            frames = current
+        }
         for frame in frames {
             XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1, "the data points are not one row: \(frames)")
         }
