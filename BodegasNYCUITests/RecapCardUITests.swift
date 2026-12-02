@@ -46,11 +46,6 @@ final class RecapCardUITests: XCTestCase {
         return app
     }
 
-    private func wait(_ element: XCUIElement, _ format: String, _ argument: Any, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate(format: format, argumentArray: [argument])
-        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
-    }
-
     /// protects=#221 DS6 and D4 end to end: with October just ended and nothing stored for it, the map's bottom
     /// slot shows "October is in." with October's real numbers ("2 days walked, 2 new blocks. Watch the month fill
     /// in.") and Play Recap; Play Recap opens Your Walks on the Recap tab at October 2026 and plays it without a
@@ -64,7 +59,7 @@ final class RecapCardUITests: XCTestCase {
     func testPlayRecapOpensRecapPlaysAndRetiresTheCard() throws {
         let app = launch(storedMonth: "2000-01")
         let title = app.staticTexts["October is in."]
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "no month-end card for October")
+        XCTAssertTrue(title.waitUntilExists(timeout: 30), "no month-end card for October")
         XCTAssertTrue(app.staticTexts["2 days walked, 2 new blocks. Watch the month fill in."].exists, "wrong body")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "recap-card"
@@ -73,20 +68,20 @@ final class RecapCardUITests: XCTestCase {
 
         app.buttons["Play Recap"].tap()
         let month = app.staticTexts["recap.month"]
-        XCTAssertTrue(month.waitForExistence(timeout: 20), "Play Recap did not open the Recap tab")
+        XCTAssertTrue(month.waitUntilExists(timeout: 20), "Play Recap did not open the Recap tab")
         XCTAssertEqual(month.label, "October 2026")
         XCTAssertTrue(app.buttons["Recap"].firstMatch.isSelected, "Your Walks did not open on Recap")
         let play = app.buttons["recap.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "Recap has no Play button")
-        XCTAssertTrue(wait(play, "label == %@", "Pause", timeout: 20), "October did not start playing by itself")
+        XCTAssertTrue(play.waitUntilExists(timeout: 10), "Recap has no Play button")
+        XCTAssertTrue(play.waitUntil(label: "Pause", timeout: 20), "October did not start playing by itself")
 
         app.buttons["Done"].tap()
-        XCTAssertTrue(month.waitForNonExistence(timeout: 5), "Done left the sheet up")
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "the card stayed after Play Recap")
+        XCTAssertTrue(month.waitUntilGone(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(title.waitUntilGone(timeout: 5), "the card stayed after Play Recap")
 
         let relaunched = launch(storedMonth: nil)
         let rewind = relaunched.buttons["map.rewind"]
-        XCTAssertTrue(rewind.waitForExistence(timeout: 30), "the walk history never landed after the relaunch")
+        XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "the walk history never landed after the relaunch")
         // A beat for the slot's transition, had the card come back.
         Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(relaunched.staticTexts["October is in."].exists, "the card came back after Play Recap")

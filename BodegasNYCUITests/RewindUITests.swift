@@ -52,32 +52,33 @@ final class RewindUITests: XCTestCase {
     func testRewindStepsBackHidesPinsAndCloses() throws {
         let app = launch()
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "the fixture pin never appeared")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "the fixture pin never appeared")
         let rewind = app.buttons["map.rewind"]
-        XCTAssertTrue(rewind.waitForExistence(timeout: 30), "no Rewind button with the five walk days")
+        XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "no Rewind button with the five walk days")
         rewind.tap()
 
         let day = app.descendants(matching: .any)["rewind.day"]
-        XCTAssertTrue(day.waitForExistence(timeout: 5), "the Rewind card did not open")
+        XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
         XCTAssertEqual(day.label, "Day")
         let todayValue = day.value as? String ?? ""
         XCTAssertTrue(todayValue.hasPrefix("Thursday, November 26, today"), "opened on \"\(todayValue)\"")
-        XCTAssertTrue(pin.waitForNonExistence(timeout: 5), "a bodega pin stayed on the map while Rewind is open")
+        XCTAssertTrue(pin.waitUntilGone(timeout: 5), "a bodega pin stayed on the map while Rewind is open")
 
         // The Previous Day chevron is hidden from VoiceOver (the adjustable
         // action covers it), so it is tapped where it sits: the leading
         // 44 pt of the ruler row at the card's bottom.
         let chevron = CGVector(dx: 22, dy: day.frame.height - 29)
         day.coordinate(withNormalizedOffset: .zero).withOffset(chevron).tap()
-        let stepped = NSPredicate(format: "value BEGINSWITH %@", "Wednesday, November 25")
-        XCTAssertEqual(
-            XCTWaiter().wait(for: [expectation(for: stepped, evaluatedWith: day)], timeout: 5), .completed,
+        XCTAssertTrue(
+            day.waitUntil("to step to Wednesday", timeout: 5) {
+                $0.exists && ($0.value as? String)?.hasPrefix("Wednesday, November 25") == true
+            },
             "Previous Day left the value at \"\(day.value as? String ?? "")\""
         )
         XCTAssertFalse(pin.exists, "a bodega pin came back while Rewind is still open")
 
         app.buttons["Close Rewind"].tap()
-        XCTAssertTrue(day.waitForNonExistence(timeout: 5), "Close left the Rewind card up")
-        XCTAssertTrue(pin.waitForExistence(timeout: 10), "the bodega pin did not come back after close")
+        XCTAssertTrue(day.waitUntilGone(timeout: 5), "Close left the Rewind card up")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 10), "the bodega pin did not come back after close")
     }
 }

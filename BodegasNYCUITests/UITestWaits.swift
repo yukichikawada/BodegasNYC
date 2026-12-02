@@ -28,6 +28,16 @@ func pollUntil(timeout: TimeInterval, interval: TimeInterval = 0.1, _ condition:
     }
 }
 
+/// `pollUntil` in an activity named like XCUITest's waits, for conditions on
+/// more than one element (the replacement for a predicate expectation
+/// evaluated with no object).
+@MainActor
+func waitUntil(_ what: String, timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    XCTContext.runActivity(named: "Waiting \(timeout)s for \(what)") { _ in
+        pollUntil(timeout: timeout, condition)
+    }
+}
+
 extension XCUIElement {
     /// As `waitForExistence(timeout:)`, without its first second's sleep.
     @MainActor

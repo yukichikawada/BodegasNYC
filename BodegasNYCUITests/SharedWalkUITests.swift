@@ -60,7 +60,7 @@ final class SharedWalkUITests: XCTestCase {
     func testAValidLinkShowsTheSendersWalk() throws {
         let app = launch(["-UITestOpenURL", Self.validLink])
         let map = sharedWalkMap(app)
-        XCTAssertTrue(map.waitForExistence(timeout: 30), "the Shared Walk sheet never presented")
+        XCTAssertTrue(map.waitUntilExists(timeout: 30), "the Shared Walk sheet never presented")
         XCTAssertEqual(map.value as? String, Self.expectedValue)
         XCTAssertTrue(app.staticTexts["Shared Walk"].exists, "no Shared Walk title")
         XCTAssertTrue(app.staticTexts["Nov 3\u{2013}9, 2026"].exists, "no dates subtitle")
@@ -69,7 +69,7 @@ final class SharedWalkUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2.1 miles"].exists, "no distance")
         XCTAssertTrue(app.staticTexts["This walk isn't saved. Open the link to see it again."].exists)
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(map.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(map.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: AC 6 with onboarding pending: the link waits while onboarding shows and the sheet presents only
@@ -80,11 +80,11 @@ final class SharedWalkUITests: XCTestCase {
     func testALinkWaitsForOnboarding() throws {
         let app = launch(["-UITestOpenURL", Self.validLink], onboarded: false)
         let skip = app.buttons["Skip"].firstMatch
-        XCTAssertTrue(skip.waitForExistence(timeout: 30), "onboarding never showed")
+        XCTAssertTrue(skip.waitUntilExists(timeout: 30), "onboarding never showed")
         wait(3)
         XCTAssertFalse(sharedWalkMap(app).exists, "the Shared Walk sheet presented over onboarding")
         skip.tap()
-        XCTAssertTrue(sharedWalkMap(app).waitForExistence(timeout: 15), "the sheet never presented after onboarding")
+        XCTAssertTrue(sharedWalkMap(app).waitUntilExists(timeout: 15), "the sheet never presented after onboarding")
     }
 
     /// protects: eng E2 / amended AC 6: with Your Blocks open when the link lands (handed over 12 s after launch),
@@ -98,16 +98,15 @@ final class SharedWalkUITests: XCTestCase {
         // Your Blocks opens from the map's floating Streets Walked button
         // since #213 PR 2 (the menu row before).
         let yourBlocks = app.buttons["map.streetsWalked"]
-        XCTAssertTrue(yourBlocks.waitForExistence(timeout: 10), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(yourBlocks.waitUntilExists(timeout: 10), "the floating Streets Walked button never appeared")
         // The label is "Streets Walked" until the seeded history is read.
-        let opensYourBlocks = expectation(for: NSPredicate(format: "label == %@", "Your Blocks"), evaluatedWith: yourBlocks)
-        XCTAssertEqual(
-            XCTWaiter().wait(for: [opensYourBlocks], timeout: 10), .completed,
+        XCTAssertTrue(
+            yourBlocks.waitUntil(label: "Your Blocks", timeout: 10),
             "with history the button does not open Your Blocks: \"\(yourBlocks.label)\""
         )
         yourBlocks.tap()
         let row = app.descendants(matching: .any)["yourBlocks.row.0"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "Your Blocks never opened")
+        XCTAssertTrue(row.waitUntilExists(timeout: 10), "Your Blocks never opened")
         XCTAssertLessThan(Date().timeIntervalSince(launched), 12, "Your Blocks opened after the link landed")
 
         wait(max(0, 16 - Date().timeIntervalSince(launched)))
@@ -115,8 +114,8 @@ final class SharedWalkUITests: XCTestCase {
         XCTAssertTrue(row.exists, "Your Blocks was dismissed by the link")
 
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Done left Your Blocks up")
-        XCTAssertTrue(sharedWalkMap(app).waitForExistence(timeout: 10), "the sheet never presented after Your Blocks")
+        XCTAssertTrue(row.waitUntilGone(timeout: 5), "Done left Your Blocks up")
+        XCTAssertTrue(sharedWalkMap(app).waitUntilExists(timeout: 10), "the sheet never presented after Your Blocks")
         XCTAssertEqual(sharedWalkMap(app).value as? String, Self.expectedValue)
     }
 
@@ -128,12 +127,12 @@ final class SharedWalkUITests: XCTestCase {
     func testATruncatedLinkShowsTheDamagedLine() throws {
         let app = launch(["-UITestOpenURL", Self.truncatedLink])
         let message = app.staticTexts["sharedWalk.message"].firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 30), "the sheet never showed a line")
+        XCTAssertTrue(message.waitUntilExists(timeout: 30), "the sheet never showed a line")
         XCTAssertEqual(message.label, "This link couldn't be opened. Ask them to send it again.")
         XCTAssertFalse(app.buttons["Update"].exists, "a damaged link offers Update")
         XCTAssertFalse(sharedWalkMap(app).exists, "a damaged link shows a map")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(message.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: AC 7 (design wording): a version-2 link shows "This walk needs a newer version of the app.
@@ -144,7 +143,7 @@ final class SharedWalkUITests: XCTestCase {
     func testANewerLinkOffersUpdate() throws {
         let app = launch(["-UITestOpenURL", Self.newerLink])
         let message = app.staticTexts["sharedWalk.message"].firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 30), "the sheet never showed a line")
+        XCTAssertTrue(message.waitUntilExists(timeout: 30), "the sheet never showed a line")
         XCTAssertEqual(message.label, "This walk needs a newer version of the app. Update, then tap the link again.")
         XCTAssertTrue(app.buttons["Update"].exists, "no Update row")
     }

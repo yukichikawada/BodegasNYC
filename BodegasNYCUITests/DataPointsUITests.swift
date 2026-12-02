@@ -43,13 +43,13 @@ final class DataPointsUITests: XCTestCase {
         app.launch()
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10), "detail never opened")
+        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
 
         let cells = Self.captions.map { app.staticTexts[$0].firstMatch }
         for (caption, cell) in zip(Self.captions, cells) {
-            XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(caption) data point")
+            XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point")
         }
         let frames = cells.map(\.frame)
         let firstRow = frames[0..<4]
@@ -90,9 +90,9 @@ final class DataPointsUITests: XCTestCase {
         ]
         app.launch()
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10), "detail never opened")
+        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
 
         // Restored before any assertion can fail: a device left in landscape
         // fails other UI tests (#160).
@@ -101,7 +101,7 @@ final class DataPointsUITests: XCTestCase {
 
         let cells = Self.captions.map { app.staticTexts[$0].firstMatch }
         for (caption, cell) in zip(Self.captions, cells) {
-            XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(caption) data point in landscape")
+            XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point in landscape")
         }
         // Rotation settles after the elements exist (a KVC predicate cannot
         // read `frame`, so poll it).
