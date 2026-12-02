@@ -46,6 +46,13 @@ final class WalkRecapSession {
     @ObservationIgnored private var shownTimeline: TimelineKey?
     /// Months whose Play has started in this opening (`recap_played`, eng E15).
     @ObservationIgnored private var playedMonths: Set<RecapMonth> = []
+    /// The month-end card's Play Recap opened this sheet at this month
+    /// (#221 PR 3): its first play sends `from_card` true.
+    @ObservationIgnored let cardMonth: RecapMonth?
+    /// Play Recap's intent to play `cardMonth` once its picture is ready
+    /// (DS6); dropped by a failure, a month change or leaving the tab.
+    @ObservationIgnored private(set) var autoplay: RecapMonth?
+    @ObservationIgnored private let isVoiceOverRunning: () -> Bool
 
     @ObservationIgnored private let snapshotter: any WalkMapSnapshotting
     @ObservationIgnored private let loadLayers: Layers
@@ -66,11 +73,16 @@ final class WalkRecapSession {
         snapshotter: any WalkMapSnapshotting,
         loadLayers: @escaping Layers,
         recordPlayed: @escaping (Bool) -> Void,
+        fromCard: Bool = false,
+        isVoiceOverRunning: @escaping () -> Bool = { UIAccessibility.isVoiceOverRunning },
         clock: any Clock<Duration> = ContinuousClock(),
         snapshotTimeout: Duration = SharedWalkCard.snapshotTimeout,
         pinTimeout: Duration = SharedWalkCard.snapshotTimeout
     ) {
         selected = month
+        cardMonth = fromCard ? month : nil
+        autoplay = cardMonth
+        self.isVoiceOverRunning = isVoiceOverRunning
         self.snapshotter = snapshotter
         self.loadLayers = loadLayers
         self.recordPlayed = recordPlayed
@@ -81,20 +93,22 @@ final class WalkRecapSession {
 
     /// The Recap tab with the view model's history, MapKit's (or the UI-test
     /// fixtures') snapshotter and its telemetry.
-    convenience init(opening month: RecapMonth?, viewModel: StreetsWalkedViewModel) {
+    convenience init(opening month: RecapMonth?, fromCard: Bool = false, viewModel: StreetsWalkedViewModel) {
         self.init(
             opening: month,
             snapshotter: StreetsWalkedViewModel.walkSnapshotter,
             loadLayers: { [weak viewModel] month, history in
                 await viewModel?.recapLayers(month, history: history)
             },
-            recordPlayed: { [weak viewModel] fromCard in viewModel?.recapPlayed(fromCard: fromCard) }
+            recordPlayed: { [weak viewModel] fromCard in viewModel?.recapPlayed(fromCard: fromCard) },
+            fromCard: fromCard
         )
     }
 
     /// A chevron chose `month`: it opens on its totals, paused.
     func select(_ month: RecapMonth) {
         playback.pause()
+        autoplay = nil
         selected = month
     }
 
@@ -109,19 +123,51 @@ final class WalkRecapSession {
     }
 
     /// Play or pause. Starting a month for the first time in this opening
-    /// records `recap_played` (E15); the month-end card's opening sets
-    /// `fromCard` (PR 3).
+    /// records `recap_played` (E15), with `from_card` true for the card's
+    /// month in a sheet the card opened (PR 3).
     func togglePlay(_ month: RecapMonth, fromCard: Bool = false) {
         guard !playback.isPlaying else {
             playback.pause()
             return
         }
         guard playback.play() else { return }
-        if playedMonths.insert(month).inserted { recordPlayed(fromCard) }
+        if playedMonths.insert(month).inserted { recordPlayed(fromCard || month == cardMonth) }
     }
 
     func retry() {
         state.retry()
+    }
+
+    /// What Play Recap's intent did on a render of the tab (#221 DS6).
+    enum Autoplay: Equatable {
+        case none
+        /// Playing from the start.
+        case played
+        /// Under VoiceOver: the totals stay and focus goes to "Day".
+        case focusDay
+    }
+
+    /// Play Recap's intent, once: playing `month` from the start as soon as
+    /// its picture is ready, or under VoiceOver leaving the totals for the
+    /// view to focus the Day element. Another month (a chevron, or the card's
+    /// month not listed) or a failed picture drops it, so Retry lands paused.
+    func autoplayIfReady(_ month: WalkRecapMonth, phase: WalkRecapState.Phase) -> Autoplay {
+        guard let intent = autoplay else { return .none }
+        guard intent == month.month, phase != .failed else {
+            autoplay = nil
+            return .none
+        }
+        guard phase == .ready else { return .none }
+        autoplay = nil
+        guard month.hasNewBlocks, !playback.isPlaying else { return .none }
+        if isVoiceOverRunning() { return .focusDay }
+        togglePlay(month.month, fromCard: true)
+        return playback.isPlaying ? .played : .none
+    }
+
+    /// Leaving the tab drops Play Recap's intent (DS6).
+    func dropAutoplay() {
+        autoplay = nil
     }
 
     /// Makes the picture for `request` (E5, DS5): the month's layers, then

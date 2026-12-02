@@ -52,7 +52,8 @@ struct YourWalksSheet: View {
         case nil: nil
         }
         _tab = State(initialValue: month == nil ? .calendar : .recap)
-        _recap = State(initialValue: WalkRecapSession(opening: month, viewModel: viewModel))
+        // `.recap` is the month-end card's Play Recap (#221 PR 3): it plays.
+        _recap = State(initialValue: WalkRecapSession(opening: month, fromCard: month != nil, viewModel: viewModel))
     }
 
     var body: some View {
@@ -97,10 +98,18 @@ struct YourWalksSheet: View {
         .presentationBackground(Color(.systemGroupedBackground))
         .onAppear { viewModel.yourWalksDidOpen() }
         .onDisappear { viewModel.yourWalksDidClose() }
+        .onChange(of: tab) { _, new in Self.tabDidChange(to: new, recap: recap) }
         .onChange(of: content.walkedDays) { _, walked in
             // Clear History emptied the open day (DS8.3).
             path.removeAll { !walked.contains($0) }
         }
+    }
+
+    /// Leaving Recap drops Play Recap's intent (#221 DS6), also when Recap
+    /// showed a history state and never drew its view (which drops it on
+    /// disappearing too).
+    static func tabDidChange(to tab: Tab, recap: WalkRecapSession) {
+        if tab != .recap { recap.dropAutoplay() }
     }
 
     /// After a completed share, VoiceOver goes back to the entry button
@@ -148,6 +157,10 @@ struct YourWalksSheet: View {
     private func recapTab(_ content: YourWalksContent) -> some View {
         if content.phase == .ready, let months = viewModel.walkRecap() {
             WalkRecapView(recap: months, session: recap)
+                // Opening Recap at the last finished month retires its card (#221 D4).
+                .onChange(of: months.listed(recap.selected), initial: true) { _, month in
+                    viewModel.recapMonthShown(month)
+                }
         } else {
             VStack(spacing: 0) {
                 if let line = content.statusLine { YourWalksStatusLine(text: line) }

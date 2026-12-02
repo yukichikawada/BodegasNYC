@@ -107,3 +107,33 @@ nonisolated extension AppCopy {
         return CopyString(kind: .value, text: parts.joined(separator: ", "))
     }
 }
+
+// MARK: - The month-end card (#221 PR 3, design DS6, D6)
+
+nonisolated extension AppCopy {
+    /// The month-end card's fixed string.
+    nonisolated enum RecapCard: CaseIterable, Hashable, Sendable {
+        /// The card's action: opens Your Walks on Recap at the month and
+        /// plays it.
+        case playRecap
+
+        var copy: CopyString {
+            switch self {
+            case .playRecap: CopyString(kind: .label, text: "Play Recap")
+            }
+        }
+    }
+
+    /// The card's title (D6): "October is in.".
+    static func recapCardTitle(_ month: RecapMonth) -> CopyString {
+        CopyString(kind: .title, text: month.first.noon.formatted(walkDateStyle.month(.wide)) + " is in.")
+    }
+
+    /// The card's body with the month's real numbers (DS6): "22 days
+    /// walked, 312 new blocks. Watch the month fill in."; "1 day walked, 1
+    /// new block.".
+    static func recapCardBody(daysWalked: Int, newBlocks: Int) -> CopyString {
+        let counts = recapDaysWalked(daysWalked).text + ", " + walkMonthNewBlocks(newBlocks).text
+        return CopyString(kind: .body, text: counts + ". Watch the month fill in.")
+    }
+}

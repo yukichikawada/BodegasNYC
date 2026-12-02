@@ -49,6 +49,8 @@ extension MapScreenView {
                 .onChange(of: streetsWalkedViewModel?.showsWalkedOverlay) { refreshWalkedOverlay(proxy) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     streetsWalkedViewModel?.sceneActivityChanged(isActive: phase == .active, scene: streetsSceneToken)
+                    // The month-end card is judged again (#221 eng E12).
+                    if phase == .active { streetsWalkedViewModel?.evaluateRecapOffer() }
                 }
                 .sheet(item: $streetsSheet, onDismiss: streetsSheetDidDismiss) { sheet in
                     if let streetsWalkedViewModel {
@@ -61,6 +63,8 @@ extension MapScreenView {
                                 streetsSheet = nil
                             }
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
+                        case .yourWalksRecap(let month): // the month-end card's Play Recap (#221)
+                            YourWalksSheet(viewModel: streetsWalkedViewModel, opening: .recap(month))
                         case .importHistory: historyImportSheet(streetsWalkedViewModel)
                         }
                     }
@@ -154,9 +158,12 @@ extension MapScreenView {
 /// The Streets Walked sheets (#170): one presentation, so Your Blocks
 /// and Your Walks never compete, and the intro's gate reads one flag. An
 /// import (#180 design D1) takes the same slot, replacing either (D8).
-enum StreetsSheet: Identifiable {
+/// The month-end card's Play Recap opens Your Walks on Recap at its month
+/// (#221 PR 3).
+enum StreetsSheet: Identifiable, Hashable {
     case yourBlocks
     case yourWalks
+    case yourWalksRecap(RecapMonth)
     case importHistory
 
     var id: Self { self }

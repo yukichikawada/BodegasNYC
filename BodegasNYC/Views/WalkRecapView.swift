@@ -35,6 +35,8 @@ struct WalkRecapView: View {
     /// the picture's cap leaves it on screen.
     @State private var columnChrome: CGFloat = 0
     @State private var monthRowHeight: CGFloat = 0
+    /// Play Recap under VoiceOver opens on the totals with focus on "Day" (#221 DS6).
+    @AccessibilityFocusState private var isDayFocused: Bool
 
     static let pageInset: CGFloat = 16
     static let minimumPictureHeight: CGFloat = 200
@@ -88,7 +90,19 @@ struct WalkRecapView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { session.playback.pause() }
         }
-        .onDisappear { session.playback.pause() }
+        .onChange(of: AutoplayKey(month: month.month, phase: phase), initial: true) {
+            // The month-end card's Play Recap (#221 DS6).
+            if session.autoplayIfReady(month, phase: phase) == .focusDay { isDayFocused = true }
+        }
+        .onDisappear {
+            session.playback.pause()
+            session.dropAutoplay()
+        }
+    }
+
+    private struct AutoplayKey: Equatable {
+        let month: RecapMonth
+        let phase: WalkRecapState.Phase
     }
 
     /// What one render of the page shows.
@@ -244,6 +258,7 @@ struct WalkRecapView: View {
             isAdjustable: page.canPlay,
             step: { session.playback.step(by: $0) }
         ))
+        .accessibilityFocused($isDayFocused)
         .overlayPreferenceValue(RecapPlaySlot.self) { anchor in
             GeometryReader { proxy in
                 if let anchor {

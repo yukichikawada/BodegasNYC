@@ -135,8 +135,11 @@ extension StreetsWalkedViewModel {
             await loadWalksHistory()
             return
         }
+        // The month-end card's fresh read after a month end (#221 eng E12).
+        if await readHistoryForRecapOffer() { return }
         guard walksHistory == nil, hasHistory, !rewind.availabilityReadAttempted else { return }
         rewind.availabilityReadAttempted = true
+        let start = recapReadStart()
         let generation = matcher.generation
         let outcome: BlockMatchingActor.HistoryOutcome
         if let read = rewind.readHistory {
@@ -146,6 +149,7 @@ extension StreetsWalkedViewModel {
         }
         guard matcher.generation == generation, case .ready(let history) = outcome else { return }
         if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
+        recapHistoryLanded(readStart: start)
     }
 
     private var rewindToday: WalkedDayKey { WalkedDayKey(date: rewind.clock()) }

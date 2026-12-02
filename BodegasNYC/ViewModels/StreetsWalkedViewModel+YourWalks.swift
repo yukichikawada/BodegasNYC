@@ -21,6 +21,7 @@ extension StreetsWalkedViewModel {
     /// state. A read that a Clear History overtook is dropped: the Clear
     /// reads again itself.
     func loadWalksHistory() async {
+        let start = recapReadStart() // the month-end card's freshness (#221)
         let generation = matcher.generation
         let outcome = await matcher.history()
         guard matcher.generation == generation else { return }
@@ -29,6 +30,7 @@ extension StreetsWalkedViewModel {
             walksHistoryFailed = false
             if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
             rewindHistoryRead() // a new version or walk day rebuilds Rewind (#220)
+            recapHistoryLanded(readStart: start) // the month-end card's month (#221 PR 3)
         case .failed:
             walksHistoryFailed = true
         case .unavailable:
