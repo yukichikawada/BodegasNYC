@@ -27,7 +27,9 @@ final class FloatingButtonsUITests: XCTestCase {
         app.launchArguments += [
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", "YES",
-            "-firstRun.hasSeenStreetsWalkedIntro", "YES"
+            "-firstRun.hasSeenStreetsWalkedIntro", "YES",
+            // Recording off: the persisted intent outlives a run on the pinned device (#227).
+            "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
         app.launch()
         return app
