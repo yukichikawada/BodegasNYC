@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // file already waiting is never swept.
         let waiting = Set([sharedWalkInbox.pendingHistoryFile?.url].compactMap(\.self))
         Task.detached { WalkHistoryTransfer.sweepInbox(keeping: waiting) }
+        // Recap videos a completed share left behind (#221 eng E11).
+        Task.detached { WalkRecapVideoFiles.sweep() }
         setUpStreetsWalked(
             container: Self.makeStreetsWalkedContainer(),
             backend: Self.makeWalkLocationBackend(),

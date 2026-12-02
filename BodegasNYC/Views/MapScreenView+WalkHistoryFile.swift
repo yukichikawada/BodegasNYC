@@ -92,7 +92,7 @@ extension MapScreenView {
                 Button(AppCopy.cancelAction.copy.text, role: .cancel) {}
             }
             .background {
-                WalkHistoryFilePresenter(export: $historyExport.sharing) { export, completed in
+                FileSharePresenter(item: $historyExport.sharing) { export, completed in
                     Task { await streetsWalkedViewModel?.historyExportFinished(export, completed: completed) }
                 }
                 .frame(width: 0, height: 0)

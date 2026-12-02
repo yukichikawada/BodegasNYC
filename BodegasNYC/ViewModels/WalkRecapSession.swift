@@ -30,6 +30,8 @@ final class WalkRecapSession {
     private(set) var selected: RecapMonth?
     private(set) var state = WalkRecapState()
     let playback: WalkRecapPlayback
+    /// Share Video's render and file (PR 2).
+    let video: WalkRecapVideoMaker
     /// The tab's picture as last drawn, and which picture and presentation
     /// it is, so a new month's map never shows as current before it is drawn.
     private(set) var shown: Shown?
@@ -77,7 +79,8 @@ final class WalkRecapSession {
         isVoiceOverRunning: @escaping () -> Bool = { UIAccessibility.isVoiceOverRunning },
         clock: any Clock<Duration> = ContinuousClock(),
         snapshotTimeout: Duration = SharedWalkCard.snapshotTimeout,
-        pinTimeout: Duration = SharedWalkCard.snapshotTimeout
+        pinTimeout: Duration = SharedWalkCard.snapshotTimeout,
+        video: WalkRecapVideoMaker = WalkRecapVideoMaker()
     ) {
         selected = month
         cardMonth = fromCard ? month : nil
@@ -89,6 +92,7 @@ final class WalkRecapSession {
         self.snapshotTimeout = snapshotTimeout
         self.pinTimeout = pinTimeout
         playback = WalkRecapPlayback(clock: clock)
+        self.video = video
     }
 
     /// The Recap tab with the view model's history, MapKit's (or the UI-test
@@ -101,7 +105,8 @@ final class WalkRecapSession {
                 await viewModel?.recapLayers(month, history: history)
             },
             recordPlayed: { [weak viewModel] fromCard in viewModel?.recapPlayed(fromCard: fromCard) },
-            fromCard: fromCard
+            fromCard: fromCard,
+            video: WalkRecapVideoMaker(recordShared: { [weak viewModel] in viewModel?.recapVideoShared() })
         )
     }
 
@@ -159,7 +164,8 @@ final class WalkRecapSession {
         }
         guard phase == .ready else { return .none }
         autoplay = nil
-        guard month.hasNewBlocks, !playback.isPlaying else { return .none }
+        // Never over a video being made (#221 PR 2).
+        guard month.hasNewBlocks, !playback.isPlaying, video.making == nil else { return .none }
         if isVoiceOverRunning() { return .focusDay }
         togglePlay(month.month, fromCard: true)
         return playback.isPlaying ? .played : .none
@@ -168,6 +174,17 @@ final class WalkRecapSession {
     /// Leaving the tab drops Play Recap's intent (DS6).
     func dropAutoplay() {
         autoplay = nil
+    }
+
+    /// Share Video (DS5): playback pauses and the whole month's video is
+    /// made for the request on show.
+    func shareVideo(_ request: WalkRecapRequest, month: WalkRecapMonth) {
+        guard let picture = state.readyPicture(for: request), month.hasNewBlocks else { return }
+        playback.pause()
+        // An autoplay intent still pending is spent: Share Video is the
+        // person's own choice (DS5).
+        autoplay = nil
+        video.start(request, picture: picture, month: month)
     }
 
     /// Makes the picture for `request` (E5, DS5): the month's layers, then

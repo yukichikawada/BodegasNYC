@@ -114,18 +114,21 @@ extension WalkRecapView {
         .accessibilityIdentifier("recap.play")
     }
 
-    /// The lines after the play row. A month with no new block says why
-    /// nothing plays (design D3, DS5); PR 2's privacy lines and Share Video
-    /// bar join it, the line moving directly above the button.
-    @ViewBuilder
+    /// The privacy lines after the play row, before Share Video in reading
+    /// order (DS3 item 5, DS8): line 2's second sentence only when the
+    /// month has a bodega you added. A month with no new block says why
+    /// nothing plays directly above the button (`shareControls`).
     func lines(_ page: RecapPage) -> some View {
-        if page.phase == .ready, !page.month.hasNewBlocks {
-            Text(AppCopy.Recap.noNewBlocks.copy.text)
-                .font(.footnote)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("recap.noNewBlocks")
+        let lines = AppCopy.recapVideoPrivacyLines(hasBodegasAdded: (page.picture?.bodegasAdded ?? 0) > 0)
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(lines, id: \.text) { line in
+                Text(line.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("recap.privacy")
     }
 }

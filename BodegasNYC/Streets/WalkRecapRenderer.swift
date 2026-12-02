@@ -58,14 +58,28 @@ nonisolated enum WalkRecapRenderer {
         format.preferredRange = .standard
         let size = part == .map ? mapSize : frameSize
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let mapRect = CGRect(origin: .zero, size: mapSize)
-            drawMap(scene, presentation, in: mapRect, context: context.cgContext)
-            guard part == .frame else { return }
-            let band = CGRect(x: 0, y: mapSize.height, width: frameSize.width, height: bandHeight)
-            SharedWalkCard.bandColor.setFill()
-            context.fill(band)
-            drawBand(text, in: band)
+            draw(scene, presentation, text: text, part: part, in: context.cgContext)
         }
+    }
+
+    /// Draws `presentation` of `scene` into `context`, which is the current
+    /// UIKit context, in points with a top-left origin: the picture's
+    /// drawing, and the video's into a pixel buffer (#221 eng E10), so the
+    /// two never drift.
+    static func draw(
+        _ scene: WalkRecapScene,
+        _ presentation: WalkRecapPresentation,
+        text: WalkRecapText,
+        part: Part,
+        in context: CGContext
+    ) {
+        let mapRect = CGRect(origin: .zero, size: mapSize)
+        drawMap(scene, presentation, in: mapRect, context: context)
+        guard part == .frame else { return }
+        let band = CGRect(x: 0, y: mapSize.height, width: frameSize.width, height: bandHeight)
+        context.setFillColor(SharedWalkCard.bandColor.cgColor)
+        context.fill(band)
+        drawBand(text, in: band)
     }
 
     /// The tab's picture, drawn off the main actor (eng E7) at `scale`.

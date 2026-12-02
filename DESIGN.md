@@ -1019,6 +1019,32 @@ surface and "My Bodegas" on it is the Shared picture's recorded exception, both 
 only; its type is fixed and ignores the sender's Dynamic Type, appearance and Increase Contrast. The
 tab shows the map part only; the video (PR 2) writes the whole frame.
 
+**Recap video and Share Video** (`WalkRecapVideo`, `WalkRecapVideoMaker`, `WalkRecapView+Share.swift`,
+#221 PR 2, eng E10, E11, E15, E16, design DS3 items 5 and 6, DS5, DS7, DS8): the recap frame as a
+video, the second exported medium after the Shared picture, under the same exception. H.264 `.mp4`,
+1080 x 1920, 30 fps, no audio, tagged Rec. 709; min(8, N + 1) s of the month's steps, each the same
+share, then 2 s holding the totals; always the whole month, wherever the thumb is. On the tab, after
+the play row: four privacy lines in `.subheadline` `.primary`, 12pt apart ("The video shows the blocks
+you walked this month and the day each one was new."; "Blocks you walked before show too, where
+they're on the map." with "So do bodegas you added." only when the month has one; "Where you walk most
+can show where you live."; Share a Walk's "Anyone who gets it can pass it on. It can't be taken
+back."), then Share Video, `.borderedProminent`, `.controlSize(.large)`, full width, in a bottom
+`safeAreaInset` on the sheet's ground, moving to the end of the scroll when the pinned bar would
+leave under 200pt to read (in compact height it ends the trailing column). The picture's cap leaves
+the pinned bar out of the height it keeps on screen. Directly above the button, in `.footnote`
+`.primary`, the one line that applies: "No new blocks this month. Nothing to play." (the button
+disabled, the line its VoiceOver hint) or "The video didn't come out. Try again." after a failed
+render or the app leaving the foreground mid-render. Making the video pauses playback and disables
+the chevrons, Play and the slider; the bar shows a linear determinate progress bar over "Making the
+video…" and a full-width `.bordered` Cancel; Cancel, a month change, a new history version, signing
+in or out, leaving the tab or closing the sheet ends it with no line. The finished file, "Walks,
+October 2026.mp4" (the current month by its dates), goes to the system share sheet, whose header
+reads the same; the tab stays as it was, no toast, and VoiceOver focus returns to Share Video; Clear
+History closes the sheet. VoiceOver: Share Video's hint "Shares the whole month."; the failure line
+is announced once; "Video ready." only when focus was on Cancel. Saving to Photos is the share
+sheet's own Save Video, offered because the app carries the add-only Photos key; the app itself
+never asks for Photos.
+
 **Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the map's floating Streets Walked button while it shows its symbol face, no history and no recording, #213 PR 2, which retired the menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives on the map, bottom corner. Recording is under Settings, the gear." in `textMuted` (#213 DS7); `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the Settings menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the floating Streets Walked button after a manual close (the Settings gear when the button is hidden for room, #213 PR 3). Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
 
 **Walk history file** (#180, `MapScreenView+WalkHistoryFile.swift`, `MapScreenView+WalkHistoryImport.swift`,
