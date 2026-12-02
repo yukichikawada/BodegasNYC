@@ -47,7 +47,10 @@ def ui_tests(tests):
     def walk(node, in_ui):
         in_ui = in_ui or node.get("name") == UI_BUNDLE
         if node.get("nodeType") == "Test Case" and in_ui:
-            found.append((node["nodeIdentifier"], node.get("durationInSeconds", 0.0), node.get("result", "")))
+            # A test run once per UI configuration (the launch tests) has an "Arguments" child per run.
+            runs = [c for c in node.get("children", []) if c.get("nodeType") == "Arguments"]
+            duration = sum(c.get("durationInSeconds", 0.0) for c in runs) if runs else node.get("durationInSeconds", 0.0)
+            found.append((node["nodeIdentifier"], duration, node.get("result", ""), max(1, len(runs))))
         for child in node.get("children", []):
             walk(child, in_ui)
 
@@ -117,9 +120,9 @@ def main(argv):
     by_title = collections.Counter()
     title_counts = collections.Counter()
     failed = []
-    for test_id, duration, result in tests:
+    for test_id, duration, result, run_count in tests:
         cls = test_id.split("/", 1)[0]
-        per_class[cls][0] += 1
+        per_class[cls][0] += run_count
         per_class[cls][1] += duration
         if result and result != "Passed":
             failed.append(f"{test_id} ({result})")
@@ -142,8 +145,8 @@ def main(argv):
                 timeline(run.get("activities", []))
                 print()
 
-    total = sum(d for _, d, _ in tests)
-    print(f"{len(tests)} UI tests, {total:.0f} s")
+    total = sum(t[1] for t in tests)
+    print(f"{sum(t[3] for t in tests)} UI tests, {total:.0f} s")
     if failed:
         print("not passed:", ", ".join(failed))
     print()
