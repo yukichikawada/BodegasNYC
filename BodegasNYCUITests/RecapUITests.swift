@@ -106,7 +106,7 @@ final class RecapUITests: XCTestCase {
         XCTAssertTrue(previous.isEnabled)
         previous.tap()
         XCTAssertTrue(month.waitUntil(label: "August 2026", timeout: 5), "the chevron did not step back")
-        XCTAssertFalse(previous.isEnabled, "Previous Month is enabled at the first month")
+        XCTAssertTrue(staysFalse(for: 1) { previous.isEnabled }, "Previous Month is enabled at the first month")
         XCTAssertTrue(app.buttons["Next Month"].isEnabled)
 
         app.buttons["Done"].tap()
@@ -135,7 +135,7 @@ final class RecapUITests: XCTestCase {
         XCTAssertTrue(play.waitUntilExists(timeout: 10), "Recap has no Play button")
         XCTAssertTrue(play.waitUntilEnabled(timeout: 20), "Play never enabled: the picture was not made")
 
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
         // Let the rotation's layout settle before reading frames.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         let month = app.staticTexts["recap.month"]
@@ -159,12 +159,7 @@ final class RecapUITests: XCTestCase {
         play.tap()
         XCTAssertTrue(play.waitUntil(label: "Play", timeout: 3), "Pause did not become Play in landscape")
 
-        XCUIDevice.shared.orientation = .portrait
-        let upright = waitUntil("the window to be upright", timeout: 5) {
-            let frame = app.windows.firstMatch.frame
-            return frame.height > frame.width
-        }
-        XCTAssertTrue(upright, "the device did not come back to portrait")
+        XCTAssertTrue(rotate(app, to: .portrait), "the device did not come back to portrait")
     }
 
     /// protects=#221 PR 2 end to end (DS3 items 5 and 6, DS5, DS8): the privacy lines show above Share Video;
@@ -196,7 +191,8 @@ final class RecapUITests: XCTestCase {
         let sheet = app.otherElements["ActivityListView"]
         let title = app.staticTexts["Walks, October 2026"]
         XCTAssertTrue(waitUntil("a share sheet", timeout: 30) { sheet.exists || title.exists }, "no share sheet opened")
-        XCTAssertFalse(app.descendants(matching: .any)["recap.videoFailed"].exists, "the video failed")
+        let failed = app.descendants(matching: .any)["recap.videoFailed"]
+        XCTAssertTrue(staysFalse(for: 1) { failed.exists }, "the video failed")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "recap-share-sheet"
         shot.lifetime = .keepAlways

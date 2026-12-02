@@ -55,7 +55,8 @@ final class FloatingButtonsUITests: XCTestCase {
         button.tap()
         let headline = app.staticTexts["The blocks you walk, drawn in."]
         XCTAssertTrue(headline.waitUntilExists(timeout: 5), "the button did not open the intro")
-        XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.0"].exists, "the button opened Your Blocks")
+        let yourBlocksRow = app.descendants(matching: .any)["yourBlocks.row.0"]
+        XCTAssertTrue(staysFalse(for: 1) { yourBlocksRow.exists }, "the button opened Your Blocks")
         app.buttons["Not Now"].tap()
         XCTAssertTrue(headline.waitUntilGone(timeout: 5), "Not Now left the intro up")
     }
@@ -125,10 +126,10 @@ final class FloatingButtonsUITests: XCTestCase {
     @MainActor
     func testLandscapeKeepsBothButtonsBesideTheCard() throws {
         let app = launch(["-UITestBodegaFailures", "2"])
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer { _ = rotate(app, to: .portrait) }
         let retry = app.buttons["Retry"].firstMatch
         XCTAssertTrue(retry.waitUntilExists(timeout: 20), "the load-failed card never showed")
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
         let locateMe = app.buttons[Self.locateMeID]
         let streets = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(locateMe.waitUntilExists(timeout: 10), "no Locate Me in landscape")

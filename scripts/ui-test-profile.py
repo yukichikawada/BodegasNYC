@@ -18,6 +18,8 @@ XCUITest bookkeeping between steps. Kinds:
   waits   "Waiting ...": waitForExistence, predicate expectations and the
           shared helpers in BodegasNYCUITests/UITestWaits.swift
   taps    "Tap ...": find, synthesize, then wait for the app to idle
+  holds   "Checking for N s that ...": staysFalse, a negative check held
+          for a fixed window after a wait that returned at once
   gesture swipes, drags, typing, presses, orientation changes
   setup   "Start Test", "Set Up", "Tear Down"
   other   reads (labels, frames, existence checks), attachments, the rest
@@ -27,6 +29,7 @@ Uses `xcrun xcresulttool get test-results` only: read-only on the bundle.
 
 import collections
 import json
+import re
 import os
 import subprocess
 import sys
@@ -65,6 +68,8 @@ def kind(title):
         return "launch"
     if title.startswith("Waiting "):
         return "waits"
+    if re.match(r"Checking for [0-9.]+s that ", title):
+        return "holds"
     if title.startswith(("Tap ", "Double tap ")):
         return "taps"
     if title.startswith(("Swipe ", "Type ", "Press ", "Drag ", "Setting device", "Set device")):
@@ -149,6 +154,7 @@ def profile(bundle, wanted, show_titles):
     by_title = collections.Counter()
     title_counts = collections.Counter()
     failed = []
+    matched = set()
     for test_id, duration, result, run_count in tests:
         cls = test_id.split("/", 1)[0]
         per_class[cls][0] += run_count
@@ -170,10 +176,15 @@ def profile(bundle, wanted, show_titles):
                 by_title[title_key(title)] += nxt - act["startTime"]
                 title_counts[title_key(title)] += 1
             if wanted and matches(test_id, wanted):
+                matched.update(w for w in wanted if matches(test_id, [w]))
                 print(f"== {test_id}  {duration:.1f} s  {result}")
                 timeline(run.get("activities", []))
                 print()
 
+    unmatched = [w for w in wanted if w not in matched]
+    if unmatched:
+        # A merged test's old name is an activity inside it now, not a test (#236).
+        print("no test matches: " + ", ".join(unmatched), file=sys.stderr)
     total = sum(t[1] for t in tests)
     print(f"{sum(t[3] for t in tests)} UI tests, {total:.0f} s")
     if failed:
@@ -185,7 +196,7 @@ def profile(bundle, wanted, show_titles):
     print()
     print(f"{'kind':<8} {'count':>6} {'seconds':>8} {'each':>6} {'share':>6}")
     kinds_total = sum(by_kind.values()) or 1
-    for name in ["launch", "waits", "taps", "gesture", "setup", "other"]:
+    for name in ["launch", "waits", "holds", "taps", "gesture", "setup", "other"]:
         count, seconds = kind_counts[name], by_kind[name]
         each = seconds / count if count else 0
         print(f"{name:<8} {count:>6} {seconds:>8.1f} {each:>6.2f} {seconds / kinds_total:>6.0%}")

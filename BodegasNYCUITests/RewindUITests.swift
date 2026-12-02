@@ -76,7 +76,7 @@ final class RewindUITests: XCTestCase {
             },
             "Previous Day left the value at \"\(day.value as? String ?? "")\""
         )
-        XCTAssertFalse(pin.exists, "a bodega pin came back while Rewind is still open")
+        XCTAssertTrue(staysFalse(for: 1) { pin.exists }, "a bodega pin came back while Rewind is still open")
 
         app.buttons["Close Rewind"].tap()
         XCTAssertTrue(day.waitUntilGone(timeout: 5), "Close left the Rewind card up")

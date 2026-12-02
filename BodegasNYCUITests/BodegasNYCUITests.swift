@@ -79,7 +79,7 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start Recording"].exists, "the intro has no Start Recording")
         notNow.tap()
         XCTAssertTrue(headline.waitUntilGone(timeout: 5), "Not Now left the intro up")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "Not Now raised an alert")
+        XCTAssertTrue(staysFalse(for: 1) { app.alerts.firstMatch.exists }, "Not Now raised an alert")
 
         let button = app.buttons["map.streetsWalked"]
         XCTAssertTrue(button.waitUntilExists(timeout: 10), "the floating Streets Walked button never appeared")
@@ -220,7 +220,7 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(failureBody.waitUntilExists(timeout: 10), "failed photo shows no failure body")
         let retry = app.buttons["Retry"]
         XCTAssertTrue(retry.exists, "failed photo shows no Retry")
-        XCTAssertFalse(app.images["Photo 3 of 3"].exists, "failed photo shows an image")
+        XCTAssertTrue(staysFalse(for: 1) { app.images["Photo 3 of 3"].exists }, "failed photo shows an image")
 
         retry.tap()
         XCTAssertTrue(app.images["Photo 3 of 3"].waitUntilExists(timeout: 10), "Retry did not reload the photo")
@@ -300,7 +300,8 @@ final class BodegasNYCUITests: XCTestCase {
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
         XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "yesterday never became a walked day")
         XCTAssertTrue(yesterday.label.contains(", 1 block, 1 new, "), "yesterday reads \"\(yesterday.label)\"")
-        XCTAssertFalse(app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 2))"].exists, "a day without walks is a button")
+        let unwalked = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 2))"]
+        XCTAssertTrue(staysFalse(for: 1) { unwalked.exists }, "a day without walks is a button")
 
         yesterday.tap()
         let map = app.descendants(matching: .any)["Map of this day's walk."].firstMatch
@@ -500,7 +501,8 @@ final class BodegasNYCUITests: XCTestCase {
 
         let reason = app.staticTexts["No blocks counted on these days."]
         XCTAssertTrue(reason.waitUntilExists(timeout: 5), "the empty range shows no reason line")
-        XCTAssertFalse(app.buttons["shareWalk.share"].isEnabled, "an empty range can be shared")
+        let share = app.buttons["shareWalk.share"]
+        XCTAssertTrue(staysFalse(for: 1) { share.isEnabled }, "an empty range can be shared")
         XCTAssertFalse(picture.exists, "an empty range still shows a picture")
     }
 
@@ -604,7 +606,9 @@ final class BodegasNYCUITests: XCTestCase {
             app.staticTexts["Only add a file of your own walks."].firstMatch.exists,
             "the preview does not say the file should be your own walks (#203)"
         )
-        XCTAssertFalse(app.navigationBars["Streets Walked"].exists, "the intro presented over the opened file")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.navigationBars["Streets Walked"].exists }, "the intro presented over the opened file"
+        )
 
         let add = app.buttons["historyImport.add"].firstMatch
         XCTAssertTrue(add.waitUntilExists(timeout: 5), "the preview has no Add Walks")

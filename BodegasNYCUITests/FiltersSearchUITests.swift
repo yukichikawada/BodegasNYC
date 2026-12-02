@@ -83,11 +83,11 @@ final class FiltersSearchUITests: XCTestCase {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         // Restored before any assertion can throw: a device left in landscape
         // fails the Streets Walked intro and photo viewer tests.
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer { _ = rotate(app, to: .portrait) }
         XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 20), "the map never appeared")
         assertNoModeSwitch(app, "AX5 portrait")
 
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "AX5: the window never settled in landscape")
         XCTAssertTrue(app.buttons["Filters"].firstMatch.waitUntilExists(timeout: 10), "AX5 landscape: no Filters")
         // Scoped to the bar, where `figure.walk` no longer appears (#213 DS3).
         let bar = app.navigationBars.firstMatch
@@ -180,7 +180,8 @@ final class FiltersSearchUITests: XCTestCase {
             app.staticTexts["Nothing called \u{201C}zaragoza.\u{201D}"].exists,
             "the map card's title is not the search-miss copy"
         )
-        XCTAssertFalse(app.buttons["Clear Filters"].exists, "the search-miss card offers Clear Filters")
+        let clearFilters = app.buttons["Clear Filters"]
+        XCTAssertTrue(staysFalse(for: 1) { clearFilters.exists }, "the search-miss card offers Clear Filters")
         clearSearch.tap()
 
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 5), "Clear Search did not bring the pin back")
@@ -198,7 +199,7 @@ final class FiltersSearchUITests: XCTestCase {
         let title = app.staticTexts["Couldn't reach the map."]
         XCTAssertTrue(title.waitUntilExists(timeout: 20), "a failed load showed no load-failed card")
         XCTAssertTrue(app.staticTexts["Try again in a second."].exists, "the load-failed card has no body")
-        XCTAssertFalse(app.buttons["Dismiss"].exists, "the load-failed card can be closed")
+        XCTAssertTrue(staysFalse(for: 1) { app.buttons["Dismiss"].exists }, "the load-failed card can be closed")
         XCTAssertFalse(pin(app).exists, "a failed load drew the pin")
 
         let retry = app.buttons["Retry"].firstMatch

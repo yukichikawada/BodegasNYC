@@ -22,8 +22,8 @@
 #                         (~30 s of UI testing). See CLAUDE.md for when a
 #                         subset is enough.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
-#   1200s / 20min with --ui: the 44 UI tests alone took about 610 s on
-#   2026-12-01) too. The first run after build/dd is cold
+#   1200s / 20min with --ui: a cold build takes about 7 minutes before
+#   testing starts, then the UI tests about 265 s) too. The first run after build/dd is cold
 #   (fresh checkout, worktree, toolchain change) compiles every package and
 #   takes about 7 minutes before testing starts; pass 900 for that one on a
 #   unit-only run (the --ui default of 1200 already covers it).

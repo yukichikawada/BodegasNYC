@@ -130,7 +130,7 @@ final class SharedWalkUITests: XCTestCase {
         let message = app.staticTexts["sharedWalk.message"].firstMatch
         XCTAssertTrue(message.waitUntilExists(timeout: 30), "the sheet never showed a line")
         XCTAssertEqual(message.label, "This link couldn't be opened. Ask them to send it again.")
-        XCTAssertFalse(app.buttons["Update"].exists, "a damaged link offers Update")
+        XCTAssertTrue(staysFalse(for: 1) { app.buttons["Update"].exists }, "a damaged link offers Update")
         XCTAssertFalse(sharedWalkMap(app).exists, "a damaged link shows a map")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(message.waitUntilGone(timeout: 5), "Done left the sheet up")

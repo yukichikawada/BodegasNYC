@@ -203,6 +203,7 @@ final class SettingsMenuUITests: XCTestCase {
 
         openSettings(app)
         XCTAssertTrue(row(app, "Start Recording").exists, "the gear does not offer Start Recording after Stop")
-        XCTAssertFalse(row(app, "Stop Recording").exists, "the gear still offers Stop Recording")
+        let stopRow = row(app, "Stop Recording")
+        XCTAssertTrue(staysFalse(for: 1) { stopRow.exists }, "the gear still offers Stop Recording")
     }
 }
