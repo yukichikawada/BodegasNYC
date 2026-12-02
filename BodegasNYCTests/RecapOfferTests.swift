@@ -62,7 +62,8 @@ struct RecapOfferTests {
     private func makeHarness(
         now: Date,
         fixes: [WalkedPointSnapshot],
-        defaults: UserDefaults? = nil
+        defaults: UserDefaults? = nil,
+        beforeFirstPass: (StreetsWalkedViewModel, Harness.Clock) -> Void = { _, _ in }
     ) async throws -> Harness {
         let container = try makeInMemoryModelContainer()
         let scratch = UserDefaults(suiteName: "RecapOfferTests.\(UUID().uuidString)")
@@ -93,6 +94,7 @@ struct RecapOfferTests {
         viewModel.recapOffer.clock = { clock.now }
         // The launch's scene activation, as `MapScreenView` does it.
         viewModel.evaluateRecapOffer()
+        beforeFirstPass(viewModel, clock)
         if !fixes.isEmpty {
             try F.seed(fixes, in: container.mainContext)
             await viewModel.refreshWalkedBlocks()
@@ -200,6 +202,85 @@ struct RecapOfferTests {
         viewModel.evaluateRecapOffer()
         await viewModel.refreshWalkedBlocks()
         #expect(reads == 1)
+    }
+
+    /// protects=E12 when the fresh read fails: no card is judged on the
+    /// stale read, the failed read is not retried every pass, and the next
+    /// history read that lands (Your Walks opening) offers the month;
+    /// fails_when=a failed read leaves the old month's card or the stale
+    /// counts up, reads repeat each pass, or a later read never offers it;
+    /// no_claim=why a read fails (a stub returns `.failed`).
+    @Test func aFailedFreshReadOffersNothingUntilAReadLands() async throws {
+        let harness = try await makeHarness(now: K.newYork(2026, 10, 31, 20), fixes: Self.sep20 + Self.oct10)
+        let viewModel = harness.viewModel
+        #expect(viewModel.recapCardOffer?.month == Self.september)
+        var reads = 0
+        viewModel.recapOffer.readHistory = {
+            reads += 1
+            return .failed
+        }
+        try F.seed(Self.oct31Late, in: harness.container.mainContext)
+        harness.clock.now = K.newYork(2026, 11, 2, 9)
+        viewModel.evaluateRecapOffer()
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 1)
+        #expect(viewModel.recapCardOffer == nil)
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 1 && viewModel.recapCardOffer == nil)
+
+        await viewModel.loadWalksHistory()
+        let offer = try #require(viewModel.recapCardOffer)
+        #expect(offer.month == Self.october && offer.newBlocks == 2)
+    }
+
+    /// protects=E12's freshness is stamped at the read's start: a read that
+    /// starts at 3:59:30 a.m. on November 1 (September the last finished
+    /// month) and lands after 4:00 does not count for October, so October
+    /// waits for one more read, which then offers it with all its walks;
+    /// fails_when=a read begun before the month ended judges the new month;
+    /// no_claim=how long real reads take (the stub moves the clock).
+    @Test func aReadThatSpansFourAmIsNotFreshForTheNewMonth() async throws {
+        var reads = 0
+        let harness = try await makeHarness(
+            now: K.newYork(2026, 11, 1, 3, 59, 30),
+            fixes: Self.sep20 + Self.oct10
+        ) { viewModel, clock in
+            let matcher = viewModel.matcher
+            viewModel.recapOffer.readHistory = {
+                reads += 1
+                let outcome = await matcher.history()
+                clock.now = K.newYork(2026, 11, 1, 4, 5)
+                return outcome
+            }
+        }
+        let viewModel = harness.viewModel
+        #expect(reads == 1)
+        #expect(viewModel.recapOffer.finishedMonth == Self.october)
+        #expect(viewModel.recapCardOffer == nil)
+
+        await viewModel.refreshWalkedBlocks()
+        #expect(reads == 2)
+        #expect(viewModel.recapCardOffer?.month == Self.october)
+    }
+
+    /// protects=finding 2 of QA: the map's body reads a kept offer; the
+    /// month's counts are built once per finished month and history
+    /// version, not on every read, and rebuilt when the history changes;
+    /// fails_when=each read rebuilds the month, or a new history version
+    /// keeps the old counts; no_claim=render counts in SwiftUI.
+    @Test func theOfferIsBuiltOncePerHistoryVersion() async throws {
+        let harness = try await makeHarness(now: K.newYork(2026, 11, 5, 12), fixes: Self.sep20 + Self.oct10)
+        let viewModel = harness.viewModel
+        let cache = viewModel.recapOffer.cache
+        for _ in 0 ..< 5 { _ = viewModel.recapCardOffer }
+        #expect(cache.builds == 1 && viewModel.recapCardOffer?.newBlocks == 1)
+
+        try F.seed(Self.oct31Late, in: harness.container.mainContext)
+        await viewModel.refreshWalkedBlocks()
+        await viewModel.loadWalksHistory()
+        #expect(viewModel.recapCardOffer?.newBlocks == 2)
+        _ = viewModel.recapCardOffer
+        #expect(cache.builds == 2)
     }
 
     // MARK: Lifetime (D4)

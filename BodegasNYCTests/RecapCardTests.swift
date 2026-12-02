@@ -12,6 +12,7 @@
 
 import Foundation
 import MapKit
+import Observation
 import Testing
 
 @testable import BodegasNYC
@@ -107,6 +108,44 @@ struct RecapCardTests {
 
         coordinator.bodegaWasSubmitted(try makeTestBodega(name: "Second"))
         #expect(coordinator.dropState != .none && !coordinator.isFirstAddSequenceActive)
+    }
+
+    /// protects=QA finding 1: a view that read the gate while it was false
+    /// is told when the first add is submitted (the camera move, before any
+    /// card), and one that read it while true is told when the card is
+    /// dismissed; fails_when=the gate's change is not observable at either
+    /// edge, so a recap card on screen stays up through the first add's
+    /// camera move and drop; no_claim=SwiftUI's own re-render (Observation
+    /// is what drives it).
+    @Test func theFirstAddGateIsObservedAtBothEdges() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "RecapCardTests.\(UUID().uuidString)"))
+        let clock = ManualClock()
+        let coordinator = AddCompletionCoordinator(
+            firstRunState: FirstRunState(userDefaults: defaults),
+            insert: { _ in },
+            moveCamera: { _ in },
+            setHighlighted: { _ in },
+            isVoiceOverRunning: { false },
+            announce: { _ in },
+            clock: clock
+        )
+        let started = Fired()
+        withObservationTracking { _ = coordinator.isFirstAddSequenceActive } onChange: { started.count += 1 }
+        coordinator.bodegaWasSubmitted(try makeTestBodega(name: "First"))
+        #expect(started.count == 1 && coordinator.firstAddCard == nil && coordinator.isFirstAddSequenceActive)
+
+        await advance(clock, by: AddCompletionCoordinator.settleFallback)
+        await advance(clock, by: AddCompletionCoordinator.cardDelay)
+        await advance(clock, by: AddCompletionCoordinator.clearDelay)
+        let ended = Fired()
+        withObservationTracking { _ = coordinator.isFirstAddSequenceActive } onChange: { ended.count += 1 }
+        #expect(coordinator.isFirstAddSequenceActive)
+        coordinator.dismissFirstAddCard()
+        #expect(ended.count == 1 && !coordinator.isFirstAddSequenceActive)
+    }
+
+    private final class Fired: @unchecked Sendable {
+        var count = 0
     }
 
     private func advance(_ clock: ManualClock, by duration: Duration) async {
@@ -221,6 +260,39 @@ struct RecapCardTests {
         left.dropAutoplay()
         #expect(left.autoplayIfReady(Self.october, phase: .ready) == .none)
         #expect(played.fromCard.isEmpty)
+    }
+
+    /// protects=DS6 and QA finding 3: switching Your Walks away from Recap
+    /// drops Play Recap's intent even when Recap never drew its view (a
+    /// history state when the sheet opened), so coming back does not
+    /// autoplay; switching to Recap keeps it; fails_when=the intent
+    /// survives a tab change; no_claim=the sheet's `onChange` wiring.
+    @Test func leavingRecapForAnotherTabDropsTheIntent() {
+        let played = Played()
+        let session = Self.session(fromCard: true, played: played)
+        YourWalksSheet.tabDidChange(to: .recap, recap: session)
+        #expect(session.autoplay == R.october)
+        YourWalksSheet.tabDidChange(to: .calendar, recap: session)
+        #expect(session.autoplay == nil)
+        #expect(session.autoplayIfReady(Self.october, phase: .ready) == .none && played.fromCard.isEmpty)
+
+        let progress = Self.session(fromCard: true, played: played)
+        YourWalksSheet.tabDidChange(to: .progress, recap: progress)
+        #expect(progress.autoplay == nil)
+    }
+
+    /// protects=the UI-test gate's argument parsing: on without the
+    /// fixtures, off under `-UITestFixtures`, on again with
+    /// `-UITestRecapCard`; fails_when=the card shows in the fixture suites
+    /// that assert on the bottom slot, or never in its own UI test, or a
+    /// Release-like launch hides it; no_claim=DEBUG only (the fixtures do
+    /// not exist in Release, where the function returns true).
+    @Test func theUITestGateParsesItsArguments() {
+        #expect(RecapOfferState.isEnabled(arguments: ["app"]))
+        #expect(RecapOfferState.isEnabled(arguments: ["app", "-UITestRecapCard"]))
+        #expect(!RecapOfferState.isEnabled(arguments: ["app", "-UITestFixtures", "-UITestWalkedDays"]))
+        #expect(RecapOfferState.isEnabled(arguments: ["app", "-UITestFixtures", "-UITestRecapCard"]))
+        #expect(RecapOfferState.isEnabledByDefault)
     }
 
     /// protects=DS6 under VoiceOver: nothing plays; the tab stays on the

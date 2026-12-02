@@ -91,18 +91,21 @@ final class AddCompletionCoordinator {
         )
     }
 
-    private(set) var dropState: DropState = .none
-    private(set) var firstAddCard: Bodega?
+    private(set) var dropState: DropState = .none {
+        didSet { updateFirstAddSequence() }
+    }
+    private(set) var firstAddCard: Bodega? {
+        didSet { updateFirstAddSequence() }
+    }
     private(set) var hapticTrigger = 0
 
     /// The first add's sequence is under way: from the submit, through the
     /// camera move and the drop, until its card is dismissed. The month-end
     /// card waits for all of it, not only the card (#221 eng E12), since the
-    /// card is `nil` during the camera move. Observed through `dropState`
-    /// and `firstAddCard`, which change at every step that changes this.
-    var isFirstAddSequenceActive: Bool {
-        firstAddCard != nil || (currentIsFirstAdd && dropState != .none)
-    }
+    /// card is `nil` during the camera move. Stored and observed, so a view
+    /// that read it while it was false re-renders at the submit (a computed
+    /// read that short-circuits never reaches `dropState`).
+    private(set) var isFirstAddSequenceActive = false
 
     /// Centres the map on the coordinate it's given (`cameraCenter(for:)`).
     /// Assigned once the owning view's state exists (`BrowseView` binds it
@@ -121,7 +124,9 @@ final class AddCompletionCoordinator {
     /// The add in progress: its bodega, whether it is the first, and the
     /// task waiting out its current step.
     @ObservationIgnored private var current: Bodega?
-    @ObservationIgnored private var currentIsFirstAdd = false
+    @ObservationIgnored private var currentIsFirstAdd = false {
+        didSet { updateFirstAddSequence() }
+    }
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var cardDismissTask: Task<Void, Never>?
     /// The bodega this coordinator last highlighted, so it only ever clears
@@ -305,6 +310,12 @@ final class AddCompletionCoordinator {
         current = nil
         currentIsFirstAdd = false
         task = nil
+    }
+
+    /// Writes only on a change, so observers see the two edges alone.
+    private func updateFirstAddSequence() {
+        let active = firstAddCard != nil || (currentIsFirstAdd && dropState != .none)
+        if active != isFirstAddSequenceActive { isFirstAddSequenceActive = active }
     }
 
     private func clearDrop(ifOwnedBy id: Bodega.ID) {

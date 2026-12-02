@@ -98,10 +98,18 @@ struct YourWalksSheet: View {
         .presentationBackground(Color(.systemGroupedBackground))
         .onAppear { viewModel.yourWalksDidOpen() }
         .onDisappear { viewModel.yourWalksDidClose() }
+        .onChange(of: tab) { _, new in Self.tabDidChange(to: new, recap: recap) }
         .onChange(of: content.walkedDays) { _, walked in
             // Clear History emptied the open day (DS8.3).
             path.removeAll { !walked.contains($0) }
         }
+    }
+
+    /// Leaving Recap drops Play Recap's intent (#221 DS6), also when Recap
+    /// showed a history state and never drew its view (which drops it on
+    /// disappearing too).
+    static func tabDidChange(to tab: Tab, recap: WalkRecapSession) {
+        if tab != .recap { recap.dropAutoplay() }
     }
 
     /// After a completed share, VoiceOver goes back to the entry button

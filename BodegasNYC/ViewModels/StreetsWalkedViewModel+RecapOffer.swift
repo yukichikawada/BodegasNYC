@@ -25,14 +25,45 @@ struct RecapOfferState {
     var clock: @MainActor () -> Date = { AppClock.now() }
     /// The fresh read; `nil` uses the matcher. Tests count reads through it.
     var readHistory: (@MainActor () async -> BlockMatchingActor.HistoryOutcome)?
+    /// The last offer computed and what it was computed from, so the map's
+    /// body reads a kept value and the month is rebuilt only when an input
+    /// changes. A reference, so filling it is not a change to observe.
+    let cache = RecapOfferCache()
 
     static let retiredMonthDefaultsKey = "recap.retiredMonth"
 
-    static var isEnabledByDefault: Bool {
+    static var isEnabledByDefault: Bool { isEnabled(arguments: CommandLine.arguments) }
+
+    /// On, except under `-UITestFixtures` without `-UITestRecapCard`.
+    static func isEnabled(arguments: [String]) -> Bool {
         #if DEBUG
-        if UITestFixtures.isEnabled { return CommandLine.arguments.contains(UITestFixtures.recapCardArgument) }
+        if arguments.contains(UITestFixtures.launchArgument) {
+            return arguments.contains(UITestFixtures.recapCardArgument)
+        }
         #endif
         return true
+    }
+}
+
+/// `RecapOfferState.cache`'s box: the inputs the kept offer was built from.
+final class RecapOfferCache {
+    struct Key: Equatable {
+        let month: RecapMonth
+        let historyVersion: Int
+    }
+
+    private(set) var key: Key?
+    private(set) var offer: RecapOffer?
+    /// Months built, for the tests.
+    private(set) var builds = 0
+
+    func offer(for key: Key, build: () -> RecapOffer?) -> RecapOffer? {
+        if key != self.key {
+            self.key = key
+            offer = build()
+            builds += 1
+        }
+        return offer
     }
 }
 
@@ -48,15 +79,17 @@ extension UITestFixtures {
 // it has a new block, judged on a history read made after that month ended,
 // until Play Recap, Close or opening Recap at that month retires it.
 extension StreetsWalkedViewModel {
-    /// What the card offers, or `nil`. Recomputed whenever the history,
-    /// the evaluation or the retired month changes; the map adds its own
-    /// gates (`MapBottomCard.select`).
+    /// What the card offers, or `nil`; the map adds its own gates
+    /// (`MapBottomCard.select`). The checks here are comparisons; the
+    /// month's counts are built once per finished month and history
+    /// version and kept (`RecapOfferCache`).
     var recapCardOffer: RecapOffer? {
         let state = recapOffer
         guard state.isEnabled, let month = state.finishedMonth, state.readMonth == month,
               let walksHistory else { return nil }
         if let retired = state.retired, retired >= month { return nil }
-        return RecapOffer(month: month, history: walksHistory)
+        let key = RecapOfferCache.Key(month: month, historyVersion: walksHistory.version)
+        return state.cache.offer(for: key) { RecapOffer(month: month, history: walksHistory) }
     }
 
     /// The scene became active (or a read landed): which month is the last
@@ -69,12 +102,21 @@ extension StreetsWalkedViewModel {
         recapOffer.finishedMonth = RecapOffer.lastFinishedMonth(now: recapOffer.clock())
     }
 
-    /// A history read landed (Your Walks', Rewind's, the availability read
-    /// or the card's own): it is fresh for the month that is finished now.
-    func recapHistoryLanded() {
+    /// When a history read starts: the read is fresh for the month that was
+    /// finished then, never for one that ends while it runs.
+    func recapReadStart() -> Date {
+        recapOffer.clock()
+    }
+
+    /// A history read that started at `start` landed (Your Walks', Rewind's,
+    /// the availability read or the card's own). The month is evaluated
+    /// again; the read counts as fresh for the month finished at its start,
+    /// so a read begun before 4 a.m. on the 1st that lands after it leaves
+    /// the new month unjudged until the next fresh read.
+    func recapHistoryLanded(readStart start: Date) {
         guard recapOffer.isEnabled else { return }
         evaluateRecapOffer()
-        recapOffer.readMonth = recapOffer.finishedMonth
+        recapOffer.readMonth = RecapOffer.lastFinishedMonth(now: start)
     }
 
     /// After a pass with no sheet open: when the last finished month is not
@@ -86,6 +128,7 @@ extension StreetsWalkedViewModel {
         guard recapOffer.isEnabled, hasHistory, let month = recapOffer.finishedMonth,
               recapOffer.readMonth != month, recapOffer.attemptedMonth != month else { return false }
         recapOffer.attemptedMonth = month
+        let start = recapReadStart()
         let generation = matcher.generation
         let outcome: BlockMatchingActor.HistoryOutcome
         if let read = recapOffer.readHistory {
@@ -95,7 +138,7 @@ extension StreetsWalkedViewModel {
         }
         guard matcher.generation == generation, case .ready(let history) = outcome else { return true }
         if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
-        recapHistoryLanded()
+        recapHistoryLanded(readStart: start)
         return true
     }
 
