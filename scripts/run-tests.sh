@@ -7,7 +7,7 @@
 # simulators, and slow or hung UI-test runs on those clones.
 #
 # Usage: scripts/run-tests.sh [--ui] [--only <names>] [timeout_seconds]
-#   --ui                  also run BodegasNYCUITests (all of it, ~11 min).
+#   --ui                  also run BodegasNYCUITests (all of it, ~265 s).
 #   --only <names>        run only these UI tests, plus the unit target.
 #                         Comma-separated, or repeat the option. A name is a
 #                         class (RecapUITests) or Class/testMethod
@@ -19,7 +19,7 @@
 #                         of another class in the same file would pass; no
 #                         file holds two test classes today.
 #                         Example: --only RecapUITests,RecapCardUITests
-#                         (~80 s of UI testing). See CLAUDE.md for when a
+#                         (~30 s of UI testing). See CLAUDE.md for when a
 #                         subset is enough.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
 #   1200s / 20min with --ui: the 44 UI tests alone took about 610 s on
