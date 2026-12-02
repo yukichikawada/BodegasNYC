@@ -13,8 +13,11 @@
 #                         class (RecapUITests) or Class/testMethod
 #                         (RecapUITests/testFoo). Implies --ui and keeps its
 #                         cap. A name with no matching `class X: XCTestCase`
-#                         (or method in that class's file) under
+#                         (or `func test...(` in that class's file) under
 #                         BodegasNYCUITests/ fails before the lock or build.
+#                         The method check reads the whole file, so a method
+#                         of another class in the same file would pass; no
+#                         file holds two test classes today.
 #                         Example: --only RecapUITests,RecapCardUITests
 #                         (~80 s of UI testing). See CLAUDE.md for when a
 #                         subset is enough.
@@ -119,11 +122,19 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+# Declaration-line prefixes, so a comment or a word ending in "class" or
+# "func" never matches. A class line is optional indentation, optional
+# `final `, then `class <Name>: XCTestCase`. A method line is optional
+# indentation and attributes/modifiers (`@MainActor`, `override`), then
+# `func <name>(`.
+CLASS_DECL_RE='^[[:space:]]*(final[[:space:]]+)?class[[:space:]]+'
+FUNC_DECL_RE='^[[:space:]]*(@[A-Za-z_][A-Za-z0-9_]*[[:space:]]+)*([a-z]+[[:space:]]+)*func[[:space:]]+'
+
 # UI test classes: every `class Name: XCTestCase` declared under
 # BodegasNYCUITests/, one per line, sorted.
 ui_test_classes() {
-  grep -hoE "class [A-Za-z_][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift \
-    | sed -E 's/^class ([A-Za-z0-9_]+).*/\1/' \
+  grep -hE "${CLASS_DECL_RE}[A-Za-z_][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift \
+    | sed -E 's/^[[:space:]]*(final[[:space:]]+)?class[[:space:]]+([A-Za-z0-9_]+).*/\2/' \
     | sort -u
 }
 
@@ -153,12 +164,18 @@ if [ "${#ONLY_NAMES[@]}" -gt 0 ]; then
       || { [ -n "$method_name" ] && ! printf '%s' "$method_name" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*$'; }; then
       only_name_error "'$name' is not a valid Class or Class/testMethod name"
     fi
-    class_file=$(grep -lE "class ${class_name}[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift | head -1)
+    class_file=$(grep -lE "${CLASS_DECL_RE}${class_name}[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift | head -1)
     if [ -z "$class_file" ]; then
       only_name_error "no UI test class '${class_name}' under ${UI_TEST_DIR}/"
     fi
-    if [ -n "$method_name" ] && ! grep -qE "func ${method_name}[[:space:]]*\(" "$class_file"; then
-      only_name_error "no method '${method_name}' in ${class_file} (class ${class_name})"
+    if [ -n "$method_name" ]; then
+      case "$method_name" in
+        test*) ;;
+        *) only_name_error "'${method_name}' is not a test method: XCTest runs only methods named test..." ;;
+      esac
+      if ! grep -qE "${FUNC_DECL_RE}${method_name}[[:space:]]*\(" "$class_file"; then
+        only_name_error "no test method '${method_name}' in ${class_file} (class ${class_name})"
+      fi
     fi
     ONLY_TESTING_ARGS+=("-only-testing:${UI_TEST_DIR}/${name}")
   done
@@ -182,7 +199,14 @@ fi
 # project) so two test runs never contend for the pinned device at once --
 # that contention is what makes xcodebuild fall back to cloning a device.
 LOCK_DIR="/tmp/bodega-run-tests.lock"
-cleanup_lock() { rmdir "$LOCK_DIR" 2>/dev/null || true; }
+# Only a run that took the lock removes it: a waiter that times out must
+# leave the holder's lock in place.
+LOCK_HELD=0
+cleanup_lock() {
+  if [ "$LOCK_HELD" -eq 1 ]; then
+    rmdir "$LOCK_DIR" 2>/dev/null || true
+  fi
+}
 trap cleanup_lock EXIT
 
 WAITED=0
@@ -197,6 +221,7 @@ while ! mkdir "$LOCK_DIR" 2>/dev/null; do
     exit 1
   fi
 done
+LOCK_HELD=1
 
 # Only shut-down leftovers: the testing device set is shared by every
 # project's xcodebuild on this Mac, so a booted clone is someone's live run.
