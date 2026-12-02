@@ -83,14 +83,24 @@ final class FloatingButtonsUITests: XCTestCase {
         XCTAssertTrue(manhattan.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
+    /// One launch for the buttons' place and their hiding during placement (#236): the first part only reads the
+    /// map. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testLocateMeIsOnTheMapAndBothButtonsHideDuringPlacement() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testLocateMeIsOnTheMapAndNotInTheTopBar") { _ in
+            locateMeIsOnTheMapAndNotInTheTopBar(app)
+        }
+        XCTContext.runActivity(named: "testBothButtonsHideDuringPlacement") { _ in bothButtonsHideDuringPlacement(app) }
+    }
+
     /// protects=Locate Me is no longer in the top bar and is a floating button at the map's bottom-trailing
     /// corner, labelled "Locate Me", with the Streets Walked button above it, trailing edges aligned 16 pt in
     /// (#213 AC 6, DS1, DS8); fails_when=a Locate Me remains in the navigation bar, the floating one is missing
     /// or mislabelled, it sits outside the bottom-trailing quarter, or the Streets Walked button is not above it;
     /// no_claim=its 15 LocateMeTests decisions (unit), the glass look, overlap with the Legal link (live QA).
     @MainActor
-    func testLocateMeIsOnTheMapAndNotInTheTopBar() throws {
-        let app = launch()
+    private func locateMeIsOnTheMapAndNotInTheTopBar(_ app: XCUIApplication) {
         let locateMe = app.buttons[Self.locateMeID]
         XCTAssertTrue(locateMe.waitUntilExists(timeout: 20), "no floating Locate Me")
         XCTAssertEqual(locateMe.label, "Locate Me")
@@ -138,8 +148,7 @@ final class FloatingButtonsUITests: XCTestCase {
     /// tree during placement or does not come back; no_claim=the first-add sequence (its gate is the unit-tested
     /// `ignoresLocateMe`), the 0.25 s fade.
     @MainActor
-    func testBothButtonsHideDuringPlacement() throws {
-        let app = launch()
+    private func bothButtonsHideDuringPlacement(_ app: XCUIApplication) {
         let locateMe = app.buttons[Self.locateMeID]
         let streets = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(locateMe.waitUntilExists(timeout: 20), "no floating Locate Me")

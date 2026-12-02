@@ -89,12 +89,19 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(headline.waitUntilGone(timeout: 5), "swipe down left the intro up")
     }
 
+    /// One launch for the pin-to-detail check and the photo viewer, which starts on that detail (#236). An
+    /// activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testTappingPinOpensTheDetailAndItsPhotoViewer() throws {
+        let app = launchWithFixtures()
+        XCTContext.runActivity(named: "testTappingPinOpensBodegaDetail") { _ in tappingPinOpensBodegaDetail(app) }
+        XCTContext.runActivity(named: "testThumbnailOpensPagingPhotoViewer") { _ in thumbnailOpensPagingPhotoViewer(app) }
+    }
+
     /// Tapping a bodega's pin pushes its detail (the Marker-to-Annotation
     /// and pin-to-detail paths, #23/#24).
     @MainActor
-    func testTappingPinOpensBodegaDetail() throws {
-        let app = launchWithFixtures()
-
+    private func tappingPinOpensBodegaDetail(_ app: XCUIApplication) {
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
@@ -111,15 +118,10 @@ final class BodegasNYCUITests: XCTestCase {
     /// fails_when: the viewer opens on another photo, a swipe does not page or pages past the end, the counter
     /// is wrong, or either close path leaves the viewer up.
     /// no_claim: zoom, gesture feel, the zoom transition's look, VoiceOver (live QA); fixture photos are 3
-    /// generated greys served by `FixtureURLProtocol`.
+    /// generated greys served by `FixtureURLProtocol`. Starts on the fixture's detail, opened from its pin by
+    /// `tappingPinOpensBodegaDetail`.
     @MainActor
-    func testThumbnailOpensPagingPhotoViewer() throws {
-        let app = launchWithFixtures()
-
-        let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
-        pin.tap()
-
+    private func thumbnailOpensPagingPhotoViewer(_ app: XCUIApplication) {
         let secondThumbnail = app.buttons["Photo 2 of 3"]
         XCTAssertTrue(secondThumbnail.waitUntilExists(timeout: 10), "gallery thumbnails never appeared")
         secondThumbnail.tap()
@@ -257,6 +259,23 @@ final class BodegasNYCUITests: XCTestCase {
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 
+    /// One `-UITestWalkedDays` launch for four Your Walks parts (#236). Each of the first three ends with Done,
+    /// and the sheet keeps its tab, range and path in view state that a new presentation starts afresh (Calendar,
+    /// 1 month), so the next part opens Your Walks as a fresh launch would; the share part, which leaves its form's
+    /// day up, runs last. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testYourWalksCalendarProgressBarsAndShareFromADay() throws {
+        let app = launchWithFixtures(["-UITestWalkedDays"])
+        XCTContext.runActivity(named: "testYourWalksOpensAWalkedDay") { _ in yourWalksOpensAWalkedDay(app) }
+        XCTContext.runActivity(named: "testYourWalksProgressSwitchesRange") { _ in yourWalksProgressSwitchesRange(app) }
+        XCTContext.runActivity(named: "testYourWalksProgressBarsFollowTheRange") { _ in
+            yourWalksProgressBarsFollowTheRange(app)
+        }
+        XCTContext.runActivity(named: "testShareFromAWalkedDayOpensOnThatDay") { _ in
+            shareFromAWalkedDayOpensOnThatDay(app)
+        }
+    }
+
     /// protects: #170 AC 6: the top bar's Your Walks button (#213 DS3; the Streets Walked menu row before) opens
     /// the sheet; with
     /// `-UITestWalkedDays` (walks at noon 100, 35, 9, 3 and 1 days back, in an in-memory store) yesterday is one
@@ -267,9 +286,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the layout, colours, the dot or the trail (simulator captures); which blocks the fixture
     /// walks (YourWalksTests.uiFixtureWalksFourDays).
     @MainActor
-    func testYourWalksOpensAWalkedDay() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-
+    private func yourWalksOpensAWalkedDay(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
         XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
@@ -299,9 +316,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// not read its spoken name, or the Calendar does not come back.
     /// no_claim: the line's drawing, scrubbing, the axis or the 0.25 s fade (unit tests, simulator captures).
     @MainActor
-    func testYourWalksProgressSwitchesRange() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-
+    private func yourWalksProgressSwitchesRange(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
         XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
@@ -341,8 +356,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the bars' drawing, the two tones, scrubbing or the layout (unit tests, simulator captures); the
     /// fixture has no all-repeat day, so the walked-before tone is not seen here.
     @MainActor
-    func testYourWalksProgressBarsFollowTheRange() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func yourWalksProgressBarsFollowTheRange(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         let progress = app.buttons["Progress"].firstMatch
         XCTAssertTrue(progress.waitUntilExists(timeout: 5), "there is no Progress tab")
@@ -397,8 +411,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the picture's look and MapKit's tiles: under `-UITestFixtures` (no network) the snapshot is
     /// the DEBUG stub `UITestFixtures.FlatWalkSnapshotter`; the share sheet itself (out of process).
     @MainActor
-    func testShareFromAWalkedDayOpensOnThatDay() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func shareFromAWalkedDayOpensOnThatDay(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         let day = Self.walkDay(daysBefore: 3)
         app.buttons["yourWalks.day.\(day)"].tap()
@@ -537,6 +550,9 @@ final class BodegasNYCUITests: XCTestCase {
         menu.tap()
         XCTAssertTrue(exportItem.waitUntilExists(timeout: 5), "the menu has no Export History… after Export First")
         XCTAssertTrue(exportItem.isEnabled, "Export History… is disabled after Export First: the history was cleared")
+
+        // #236: one launch; the history is intact (just asserted) and the menu is open, as Import's check needs.
+        XCTContext.runActivity(named: "testImportHistoryIsInTheMenu") { _ in importHistoryIsInTheOpenMenu(app) }
     }
 
     /// protects: #180 PR 2 (design D1, D2, D8, DS1, DS4; AC 9 import half): with history (`-UITestWalkedDays`) the
@@ -544,13 +560,10 @@ final class BodegasNYCUITests: XCTestCase {
     /// "Export History…".
     /// fails_when: the item is missing, disabled with history, or out of D11's order.
     /// no_claim: the system file picker (out of process, checked by hand), Import with no history (view model
-    /// tests), the item while another window imports.
+    /// tests), the item while another window imports. Runs on the open menu that
+    /// `testExportHistoryReachesItsConfirmation` ends on (#236).
     @MainActor
-    func testImportHistoryIsInTheMenu() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-        let menu = app.navigationBars.firstMatch.buttons["Settings"]
-        XCTAssertTrue(menu.waitUntilExists(timeout: 20), "the Settings menu never appeared")
-        menu.tap()
+    private func importHistoryIsInTheOpenMenu(_ app: XCUIApplication) {
         let importItem = app.buttons["Import History\u{2026}"].firstMatch
         XCTAssertTrue(importItem.waitUntilExists(timeout: 5), "the menu has no Import History…")
         XCTAssertTrue(importItem.isEnabled, "Import History… is disabled")

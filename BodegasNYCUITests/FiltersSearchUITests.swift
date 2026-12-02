@@ -110,14 +110,30 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Browse Mode"].exists, "\(step): a Browse Mode control exists", line: line)
     }
 
+    /// One launch for the three search parts below (#236): each ends on the map as a fresh launch shows it (no
+    /// sheet up, no search, the pin there), except the last, which runs last. An activity named after the old
+    /// test wraps each part, so a failure names it.
+    @MainActor
+    func testSearchRowsTheMissCardAndShowOnMap() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testFiltersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt") { _ in
+            filtersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt(app)
+        }
+        XCTContext.runActivity(named: "testASearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin") { _ in
+            aSearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin(app)
+        }
+        XCTContext.runActivity(named: "testShowOnMapFromADetailOpenedAfterASearchResult") { _ in
+            showOnMapFromADetailOpenedAfterASearchResult(app)
+        }
+    }
+
     /// protects=typing in the Filters search field shows the matching bodega as a result row, keeps its pin,
     /// counts one on the Filters badge, and Clear Filters empties the field and the badge with the pin still
     /// there (#213 AC 2, DS4); fails_when=no field, no row, the badge does not count the search, or Clear
     /// Filters leaves the text; no_claim=pins hidden by a match on another bodega (one fixture bodega; the
     /// narrowing itself is BodegaFilterTests and the miss test below), the sheet's detent rise (live QA).
     @MainActor
-    func testFiltersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt() throws {
-        let app = launch()
+    private func filtersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt(_ app: XCUIApplication) {
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         let field = search("deli", in: app)
 
@@ -147,8 +163,7 @@ final class FiltersSearchUITests: XCTestCase {
     /// or nothing, or Clear Search leaves the pin hidden or the card up; no_claim=the Must Have miss card (unit
     /// tests), the card's look and VoiceOver order (live QA).
     @MainActor
-    func testASearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin() throws {
-        let app = launch()
+    private func aSearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin(_ app: XCUIApplication) {
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         _ = search("zaragoza", in: app)
 
@@ -201,8 +216,7 @@ final class FiltersSearchUITests: XCTestCase {
     /// is missing or does not level, or the levelled pin no longer opens; no_claim=the camera's centre, pitch and
     /// flight (unit tests), the spotlight's look, VoiceOver focus after the flight, Apple Maps (never launched).
     @MainActor
-    func testShowOnMapFromADetailOpenedAfterASearchResult() throws {
-        let app = launch()
+    private func showOnMapFromADetailOpenedAfterASearchResult(_ app: XCUIApplication) {
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         _ = search("fixture", in: app)
         let row = app.buttons[Self.resultRowID].firstMatch

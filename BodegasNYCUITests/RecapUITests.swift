@@ -47,6 +47,16 @@ final class RecapUITests: XCTestCase {
         return app
     }
 
+    /// One launch for playback and Share Video (#236): playback ends with Done, and Your Walks keeps its tab and
+    /// Recap month in view state that a new presentation starts afresh (October, not playing), so Share Video opens
+    /// Recap as a fresh launch would. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testRecapPlaysPausesAndSharesItsVideo() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testRecapPlaysAndPauses") { _ in recapPlaysAndPauses(app) }
+        XCTContext.runActivity(named: "testShareVideoReachesTheShareSheet") { _ in shareVideoReachesTheShareSheet(app) }
+    }
+
     /// protects=#221 AC 1, AC 2 and DS3 to DS5, DS7 end to end: Your Walks shows Calendar, Progress and Recap;
     /// Recap opens on October 2026 (the latest finished month with a new block; November is "so far"), whose
     /// "Day" element reads the totals ("October 2026, 1 new block, 1 day walked, estimate": October 22's block,
@@ -59,8 +69,7 @@ final class RecapUITests: XCTestCase {
     /// no_claim=the picture's look and MapKit's tiles (the flat stub stands in under `-UITestFixtures`), the
     /// pace of playback (unit tests on a manual clock), pins (signed out), VoiceOver focus and announcements.
     @MainActor
-    func testRecapPlaysAndPauses() throws {
-        let app = launch()
+    private func recapPlaysAndPauses(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
         XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
@@ -165,8 +174,7 @@ final class RecapUITests: XCTestCase {
     /// out of the runner's reach), Save Video (the share sheet's actions are the system's), MapKit's tiles
     /// (the flat stub), the making state's look (it lasts well under a second for October here).
     @MainActor
-    func testShareVideoReachesTheShareSheet() throws {
-        let app = launch()
+    private func shareVideoReachesTheShareSheet(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
         XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
