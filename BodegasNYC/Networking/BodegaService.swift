@@ -185,6 +185,32 @@ nonisolated struct BodegaService: Sendable {
             .value
     }
 
+    /// The bodegas `userID` added from `start` up to `end` (#221 eng E6),
+    /// oldest first: `created_by` is the user and `is_hidden` is false (the
+    /// RLS select policy lets a creator read their own hidden rows, which
+    /// the recap never shows). One month of one person's adds fits in a
+    /// page, so this does not page.
+    func fetchCreated(by userID: UUID, from start: Date, to end: Date) async throws -> [Bodega] {
+        try await postgrest
+            .from("bodegas")
+            .select()
+            .eq("created_by", value: userID)
+            .eq("is_hidden", value: false)
+            .gte("created_at", value: Self.timestamp(start))
+            .lt("created_at", value: Self.timestamp(end))
+            .order("created_at", ascending: true)
+            .execute()
+            .value
+    }
+
+    /// An instant as PostgREST compares `timestamptz`: ISO 8601 in UTC with
+    /// milliseconds, "2026-10-01T08:00:00.000Z".
+    static func timestamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
     @discardableResult
     func insert(_ draft: NewBodega) async throws -> Bodega {
         try await postgrest

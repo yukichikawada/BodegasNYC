@@ -90,6 +90,14 @@ struct BrowseView: View {
         self.streetsWalkedViewModel = streetsWalkedViewModel
     }
 
+    /// Who is signed in and the read of the bodegas they added (#221 eng E6).
+    private var recapBodegas: RecapBodegaSource {
+        let service = bodegaService
+        return RecapBodegaSource(userID: sessionStore.currentUserID) { userID, interval in
+            try await service.fetchCreated(by: userID, from: interval.start, to: interval.end)
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             content
@@ -143,6 +151,8 @@ struct BrowseView: View {
                     if path.isEmpty { detailOpenedFromAddFlow = nil }
                 }
                 .modifier(spotlightWiring)
+                // Your Walks' Recap tab draws the bodegas you added (#221 eng E6).
+                .environment(\.recapBodegas, recapBodegas)
                 .modifier(HistoryFileLanding(path: $path, onboarding: showingOnboarding))
                 .onChange(of: showingOnboarding) { _, isShowing in
                     syncTipParameters()

@@ -7,10 +7,15 @@ import UIKit
 ///
 /// `NavigationStack`, inline title, Done, `.large` only, opaque
 /// `systemGroupedBackground`, bare ground with no card around the grid
-/// (DS8.4). A Calendar / Progress switch sits under the title, opening on
-/// Calendar (PR 2, DS6; Progress is `WalkProgressView`). A tap on the title
-/// scrolls to the current month (DS2), and
-/// VoiceOver gets the same as a "Show This Month" action on the heading.
+/// (DS8.4). A Calendar / Progress / Recap switch sits under the title,
+/// opening on Calendar (PR 2, DS6; Progress is `WalkProgressView`; Recap,
+/// #221, is `WalkRecapView`), or on Recap at a month when `opening` says so
+/// (#221 eng E13). A tap on the title scrolls the calendar to the current
+/// month (DS2), as before on Calendar and Progress, and does nothing on Recap
+/// (#221 DS3); VoiceOver gets the same as a "Show This Month" action on the
+/// heading, on Calendar only (#221 DS3).
+/// Share a Walk shows on Calendar and Progress and hides on Recap: one share
+/// action per screen (#221 DS3).
 ///
 /// States (DS8.2), failure > loading > empty: the street data failing, or
 /// the day rows failing (eng A6), shows one `.primary` line and no grid; a
@@ -26,7 +31,7 @@ struct YourWalksSheet: View {
     @State private var path: [WalkedDayKey] = []
     /// Bumped by a title tap; the calendar scrolls to the current month.
     @State private var scrollToCurrentMonth = 0
-    @State private var tab = Tab.calendar
+    @State private var tab: Tab
     /// Kept across tab switches while the sheet is open; opens on 1 month.
     @State private var range = WalkProgressRange.initial
     /// The Share a Walk form is up (#177).
@@ -34,8 +39,21 @@ struct YourWalksSheet: View {
     /// A share completed from the form; its dismissal returns focus here.
     @State private var didShare = false
     @AccessibilityFocusState private var isShareEntryFocused: Bool
+    /// The Recap tab's month, picture and transport, kept across tab
+    /// switches while the sheet is open (#221 DS4).
+    @State private var recap: WalkRecapSession
 
-    enum Tab: Hashable { case calendar, progress }
+    enum Tab: Hashable { case calendar, progress, recap }
+
+    init(viewModel: StreetsWalkedViewModel, opening: YourWalksOpening? = nil) {
+        self.viewModel = viewModel
+        let month: RecapMonth? = switch opening {
+        case .recap(let month): month
+        case nil: nil
+        }
+        _tab = State(initialValue: month == nil ? .calendar : .recap)
+        _recap = State(initialValue: WalkRecapSession(opening: month, viewModel: viewModel))
+    }
 
     var body: some View {
         let content = viewModel.yourWalks()
@@ -49,19 +67,17 @@ struct YourWalksSheet: View {
                         Text(AppCopy.YourWalks.title.copy.text)
                             .font(.headline)
                             .lineLimit(1)
-                            .onTapGesture { scrollToCurrentMonth += 1 }
+                            .onTapGesture { if tab != .recap { scrollToCurrentMonth += 1 } }
                             .accessibilityAddTraits(.isHeader)
-                            // The tap's VoiceOver equivalent (DS2).
-                            .accessibilityAction(named: AppCopy.YourWalks.showThisMonth.copy.text) {
-                                scrollToCurrentMonth += 1
-                            }
+                            .modifier(ShowThisMonthAction(isActive: tab == .calendar) { scrollToCurrentMonth += 1 })
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(AppCopy.doneAction.copy.text) { dismiss() }
                     }
-                    // Share a Walk (#177 DS4), on both tabs; hidden while
-                    // the history loads or has no walked day.
-                    if content.phase == .ready, !content.walkedDays.isEmpty {
+                    // Share a Walk (#177 DS4), on Calendar and Progress;
+                    // hidden on Recap (#221 DS3), and while the history
+                    // loads or has no walked day.
+                    if tab != .recap, content.phase == .ready, !content.walkedDays.isEmpty {
                         ToolbarItem(placement: .topBarLeading) {
                             ShareWalkEntryButton(focus: $isShareEntryFocused) { isSharing = true }
                         }
@@ -103,6 +119,7 @@ struct YourWalksSheet: View {
             Picker(AppCopy.YourWalks.tabPicker.copy.text, selection: $tab) {
                 Text(AppCopy.YourWalks.calendarTab.copy.text).tag(Tab.calendar)
                 Text(AppCopy.YourWalks.progressTab.copy.text).tag(Tab.progress)
+                Text(AppCopy.Recap.tab.copy.text).tag(Tab.recap)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
@@ -110,13 +127,32 @@ struct YourWalksSheet: View {
             Group {
                 if !content.showsGrid {
                     stateList(content)
-                } else if tab == .calendar {
-                    WalkCalendarView(content: content, scrollToCurrentMonth: scrollToCurrentMonth)
                 } else {
-                    WalkProgressView(content: content, progress: viewModel.walkProgress(), range: $range)
+                    switch tab {
+                    case .calendar:
+                        WalkCalendarView(content: content, scrollToCurrentMonth: scrollToCurrentMonth)
+                    case .progress:
+                        WalkProgressView(content: content, progress: viewModel.walkProgress(), range: $range)
+                    case .recap:
+                        recapTab(content)
+                    }
                 }
             }
             .frame(maxHeight: .infinity)
+        }
+    }
+
+    /// Recap (#221): the history states as the other tabs show them (DS5),
+    /// else the month played back.
+    @ViewBuilder
+    private func recapTab(_ content: YourWalksContent) -> some View {
+        if content.phase == .ready, let months = viewModel.walkRecap() {
+            WalkRecapView(recap: months, session: recap)
+        } else {
+            VStack(spacing: 0) {
+                if let line = content.statusLine { YourWalksStatusLine(text: line) }
+                Spacer(minLength: 0)
+            }
         }
     }
 
@@ -178,5 +214,27 @@ struct YourWalksStatusLine: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(Color(.systemGroupedBackground))
+    }
+}
+
+/// How the sheet opens (#221 eng E13): on Recap at a month, set by the
+/// month-end card's Play Recap (PR 3). Without it the sheet opens on
+/// Calendar.
+enum YourWalksOpening: Equatable {
+    case recap(RecapMonth)
+}
+
+/// The title's "Show This Month" VoiceOver action, Calendar's only (#221
+/// DS3; DS2's tap equivalent).
+private struct ShowThisMonthAction: ViewModifier {
+    let isActive: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content.accessibilityAction(named: AppCopy.YourWalks.showThisMonth.copy.text, action)
+        } else {
+            content
+        }
     }
 }

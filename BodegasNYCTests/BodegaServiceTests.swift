@@ -253,6 +253,37 @@ struct BodegaServiceTests {
         )
         #expect(bothJSON["address"] as? String == "1 Main St")
     }
+
+    /// protects=#221 eng E6's read: one GET of `bodegas` filtered to
+    /// `created_by` the user, `is_hidden` false (a creator can read their
+    /// own hidden rows), `created_at` from the month's first instant
+    /// (inclusive) to the next month's (exclusive), as UTC ISO 8601, oldest
+    /// first, decoded as bodegas; fails_when=the creator or hidden filter is
+    /// missing, a bound is inclusive at the end or in local time, or it
+    /// pages; no_claim=the hosted RLS and PostgREST's evaluation (no server
+    /// here), the month's instants (WalkRecapTests).
+    @Test func fetchCreatedFiltersByCreatorHiddenAndMonth() async throws {
+        MockURLProtocol.reset()
+        let captured = Captured<URLRequest?>(nil)
+        MockURLProtocol.stub(body: Data("[\(Self.bodegaJSON)]".utf8)) { captured.set($0) }
+        let service = BodegaService(postgrest: makeTestPostgrestClient())
+        let user = try #require(UUID(uuidString: "3fa85f64-5717-4562-b3fc-2c963f66afa6"))
+        let october = RecapMonth(year: 2026, month: 10).interval
+
+        let rows = try await service.fetchCreated(by: user, from: october.start, to: october.end)
+
+        #expect(rows.map(\.name) == ["El Sol Deli & Grocery"])
+        let request = try #require(captured.get())
+        #expect(request.httpMethod == "GET" && request.url?.path == "/rest/v1/bodegas")
+        let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems ?? []
+        let values = items.map { "\($0.name)=\($0.value ?? "")" }
+        #expect(values.contains("created_by=eq.\(user.uuidString)") || values.contains("created_by=eq.\(user.uuidString.lowercased())"))
+        #expect(values.contains("is_hidden=eq.false"))
+        #expect(values.contains("created_at=gte.2026-10-01T08:00:00.000Z"))
+        #expect(values.contains("created_at=lt.2026-11-01T09:00:00.000Z"))
+        #expect(values.contains("order=created_at.asc.nullslast"))
+        #expect(!values.contains { $0.hasPrefix("offset=") || $0.hasPrefix("limit=") })
+    }
 }
 
 }

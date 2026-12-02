@@ -189,7 +189,8 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 - One tint, Deli Green, for every control and every bodega pin: it means tappable, and it is
   the brand green. It never means status or success.
 - System face everywhere; one display register (heavy, condensed) on four surfaces in the app,
-  and a fifth on the exported Share a Walk picture (#177 DS3).
+  a fifth on the exported Share a Walk picture (#177 DS3) and a sixth on the exported recap frame
+  (#221 DS1).
 - Copy is in voice (see `AppCopy`), one symbol per surface, the cat appears sparingly. On the map
   screen `figure.walk` is the floating Streets Walked button's alone, `calendar` is Your Walks in the
   top bar and `gearshape` is Settings (#213 DS3).
@@ -311,7 +312,9 @@ headline (`.largeTitle`, #126 D4). In SwiftUI:
 sizes. The register never appears in body text, list rows, the map card body, or labels.
 Exception, for the exported Share a Walk picture only (#177 DS3): its block count ("38 blocks")
 is a fifth display-register surface, drawn by `SharedWalkCard` in UIKit (SF Pro heavy, condensed
-width, 34 pt, tabular digits), since a rendered image cannot use `Font.display`. The app's own
+width, 34 pt, tabular digits), since a rendered image cannot use `Font.display`. A second
+exception, for exported media only (#221 DS1): the monthly recap frame's running count ("212 new
+blocks") is a sixth surface, drawn by `WalkRecapRenderer` with the picture's font. The app's own
 screens keep the four.
 
 **Scale:** Dynamic Type text styles only, never fixed point sizes except for symbol sizes
@@ -329,7 +332,9 @@ size. The third cap exception is Rewind's ruler labels (#220 DS4.7): `.caption2`
 it scale fully and VoiceOver reads the day in full. Another exception is the exported Share a Walk picture (#177 DS2):
 its type is fixed (34 pt count, 17 pt lines, nothing under 17 pt because the image lands near
 12 pt in a message thread) and ignores the sender's Dynamic Type, appearance and Increase
-Contrast, because it is made for other people; the form around it scales fully. Hierarchy comes
+Contrast, because it is made for other people; the form around it scales fully. The recap frame's
+type is fixed the same way (#221 DS7); the Recap tab draws none of it, so nothing in the tab ignores
+Dynamic Type. Hierarchy comes
 from the text style and color, not from weight alone:
 title `.headline`, body `.subheadline` `.primary` on cards (#95 D11); `.subheadline` + `.footnote`, both
 `textMuted`, on section empty states; `.title3` `textMuted` for onboarding body. No text is
@@ -761,8 +766,11 @@ and hidden only when Streets Walked is unavailable; VoiceOver focus returns to t
 sheet closes. `NavigationStack`, inline title "Your Walks" (a
 tap on it scrolls to the current month), Done, `.large` only, opaque `systemGroupedBackground`, bare
 ground, no card around the grid or the chart, no display register. Under the title a segmented
-Calendar / Progress switch at the 16pt inset, opening on Calendar; the states with no grid (street
-data failed, days failed, no history) show the same lines on both tabs. A walk day starts at 4 a.m.
+Calendar / Progress / Recap switch at the 16pt inset, opening on Calendar (on Recap at a month when
+the sheet is opened for one, #221 E13); the states with no grid (street data failed, days failed, no
+history) show the same lines on every tab. A tap on the title does nothing on Recap, and its "Show
+This Month" action is Calendar's only (#221 DS3); Share a Walk shows on Calendar and Progress and hides on Recap (one share action per
+screen, #221 DS3). A walk day starts at 4 a.m.
 New York time. The Calendar is
 one vertical scroll of months, the first walked month to the current one, opened at the bottom (no
 chevrons, no paging, no empty-month pages). Each month: "November 2026" in `.headline` (header trait),
@@ -936,6 +944,60 @@ card, radius, shadow, gradient or icon; nothing under 17pt. The app's name on th
 recorded exception for this exported image only: #154 DS11 declined a wordmark on the app's map,
 and that stands; the picture travels without a link in PR 1, so without the name it is anonymous.
 `AppCopy` still never names the app; the name is a constant in `SharedWalkCard`.
+
+**Recap tab** (`WalkRecapView`, #221 PR 1, design DS3 to DS5, DS7): Your Walks' third segment plays
+a month of walking over its map. The month row lists every month with a walked day, oldest to the
+current one, and opens on the most recent finished month with a new block, else the most recent
+month with a walked day. One scroll on the sheet's opaque `systemGroupedBackground` at the 16pt
+inset: the month row (Rewind's 44pt Deli Green `chevron.left` and `chevron.right`, disabled at the
+ends with the system look, either side of "October 2026" or "December so far" in `.headline` with the
+header trait); the picture, the recap frame's map only (below) at 360:424, full page width, 12pt
+radius, on `secondarySystemBackground`, always dark while the sheet follows the phone, its height
+capped so the month row, labels and play row stay on screen with it and never under 200pt (the page
+scrolls when the screen leaves less), nothing drawn over it; the labels, title `.headline` over
+detail `.subheadline` `.primary`, 4pt apart, monospaced digits, one line each reserved below
+`.accessibility1` and two from it so Play never moves, every line wrapping to AX5 ("Before October" /
+"0 new blocks"; "Oct 14" / "212 new blocks · 9 that day"; the totals "312 new blocks" / "22 days
+walked · 1 bodega added"), the estimate line under them in `.footnote` `textMuted` for an estimated
+month; the play row, a 44pt `play.fill` / `pause.fill` in the tint, then the system `Slider` with
+one stop per step (a transport, not Rewind's calendar ruler). A month of N elapsed days has N + 1
+steps, the start (before the month) and each day through the last (today for the current month);
+the totals are a presentation, not a step, shown on opening, after a month change and when playback
+ends. Play from the end starts at the start, from a paused middle resumes; dragging the slider
+pauses; a tab switch pauses and keeps the position; play time is min(8, N + 1) seconds; steps swap
+in place, no fade, no haptic, the same under Reduce Motion. States: the history states as the other
+tabs show them; "Making the picture…" over the panel (the last picture at 40% after a month change);
+"The picture didn't come out. Try again." with a `.bordered` Retry in the picture's place; a month
+with walked days and no new block is a still with Play and the slider disabled and "No new blocks
+this month. Nothing to play." in `.footnote` `.primary`. Compact height puts the picture leading at
+the height the screen gives and the rest in a trailing column; accessibility sizes keep one column.
+VoiceOver: the picture, labels and slider are one adjustable element, "Day", stepping one step and
+pausing ("Before October, 0 new blocks"; "October 14, 212 new blocks, 9 that day"; "October 2026, 312
+new blocks, 22 days walked, 1 bodega added"; ", estimate" at the end); Play is its own button,
+"Play" / "Pause", hint "Plays the month."; the chevrons read "Previous Month" and "Next Month";
+nothing is announced per day, the totals once when playback ends, a failure once.
+
+**Recap frame** (`WalkRecapRenderer`, #221 eng E1, design DS1, DS2): the one renderer behind the
+Recap tab's picture and the recap video's frames, always dark like the Shared picture and drawn in
+its colours and type. The frame is 360 x 640pt at 3x (1080 x 1920 px): the map on top, 360 x 424pt,
+an `MKMapSnapshotter` image made as the Shared picture's, framed on the month's walking (the fitted
+region of every block walked in the month, widened to 360:424, blocks walked earlier drawn where
+they fall); under it one fixed opaque #1C1C1E band, 360 x 216pt, the same for every month and frame.
+Band lines from the 16pt top inset, 16pt from the sides: the running count of the month's new blocks
+("212 new blocks") in the display register at 34pt white with tabular digits; at 17pt white "Before
+October", "Oct 14 · 9 that day" or the totals; at 17pt #98989F the month ("October 2026", or the
+current month's dates, "Dec 1–9, 2026", never "so far") leading and "My Bodegas" trailing; for an
+estimated month "Some of this is an estimate. Rides may be counted." at 17pt #98989F. The band's
+lower part stays empty for a platform's controls. On the map the blocks walked before the month and
+on earlier days are the picture's solid #5AE3FF line (5pt when the fitted height is 2 km or less,
+else 3pt) and the step's own new blocks the same cyan at double width on top, plain from the next
+step and in the totals (Rewind's line-band rule: shape, never a second tone); a bodega the owner
+added appears on its day as the app's resting pin at its normal size and stays; trail and pins keep
+out of the bottom-leading 96 x 24pt attribution corner. No card, radius, shadow, gradient, icon,
+fade or end card. The recap frame is a second exported medium: its count is a sixth display-register
+surface and "My Bodegas" on it is the Shared picture's recorded exception, both for exported media
+only; its type is fixed and ignores the sender's Dynamic Type, appearance and Increase Contrast. The
+tab shows the map part only; the video (PR 2) writes the whole frame.
 
 **Streets Walked intro sheet** (`StreetsWalkedIntroSheet`, #126): the intro's fourth page, delivered as a sheet the first time the map is quiet after onboarding (1.5 s after the gate holds, camera at rest, active scene, nothing presented, no first-add choreography, recording off, no history; once per device; reopened any time from the map's floating Streets Walked button while it shows its symbol face, no history and no recording, #213 PR 2, which retired the menu's "How Streets Walked Works"). `.large` only, opaque `systemBackground`, inline title "Streets Walked", Done. The onboarding page composition at the compact 16pt top inset: 44pt `figure.walk` in `.catPin` (the fourth spine symbol), headline in the display register (D5's fourth surface) with the header trait, body `.title3` `textMuted`, a `.headline` permission heading "Recording needs location set to Always.", the permission paragraph in `.primary` (consequence copy, #95 D8) chosen by authorization status (notDetermined, whenInUse, denied, restricted, always) or, while paused, the recorder problem's own line, then "It lives on the map, bottom corner. Recording is under Settings, the gear." in `textMuted` (#213 DS7); `VStack(spacing: 12)`, 24pt inset, 560 max width. On reopen the status line ("Recording is on." `textMuted`, or "Recording is paused. Your blocks stay." `.primary`) sits under the headline. Bottom `safeAreaInset` bar on the same opaque ground, `.controlSize(.large)`, 12pt apart: off → Start Recording (`.borderedProminent`) and Not Now (`.bordered`); off and restricted → Not Now; recording → none; paused for something Settings fixes → Open Settings (`.borderedProminent`); paused otherwise → none. Start Recording dismisses the sheet, then runs the Settings menu's exact path (#123 DS4). VoiceOver: symbol hidden; headline and permission heading are headers; order headline, status, paragraphs, buttons; each paragraph its own element; escape dismisses without starting; focus returns to the floating Streets Walked button after a manual close (the Settings gear when the button is hidden for room, #213 PR 3). Every text `fixedSize`, no caps, labels wrap; where the pinned bar would leave under 200pt of reading space (AX sizes in compact height) the bar moves to the end of the scroll. System sheet motion only. Swipe-down is Not Now.
 
@@ -1236,3 +1298,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-11-30 | #213 PR 2 floating buttons (eng R2, R6; design DS1, DS2, DS7, DS8 and the face table): Locate Me leaves the top bar (now Filters | Streets Walked menu, Account, Add) for a 52pt glass circle at the map's bottom-trailing corner, with a Streets Walked button 12pt above it, 16pt from the trailing safe area, on the card's baseline or 12pt above a card under their column, hidden during placement and the first add, the Streets Walked button also when under 44pt would remain below MapKit's controls; the Streets Walked button is `figure.walk` (or the paused problem's symbol) opening the intro with no history and no recording, else a fixed-width glass capsule with the scope (MN, BK, QN, BX, SI, NYC from a per-cell borough mask on camera settle) over that scope's percentage, opening Your Blocks (the problem's symbol replaces the scope while paused, "—" while counting, `figure.walk` when the count failed); its text caps at `.xxLarge` with the large-content viewer (the second cap exception); the percent format becomes "0%", "<0.1%", one decimal under 10%, whole from 10%, all rounded down; the menu loses Your Blocks and How Streets Walked Works; the intro's find-it-later line names the map corner and the gear; VoiceOver reads the toolbar, the buttons, the bottom card, then the map | The Streets Walked menu held nine items of mixed weight and Your Blocks needed an entry point before the menu dissolves in PR 3 (eng R4 sequencing); most histories read "<1%" under whole percents, so one decimal makes walking visible (owner 2026-11-30) |
 | 2026-11-30 | #213 PR 3 Your Walks in one tap, a Settings menu (eng R4, R5; design DS3, DS6, DS7, "Settings menu", "Your Blocks status row"): the top bar is Filters (leading) | Your Walks (`calendar`, one tap to the sheet), Settings (`gearshape`), Add; the Streets Walked and Account menus merge into Settings, sections [Your Account… / Sign In] · "Streets Walked" [Show Blocks] · [Start / Stop Recording, or Recording Paused] · [Export History…, Import History…] · [Clear History…] · [Show Intro Again] · [Share Usage and Diagnostics, Privacy Policy, version]; "Show on Map" the toggle becomes "Show Blocks"; the export pulse moves to the gear; Your Blocks ends on a status section (line plus Stop Recording, Start Recording or Open Settings; it opened the sheet until the owner moved it below the counts the same day) and its footer loses the status lines; focus returns to the calendar or the gear after their sheets close, and to the gear wherever the old menu was the fallback | Owner decisions 2026-11-30 and the design review; `figure.walk` now appears once on the map screen, and recording and the history file commands, used rarely, sit with the account instead of beside the map's two destinations |
 | 2026-12-01 | #220 Rewind (spec, eng E1 to E8, design DS1 to DS4): a third floating button, `clock.arrow.circlepath`, above Streets Walked and first to hide for room, inverted label-colour glass while open (the rail's one tint exception); a Rewind card in the bottom slot under placement and over every other card, date over "1,204 blocks · 9 new" at a fixed height over a 58pt day ruler with chevrons; the map draws the blocks walked by the end of the selected day, its new blocks as a solid line over the dotted rest (the one solid line of yours), today included; pins leave while open; no haptic, no play button, the camera never moves; the ruler labels are the third Dynamic Type cap exception | Owner wants to see the walked map grow day by day on the main map; a second tone of cyan fails contrast (#188), so the new blocks differ by shape; a fixed-height card keeps the ruler still while the text changes |
+| 2026-12-01 | #221 PR 1 Recap tab (eng D1, D2, E1 to E9, E13, E15; design D1, D3, D5, D7, DS1 to DS5, DS7, DS8): Your Walks gains a third segment, Recap, that plays a month of walking: a month row over every month with a walked day, the picture as the recap frame's map only (one renderer for the tab and the video, no SwiftUI `Map`), labels under it as app text and a Play button and slider over the month's N + 1 steps (the start, then each day); play time min(8, N + 1) s; "· 9 that day"; months with no new block are a still; the recap frame is 360 x 640pt over a fixed 216pt band, framed on the month's walking, its count a sixth display-register surface and "My Bodegas" on it the Shared picture's exception, both for exported media only; the new-block mark is the same cyan at double width | One renderer makes "the video shows what the tab played" true by construction; a fixed band keeps the map's shape and leaves room for Stories controls; a second tone on the trail is not allowed (#188), so the mark is shape |

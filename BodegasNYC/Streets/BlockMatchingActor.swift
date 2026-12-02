@@ -145,6 +145,23 @@ actor BlockMatchingActor {
         }
     }
 
+    /// The Recap tab's layers for `month` of `history` (#221 eng E4), in one
+    /// job: the blocks first walked before the month once, and each day's
+    /// new blocks once, from the day-ordered prefix (shared with Rewind and
+    /// rebuilt only when the version moves). Built from the history the tab
+    /// was given, so its counts and its blocks agree. `nil` when the street
+    /// data is unavailable.
+    func recapLayers(month: WalkRecapMonth, history: WalkedHistory) async -> WalkRecapLayers? {
+        await enqueue { actor in
+            guard let grid = actor.prepareStore()?.grid else { return nil }
+            if actor.rewindPrefix?.version != history.version {
+                actor.rewindPrefix = WalkRewindPrefix(history: history)
+            }
+            guard let prefix = actor.rewindPrefix else { return nil }
+            return WalkRecapLayers.make(month: month, prefix: prefix, grid: grid)
+        }
+    }
+
     /// The runs for a shared walk's blocks (#177), built here, off the main
     /// actor, from the street grid. Empty when the grid is unavailable.
     func runs(for ids: Set<UInt32>) async -> [WalkedRun] {
