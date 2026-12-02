@@ -22,6 +22,15 @@ final class RecapUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The landscape test's device goes back to portrait even when it fails,
+    /// after the rotation settles, so later suites start upright.
+    @MainActor
+    override func tearDown() async throws {
+        guard XCUIDevice.shared.orientation != .portrait else { return }
+        XCUIDevice.shared.orientation = .portrait
+        try await Task.sleep(for: .seconds(2))
+    }
+
     @MainActor
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
@@ -97,5 +106,62 @@ final class RecapUITests: XCTestCase {
 
         app.buttons["Done"].tap()
         XCTAssertTrue(month.waitForNonExistence(timeout: 5), "Done left the sheet up")
+    }
+
+    /// protects=#221 DS3's compact-height layout on iPhone 17 Pro: in landscape the month row, the "Day" element
+    /// (the picture, labels and slider, one element by DS7) and Play are on screen and hittable, the picture
+    /// leading and Play in the trailing column (over 100 pt right of the Day element's leading edge and in its
+    /// upper part, beside the picture rather than under it), and Play and Pause still toggle; the device is put
+    /// back in portrait before the test ends; a screenshot is kept on the result for review.
+    /// fails_when=the tab clips or hides the play row in landscape, the layout stays one column, or Play stops
+    /// working after the rotation.
+    /// no_claim=the picture, labels and slider one by one (they are one VoiceOver element, so the tree holds the
+    /// group), large Dynamic Type in landscape (the page scrolls; not driven here), other phones.
+    @MainActor
+    func testRecapInLandscape() throws {
+        let app = launch()
+        let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
+        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        yourWalks.tap()
+        let recapTab = app.buttons["Recap"].firstMatch
+        XCTAssertTrue(recapTab.waitForExistence(timeout: 20), "there is no Recap tab")
+        recapTab.tap()
+        let play = app.buttons["recap.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "Recap has no Play button")
+        XCTAssertTrue(wait(play, "isEnabled == %@", true, timeout: 20), "Play never enabled: the picture was not made")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // Let the rotation's layout settle before reading frames.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        let month = app.staticTexts["recap.month"]
+        let day = app.descendants(matching: .any)["recap.day"]
+        XCTAssertTrue(month.waitForExistence(timeout: 5) && month.isHittable, "no month row in landscape")
+        XCTAssertTrue(day.waitForExistence(timeout: 5) && day.isHittable, "no Day element in landscape")
+        XCTAssertTrue(play.isHittable, "Play is not on screen in landscape")
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "the device did not rotate")
+        XCTAssertGreaterThan(play.frame.minX, day.frame.minX + 100, "Play is not in a trailing column")
+        XCTAssertLessThan(play.frame.maxY, day.frame.maxY - 40, "Play is under the picture, not beside it")
+        XCTAssertLessThanOrEqual(play.frame.maxY, window.maxY, "Play is below the screen")
+
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "recap-landscape"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        play.tap()
+        XCTAssertTrue(wait(play, "label == %@", "Pause", timeout: 3), "Play did not become Pause in landscape")
+        play.tap()
+        XCTAssertTrue(wait(play, "label == %@", "Play", timeout: 3), "Pause did not become Play in landscape")
+
+        XCUIDevice.shared.orientation = .portrait
+        let upright = NSPredicate { _, _ in
+            let frame = app.windows.firstMatch.frame
+            return frame.height > frame.width
+        }
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 5), .completed,
+            "the device did not come back to portrait"
+        )
     }
 }

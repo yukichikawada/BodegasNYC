@@ -60,10 +60,14 @@ struct WalkRecapRendererTests {
         #expect(Self.ids(layers.framed) == Self.ids(WalkedOverlay.runs(walkedIDs: Self.month.walkedIDs, grid: F.cornerGrid())))
     }
 
-    /// protects=E4: the matcher's one job returns the same layers for the
-    /// month as building them directly from the given history; fails_when=
-    /// the job reads another history or rebuilds per day; no_claim=the
-    /// queue's ordering with recording passes (BlockMatchingActorTests).
+    /// protects=E4's job returns what the month needs: the matcher's
+    /// `recapLayers` gives the same before-the-month runs and the same
+    /// per-day runs as building them directly from the given history, with
+    /// the history's version, the month and its last day; fails_when=the job
+    /// reads another history, drops or shifts a day, or loses the version;
+    /// no_claim=how many prefixes or jobs it takes (no seam counts them: one
+    /// job and one cached prefix are by reading `recapLayers`), the queue's
+    /// ordering with recording passes (BlockMatchingActorTests).
     @Test func theMatcherBuildsTheSameLayers() async throws {
         let matcher = BlockMatchingActor(
             container: try makeInMemoryModelContainer(),
@@ -204,10 +208,13 @@ struct WalkRecapRendererTests {
     }
 
     /// protects=E7 and E14's "three hundred copies of the end frame must
-    /// fail": the frames a 31-day month's video would write at frame 0, a
-    /// middle frame and the hold differ, and the drawing runs off the main
-    /// actor; fails_when=every frame is the same picture or drawing needs
-    /// the main actor; no_claim=the writer and the decoded file (PR 2).
+    /// fail", on the map alone (no band text to tell them apart): the maps
+    /// a 31-day month's video would show at frame 0, a middle frame and the
+    /// hold differ pairwise, and the `@concurrent` draw off the main actor
+    /// gives the same PNG as the draw on it; fails_when=two of those maps
+    /// are the same picture (the month does not fill in, or the mark does
+    /// not leave in the hold), or the off-main draw differs;
+    /// no_claim=the writer and the decoded file (PR 2).
     @Test func framesDifferAcrossTheMonthAndDrawOffTheMainActor() async throws {
         let (scene, _) = try await Self.scene()
         let timeline = Self.month.timeline
@@ -217,7 +224,46 @@ struct WalkRecapRendererTests {
         let offMain = await WalkRecapRenderer.renderMap(scene, .stop(14), text: text, scale: 3)
         let onMain = WalkRecapRenderer.render(scene, .stop(14), text: text, part: .map, scale: 3)
         #expect(offMain.pngData() == onMain.pngData())
-        let frames = try picks.map { try Self.frame(scene, $0).rgba }
-        #expect(frames[0] != frames[1] && frames[1] != frames[2] && frames[0] != frames[2])
+        let maps = try picks.map { presentation in
+            let text = Self.month.text(presentation, bodegasAdded: 1)
+            return try Pixels(WalkRecapRenderer.render(scene, presentation, text: text, part: .map, scale: 3)).rgba
+        }
+        #expect(maps[0] != maps[1], "the start's map is the middle's")
+        #expect(maps[1] != maps[2], "the middle's map is the hold's")
+        #expect(maps[0] != maps[2], "the start's map is the hold's")
+    }
+
+    /// protects=DS2's attribution corner for pins: a bodega whose pin
+    /// straddles the corner's top edge is drawn above it and nothing of it
+    /// inside the bottom-leading 96 x 24 pt, while the map outside the
+    /// corner keeps the pin; a pin wholly inside the corner draws nothing;
+    /// fails_when=a pin covers MapKit's attribution, or the clip removes
+    /// the pin outside the corner; no_claim=the real attribution's size
+    /// (96 x 24 pt is the picture's measured clearance).
+    @Test func pinsStayOutOfTheAttributionCorner() async throws {
+        let layers = Self.layers
+        let region = layers.region
+        let size = WalkRecapRenderer.mapSize
+        let snapshot = try await UITestFixtures.FlatWalkSnapshotter().snapshot(region: region, size: size)
+        func coordinate(_ point: CGPoint) -> Coordinate {
+            let west = region.center.longitude - region.span.longitudeDelta / 2
+            let north = region.center.latitude + region.span.latitudeDelta / 2
+            return Coordinate(
+                latitude: north - point.y / size.height * region.span.latitudeDelta,
+                longitude: west + point.x / size.width * region.span.longitudeDelta
+            )
+        }
+        // The corner is x < 96, y > 400. One pin centred on its top edge,
+        // one well inside it.
+        let straddling = WalkRecapOwnBodega(id: UUID(), coordinate: coordinate(CGPoint(x: 40, y: 400)), kind: .standard, stop: 1)
+        let inside = WalkRecapOwnBodega(id: UUID(), coordinate: coordinate(CGPoint(x: 80, y: 414)), kind: .cat, stop: 1)
+        let scene = WalkRecapScene.make(layers: layers, snapshot: snapshot, bodegas: [straddling, inside])
+        #expect(scene.pins.count == 2)
+        let text = Self.month.text(.totals, bodegasAdded: 2)
+        let pixels = try Pixels(WalkRecapRenderer.render(scene, .totals, text: text, part: .map, scale: 3))
+        #expect(!Self.near(pixels.color(CGPoint(x: 40, y: 392)), Self.ground), "the pin above the corner is gone")
+        for point in [CGPoint(x: 40, y: 404), CGPoint(x: 40, y: 410), CGPoint(x: 80, y: 414), CGPoint(x: 70, y: 420)] {
+            #expect(Self.near(pixels.color(point), Self.ground), "a pin drew inside the corner at \(point)")
+        }
     }
 }

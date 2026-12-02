@@ -56,11 +56,13 @@ private final class FlakySnapshotter: WalkMapSnapshotting {
     }
 }
 
-/// Answers after 3 s whatever the cancellation.
+/// Answers after `delay` whatever the cancellation.
 private struct SlowSnapshotter: WalkMapSnapshotting {
+    var delay: Duration = .seconds(3)
+
     func snapshot(region: MKCoordinateRegion, size: CGSize) async throws -> WalkMapSnapshot {
         let start = ContinuousClock.now
-        while ContinuousClock.now - start < .seconds(3) {
+        while ContinuousClock.now - start < delay {
             try? await Task.sleep(for: .milliseconds(20))
         }
         return try await UITestFixtures.FlatWalkSnapshotter().snapshot(region: region, size: size)
@@ -93,7 +95,7 @@ struct WalkRecapSessionTests {
 
     private static func session(
         snapshotter: any WalkMapSnapshotting = UITestFixtures.FlatWalkSnapshotter(),
-        loadLayers: @escaping (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers? = layers,
+        loadLayers: @escaping WalkRecapSession.Layers = layers,
         pinTimeout: Duration = .seconds(5)
     ) -> WalkRecapSession {
         WalkRecapSession(
@@ -218,6 +220,57 @@ struct WalkRecapSessionTests {
         let throwing = RecapBodegaSource(userID: R.owner) { _, _ in throw URLError(.notConnectedToInternet) }
         await failing.make(request, month: Self.october, history: Self.history, bodegas: throwing)
         #expect(failing.state.phase(for: request) == .ready && failing.state.picture?.bodegasAdded == 0)
+    }
+
+    /// protects=DS5's "Clear History cancels whatever is in flight": the
+    /// emptied history has no recap (so the tab drops to the history states
+    /// and its making task is cancelled with the view), and a render whose
+    /// task is cancelled while its layers are still being built lands
+    /// nothing, even when the layers arrive afterwards; fails_when=the old
+    /// month's picture lands after the clear, or an empty history still
+    /// lists a month; no_claim=the view's own task cancellation on leaving
+    /// (SwiftUI's `.task(id:)`), the matcher's clear (StreetsWalkedViewModelTests).
+    @Test func clearHistoryCancelsARenderInFlight() async {
+        #expect(WalkRecap(history: .empty, today: R.nov5) == nil)
+        let gate = LayersGate()
+        let session = Self.session(loadLayers: gate.load)
+        let request = Self.request(Self.october)
+        let making = Task { await session.make(request, month: Self.october, history: Self.history, bodegas: .signedOut) }
+        await gate.parked(R.october)
+        making.cancel()
+        gate.release(R.october)
+        await making.value
+        #expect(session.state.picture == nil, "a cancelled render landed its picture")
+        #expect(session.state.phase(for: request) == .making)
+    }
+
+    /// protects=DS5's "Failed or over 5 s" for the whole making state: one
+    /// deadline from the request's start bounds the layers too, so a matcher
+    /// job that is not in by then fails the request (the line and Retry)
+    /// instead of leaving "Making the picture…" up (0.5 s here);
+    /// fails_when=a slow layer job holds the making state past the deadline,
+    /// or the snapshot gets a fresh 5 s after slow layers; no_claim=the
+    /// matcher's real timing behind recording passes (a gate stands in).
+    @Test func slowLayersFailAtTheDeadline() async {
+        let gate = LayersGate()
+        let session = Self.session(loadLayers: gate.load)
+        let request = Self.request(Self.october)
+        let start = ContinuousClock.now
+        await session.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        #expect(session.state.phase(for: request) == .failed)
+        #expect(ContinuousClock.now - start < .seconds(2), "the deadline waited for the layers")
+        gate.release(R.october)
+
+        // Layers in at 0.4 s leave 0.1 s for a snapshot that takes 0.3 s.
+        let late = Self.session(
+            snapshotter: SlowSnapshotter(delay: .milliseconds(300)),
+            loadLayers: { month, history in
+                try? await Task.sleep(for: .milliseconds(400))
+                return Self.layers(month, history)
+            }
+        )
+        await late.make(request, month: Self.october, history: Self.history, bodegas: .signedOut)
+        #expect(late.state.phase(for: request) == .failed, "the snapshot got its own fresh deadline")
     }
 
     /// protects=E5's rule in the pure state: a result is kept only for the

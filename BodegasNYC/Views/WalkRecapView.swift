@@ -69,6 +69,9 @@ struct WalkRecapView: View {
         .task(id: MakeKey(request: request, attempt: session.state.attempt)) {
             await session.make(request, month: month, history: recap.history, bodegas: bodegas)
         }
+        // A new request (a month, a history version, a sign-in or sign-out,
+        // the rollover) cancels what is in flight and pauses playback (E5, E9).
+        .onChange(of: request) { session.playback.pause() }
         .onChange(of: TimelineKey(month: month.month, days: month.dayCount), initial: true) {
             session.show(month)
         }
@@ -141,22 +144,26 @@ struct WalkRecapView: View {
     }
 
     /// Compact height (DS3): the month row over the picture, leading, and
-    /// the labels and play row in a trailing column, the lines at its foot
-    /// (outside the "Day" element, so VoiceOver reads them).
+    /// the labels and play row in a trailing column, the lines under it
+    /// (outside the "Day" element, so VoiceOver reads them). The page scrolls
+    /// when the trailing column outgrows the screen (large text in
+    /// landscape).
     private func landscape(_ page: RecapPage, size: CGSize) -> some View {
         let picture = pictureSize(page, in: size)
-        let trailingWidth = max(size.width - 3 * Self.pageInset - picture.width, 0)
-        return VStack(alignment: .leading, spacing: 8) {
-            monthRow(page.month)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { monthRowHeight = $0 }
-            dayGroup(page, pictureSize: picture, stacked: false)
-                .overlay(alignment: .bottomTrailing) {
-                    lines(page).frame(width: trailingWidth, alignment: .leading)
-                }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                monthRow(page.month)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { monthRowHeight = $0 }
+                dayGroup(page, pictureSize: picture, stacked: false)
+                // Under the trailing column, outside the "Day" element.
+                lines(page)
+                    .padding(.leading, picture.width + Self.pageInset)
+            }
+            .padding(.horizontal, Self.pageInset)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .padding(.horizontal, Self.pageInset)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// The picture's size (DS3): the page width at 360:424, its height
@@ -227,9 +234,8 @@ struct WalkRecapView: View {
                         labels(page)
                         playRow(page)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .frame(height: pictureSize.height)
             }
         }
         .modifier(RecapDayElement(

@@ -116,7 +116,7 @@ struct WalkRecapTests {
     /// count; the month is an estimate when its first walked day is;
     /// fails_when=a step is missing, a count includes another month's day
     /// or a repeat, a distance-only day counts as walked, or the estimate
-    /// follows a later day; no_claim=the drawn blocks (WalkRecapLayersTests).
+    /// follows a later day; no_claim=the drawn blocks (WalkRecapRendererTests).
     @Test func aFinishedMonthsStepsAndTotals() throws {
         let history = Self.history(estimatedThroughDay: Self.oct3)
         let recap = try #require(WalkRecap(history: history, today: Self.nov5))

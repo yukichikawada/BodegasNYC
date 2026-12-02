@@ -768,8 +768,8 @@ tap on it scrolls to the current month), Done, `.large` only, opaque `systemGrou
 ground, no card around the grid or the chart, no display register. Under the title a segmented
 Calendar / Progress / Recap switch at the 16pt inset, opening on Calendar (on Recap at a month when
 the sheet is opened for one, #221 E13); the states with no grid (street data failed, days failed, no
-history) show the same lines on every tab. The title's tap and its "Show This Month" action are
-Calendar's only; Share a Walk shows on Calendar and Progress and hides on Recap (one share action per
+history) show the same lines on every tab. A tap on the title does nothing on Recap, and its "Show
+This Month" action is Calendar's only (#221 DS3); Share a Walk shows on Calendar and Progress and hides on Recap (one share action per
 screen, #221 DS3). A walk day starts at 4 a.m.
 New York time. The Calendar is
 one vertical scroll of months, the first walked month to the current one, opened at the bottom (no

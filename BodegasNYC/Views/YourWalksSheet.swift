@@ -10,9 +10,10 @@ import UIKit
 /// (DS8.4). A Calendar / Progress / Recap switch sits under the title,
 /// opening on Calendar (PR 2, DS6; Progress is `WalkProgressView`; Recap,
 /// #221, is `WalkRecapView`), or on Recap at a month when `opening` says so
-/// (#221 eng E13). On Calendar a tap on the title scrolls to the current
-/// month (DS2), and VoiceOver gets the same as a "Show This Month" action on
-/// the heading; on the other tabs the title does nothing (#221 DS3).
+/// (#221 eng E13). A tap on the title scrolls the calendar to the current
+/// month (DS2), as before on Calendar and Progress, and does nothing on Recap
+/// (#221 DS3); VoiceOver gets the same as a "Show This Month" action on the
+/// heading, on Calendar only (#221 DS3).
 /// Share a Walk shows on Calendar and Progress and hides on Recap: one share
 /// action per screen (#221 DS3).
 ///
@@ -66,7 +67,7 @@ struct YourWalksSheet: View {
                         Text(AppCopy.YourWalks.title.copy.text)
                             .font(.headline)
                             .lineLimit(1)
-                            .onTapGesture { if tab == .calendar { scrollToCurrentMonth += 1 } }
+                            .onTapGesture { if tab != .recap { scrollToCurrentMonth += 1 } }
                             .accessibilityAddTraits(.isHeader)
                             .modifier(ShowThisMonthAction(isActive: tab == .calendar) { scrollToCurrentMonth += 1 })
                     }

@@ -48,10 +48,13 @@ final class WalkRecapSession {
     @ObservationIgnored private var playedMonths: Set<RecapMonth> = []
 
     @ObservationIgnored private let snapshotter: any WalkMapSnapshotting
-    @ObservationIgnored private let loadLayers: (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers?
+    @ObservationIgnored private let loadLayers: Layers
     @ObservationIgnored private let recordPlayed: (Bool) -> Void
     @ObservationIgnored let snapshotTimeout: Duration
     @ObservationIgnored let pinTimeout: Duration
+
+    /// Builds a month's layers (the matcher's job; tests gate it).
+    typealias Layers = @MainActor @Sendable (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers?
 
     private struct TimelineKey: Equatable {
         let month: RecapMonth
@@ -61,7 +64,7 @@ final class WalkRecapSession {
     init(
         opening month: RecapMonth? = nil,
         snapshotter: any WalkMapSnapshotting,
-        loadLayers: @escaping (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers?,
+        loadLayers: @escaping Layers,
         recordPlayed: @escaping (Bool) -> Void,
         clock: any Clock<Duration> = ContinuousClock(),
         snapshotTimeout: Duration = SharedWalkCard.snapshotTimeout,
@@ -122,10 +125,14 @@ final class WalkRecapSession {
     }
 
     /// Makes the picture for `request` (E5, DS5): the month's layers, then
-    /// one snapshot of its region, while the owner's bodegas are fetched
-    /// under the same 5 s cap (without them past it). When only who is
-    /// signed in changed, the pins alone are redrawn over the kept snapshot.
-    /// A result for a request that is no longer current is dropped.
+    /// one snapshot of its region, while the owner's bodegas are fetched.
+    /// One deadline, `snapshotTimeout` (5 s) from the request's start, bounds
+    /// the whole making state: layers that are not in by then, or a snapshot
+    /// that fails or is not in by then, fail the request (the line and
+    /// Retry); the bodegas, started at the same moment under the same 5 s,
+    /// are left out past it. When only who is signed in changed, the pins
+    /// alone are redrawn over the kept snapshot. A result for a request that
+    /// is no longer current is dropped.
     func make(
         _ request: WalkRecapRequest,
         month: WalkRecapMonth,
@@ -147,8 +154,12 @@ final class WalkRecapSession {
             return
         }
         guard state.phase(for: request) == .making else { return }
+        let start = ContinuousClock.now
         async let fetched = ownBodegas(for: request, month: month, source: source)
-        let layers = await loadLayers(month, history)
+        let loader = loadLayers
+        let layers = await RecapTimeout.first(within: snapshotTimeout) { @MainActor in
+            await loader(month, history)
+        }
         guard !Task.isCancelled else { return }
         guard let layers else {
             state.pictureMade(.failed, for: request, current: currentRequest)
@@ -158,7 +169,7 @@ final class WalkRecapSession {
             region: layers.region,
             size: WalkRecapRenderer.mapSize,
             with: snapshotter,
-            timeout: snapshotTimeout
+            timeout: max(snapshotTimeout - (ContinuousClock.now - start), .zero)
         )
         let bodegas = await fetched
         guard !Task.isCancelled else { return }
