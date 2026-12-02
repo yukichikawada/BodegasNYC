@@ -12,7 +12,8 @@
 #   1200s / 20min with --ui: the 44 UI tests alone took about 610 s on
 #   2026-12-01) too. The first run after build/dd is cold
 #   (fresh checkout, worktree, toolchain change) compiles every package and
-#   takes about 7 minutes before testing starts; pass 900 for that one.
+#   takes about 7 minutes before testing starts; pass 900 for that one on a
+#   unit-only run (the --ui default of 1200 already covers it).
 #
 # Every run passes `-parallel-testing-enabled NO`, so every test runs on the
 # pinned device itself and xcodebuild never clones it (#101). With parallel
