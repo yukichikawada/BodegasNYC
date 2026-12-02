@@ -101,7 +101,7 @@ final class ZoomablePhotoView: UIView, UIScrollViewDelegate {
     /// the safe area, which `.ignoresSafeArea()` does not reach: hiding the
     /// status bar with the controls changes the top inset (62 to 48pt on a
     /// Dynamic Island iPhone) and the page moved 14pt down (QA P2, caught
-    /// by `testThumbnailOpensPagingPhotoViewer`). The pager pages
+    /// by the viewer part of `testTappingPinOpensTheDetailAndItsPhotoViewer`). The pager pages
     /// horizontally only, so it never needs a vertical inset.
     override func didMoveToWindow() {
         super.didMoveToWindow()

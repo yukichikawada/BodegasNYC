@@ -43,13 +43,19 @@ final class RecapUITests: XCTestCase {
             "-UITestWalkedDays",
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
         ]
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
 
-    private func wait(_ element: XCUIElement, _ format: String, _ argument: Any, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate(format: format, argumentArray: [argument])
-        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
+    /// One launch for playback and Share Video (#236): playback ends with Done, and Your Walks keeps its tab and
+    /// Recap month in view state that a new presentation starts afresh (October, not playing), so Share Video opens
+    /// Recap as a fresh launch would. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testRecapPlaysPausesAndSharesItsVideo() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testRecapPlaysAndPauses") { _ in recapPlaysAndPauses(app) }
+        XCTContext.runActivity(named: "testShareVideoReachesTheShareSheet") { _ in shareVideoReachesTheShareSheet(app) }
     }
 
     /// protects=#221 AC 1, AC 2 and DS3 to DS5, DS7 end to end: Your Walks shows Calendar, Progress and Recap;
@@ -64,33 +70,32 @@ final class RecapUITests: XCTestCase {
     /// no_claim=the picture's look and MapKit's tiles (the flat stub stands in under `-UITestFixtures`), the
     /// pace of playback (unit tests on a manual clock), pins (signed out), VoiceOver focus and announcements.
     @MainActor
-    func testRecapPlaysAndPauses() throws {
-        let app = launch()
+    private func recapPlaysAndPauses(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
         let recapTab = app.buttons["Recap"].firstMatch
-        XCTAssertTrue(recapTab.waitForExistence(timeout: 20), "there is no Recap tab")
+        XCTAssertTrue(recapTab.waitUntilExists(timeout: 20), "there is no Recap tab")
         XCTAssertTrue(app.buttons["Calendar"].firstMatch.exists && app.buttons["Progress"].firstMatch.exists)
         recapTab.tap()
 
         let month = app.staticTexts["recap.month"]
-        XCTAssertTrue(month.waitForExistence(timeout: 20), "Recap shows no month row")
+        XCTAssertTrue(month.waitUntilExists(timeout: 20), "Recap shows no month row")
         XCTAssertEqual(month.label, "October 2026")
         let play = app.buttons["recap.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "Recap has no Play button")
-        XCTAssertTrue(wait(play, "isEnabled == %@", true, timeout: 20), "Play never enabled: the picture was not made")
+        XCTAssertTrue(play.waitUntilExists(timeout: 10), "Recap has no Play button")
+        XCTAssertTrue(play.waitUntilEnabled(timeout: 20), "Play never enabled: the picture was not made")
         XCTAssertEqual(play.label, "Play")
         let day = app.descendants(matching: .any)["recap.day"]
-        XCTAssertTrue(day.waitForExistence(timeout: 5), "no Day element")
+        XCTAssertTrue(day.waitUntilExists(timeout: 5), "no Day element")
         XCTAssertEqual(day.label, "Day")
         let totals = "October 2026, 1 new block, 1 day walked, estimate"
         XCTAssertEqual(day.value as? String, totals)
 
         play.tap()
-        XCTAssertTrue(wait(play, "label == %@", "Pause", timeout: 3), "Play did not become Pause")
+        XCTAssertTrue(play.waitUntil(label: "Pause", timeout: 3), "Play did not become Pause")
         play.tap()
-        XCTAssertTrue(wait(play, "label == %@", "Play", timeout: 3), "Pause did not become Play")
+        XCTAssertTrue(play.waitUntil(label: "Play", timeout: 3), "Pause did not become Play")
         let paused = day.value as? String ?? ""
         XCTAssertNotEqual(paused, totals, "Pause showed the totals")
         XCTAssertTrue(paused.hasPrefix("Before October") || paused.hasPrefix("October "), "paused on \"\(paused)\"")
@@ -100,12 +105,12 @@ final class RecapUITests: XCTestCase {
         let previous = app.buttons["Previous Month"]
         XCTAssertTrue(previous.isEnabled)
         previous.tap()
-        XCTAssertTrue(wait(month, "label == %@", "August 2026", timeout: 5), "the chevron did not step back")
-        XCTAssertFalse(previous.isEnabled, "Previous Month is enabled at the first month")
+        XCTAssertTrue(month.waitUntil(label: "August 2026", timeout: 5), "the chevron did not step back")
+        XCTAssertTrue(staysFalse(for: 1) { previous.isEnabled }, "Previous Month is enabled at the first month")
         XCTAssertTrue(app.buttons["Next Month"].isEnabled)
 
         app.buttons["Done"].tap()
-        XCTAssertTrue(month.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(month.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects=#221 DS3's compact-height layout on iPhone 17 Pro: in landscape the month row, the "Day" element
@@ -121,22 +126,22 @@ final class RecapUITests: XCTestCase {
     func testRecapInLandscape() throws {
         let app = launch()
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
         let recapTab = app.buttons["Recap"].firstMatch
-        XCTAssertTrue(recapTab.waitForExistence(timeout: 20), "there is no Recap tab")
+        XCTAssertTrue(recapTab.waitUntilExists(timeout: 20), "there is no Recap tab")
         recapTab.tap()
         let play = app.buttons["recap.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "Recap has no Play button")
-        XCTAssertTrue(wait(play, "isEnabled == %@", true, timeout: 20), "Play never enabled: the picture was not made")
+        XCTAssertTrue(play.waitUntilExists(timeout: 10), "Recap has no Play button")
+        XCTAssertTrue(play.waitUntilEnabled(timeout: 20), "Play never enabled: the picture was not made")
 
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
         // Let the rotation's layout settle before reading frames.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         let month = app.staticTexts["recap.month"]
         let day = app.descendants(matching: .any)["recap.day"]
-        XCTAssertTrue(month.waitForExistence(timeout: 5) && month.isHittable, "no month row in landscape")
-        XCTAssertTrue(day.waitForExistence(timeout: 5) && day.isHittable, "no Day element in landscape")
+        XCTAssertTrue(month.waitUntilExists(timeout: 5) && month.isHittable, "no month row in landscape")
+        XCTAssertTrue(day.waitUntilExists(timeout: 5) && day.isHittable, "no Day element in landscape")
         XCTAssertTrue(play.isHittable, "Play is not on screen in landscape")
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height, "the device did not rotate")
@@ -150,19 +155,11 @@ final class RecapUITests: XCTestCase {
         add(shot)
 
         play.tap()
-        XCTAssertTrue(wait(play, "label == %@", "Pause", timeout: 3), "Play did not become Pause in landscape")
+        XCTAssertTrue(play.waitUntil(label: "Pause", timeout: 3), "Play did not become Pause in landscape")
         play.tap()
-        XCTAssertTrue(wait(play, "label == %@", "Play", timeout: 3), "Pause did not become Play in landscape")
+        XCTAssertTrue(play.waitUntil(label: "Play", timeout: 3), "Pause did not become Play in landscape")
 
-        XCUIDevice.shared.orientation = .portrait
-        let upright = NSPredicate { _, _ in
-            let frame = app.windows.firstMatch.frame
-            return frame.height > frame.width
-        }
-        XCTAssertEqual(
-            XCTWaiter().wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 5), .completed,
-            "the device did not come back to portrait"
-        )
+        XCTAssertTrue(rotate(app, to: .portrait), "the device did not come back to portrait")
     }
 
     /// protects=#221 PR 2 end to end (DS3 items 5 and 6, DS5, DS8): the privacy lines show above Share Video;
@@ -173,18 +170,17 @@ final class RecapUITests: XCTestCase {
     /// out of the runner's reach), Save Video (the share sheet's actions are the system's), MapKit's tiles
     /// (the flat stub), the making state's look (it lasts well under a second for October here).
     @MainActor
-    func testShareVideoReachesTheShareSheet() throws {
-        let app = launch()
+    private func shareVideoReachesTheShareSheet(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
         let recapTab = app.buttons["Recap"].firstMatch
-        XCTAssertTrue(recapTab.waitForExistence(timeout: 20), "there is no Recap tab")
+        XCTAssertTrue(recapTab.waitUntilExists(timeout: 20), "there is no Recap tab")
         recapTab.tap()
 
         let share = app.buttons["recap.shareVideo"]
-        XCTAssertTrue(share.waitForExistence(timeout: 10), "Recap has no Share Video")
-        XCTAssertTrue(wait(share, "isEnabled == %@", true, timeout: 20), "Share Video never enabled")
+        XCTAssertTrue(share.waitUntilExists(timeout: 10), "Recap has no Share Video")
+        XCTAssertTrue(share.waitUntilEnabled(timeout: 20), "Share Video never enabled")
         XCTAssertTrue(app.descendants(matching: .any)["recap.privacy"].exists, "no privacy lines")
         XCTAssertTrue(
             app.staticTexts["Where you walk most can show where you live."].exists, "the privacy lines are not DS8's"
@@ -194,12 +190,9 @@ final class RecapUITests: XCTestCase {
         // The system sheet: its list, or its header naming the file.
         let sheet = app.otherElements["ActivityListView"]
         let title = app.staticTexts["Walks, October 2026"]
-        let opened = NSPredicate { _, _ in sheet.exists || title.exists }
-        XCTAssertEqual(
-            XCTWaiter().wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 30), .completed,
-            "no share sheet opened"
-        )
-        XCTAssertFalse(app.descendants(matching: .any)["recap.videoFailed"].exists, "the video failed")
+        XCTAssertTrue(waitUntil("a share sheet", timeout: 30) { sheet.exists || title.exists }, "no share sheet opened")
+        let failed = app.descendants(matching: .any)["recap.videoFailed"]
+        XCTAssertTrue(staysFalse(for: 1) { failed.exists }, "the video failed")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "recap-share-sheet"
         shot.lifetime = .keepAlways
@@ -207,11 +200,10 @@ final class RecapUITests: XCTestCase {
 
         // Close the sheet by tapping above it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-        let closed = NSPredicate { _, _ in !sheet.exists && !title.exists }
-        XCTAssertEqual(
-            XCTWaiter().wait(for: [expectation(for: closed, evaluatedWith: nil)], timeout: 10), .completed,
+        XCTAssertTrue(
+            waitUntil("the share sheet to close", timeout: 10) { !sheet.exists && !title.exists },
             "the share sheet did not close"
         )
-        XCTAssertTrue(wait(share, "isEnabled == %@", true, timeout: 5), "Share Video is not back after the sheet")
+        XCTAssertTrue(share.waitUntilEnabled(timeout: 5), "Share Video is not back after the sheet")
     }
 }

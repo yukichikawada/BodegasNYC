@@ -29,15 +29,16 @@ final class SettingsVersionUITests: XCTestCase {
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES"
         ]
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
 
         let settings = app.navigationBars.firstMatch.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 20), "the Settings menu never appeared")
+        XCTAssertTrue(settings.waitUntilExists(timeout: 20), "the Settings menu never appeared")
         settings.tap()
-        XCTAssertTrue(app.buttons["Sign In"].firstMatch.waitForExistence(timeout: 5), "the menu is not signed out")
+        XCTAssertTrue(app.buttons["Sign In"].firstMatch.waitUntilExists(timeout: 5), "the menu is not signed out")
 
         let row = app.descendants(matching: .any)["account.version"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the Settings menu has no version row")
+        XCTAssertTrue(row.waitUntilExists(timeout: 5), "the Settings menu has no version row")
 
         let info = Bundle(for: Self.self).infoDictionary
         let version = try XCTUnwrap(info?["CFBundleShortVersionString"] as? String)

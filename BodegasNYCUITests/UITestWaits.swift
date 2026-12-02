@@ -1,0 +1,130 @@
+//
+//  UITestWaits.swift
+//  BodegasNYCUITests
+//
+//  Waits that return as soon as their condition holds (#236). XCUITest's own
+//  `waitForExistence(timeout:)`, `waitForNonExistence(timeout:)` and
+//  `XCTNSPredicateExpectation` first check about 1 s after they start, even
+//  when the element is already there (measured on Xcode 27.2: "Waiting 20.0s
+//  for Filters Button to exist" took 1.04 s for a button already on screen),
+//  which was about 45% of the UI suite's time. These check at once, then
+//  every 0.1 s up to the same timeout, so a deadline is never shorter than the
+//  call site's: the saving comes only from not sleeping when the condition
+//  already holds.
+//
+
+import XCTest
+
+/// Checks `condition` now, then every `interval` until it holds or `timeout`
+/// has passed (one last check at the deadline).
+@MainActor
+func pollUntil(timeout: TimeInterval, interval: TimeInterval = 0.1, _ condition: () -> Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while true {
+        if condition() { return true }
+        let now = Date()
+        if now >= deadline { return false }
+        RunLoop.current.run(until: min(deadline, now.addingTimeInterval(interval)))
+    }
+}
+
+/// `pollUntil` in an activity named like XCUITest's waits, for conditions on
+/// more than one element (the replacement for a predicate expectation
+/// evaluated with no object).
+@MainActor
+func waitUntil(_ what: String, timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    XCTContext.runActivity(named: "Waiting \(timeout)s for \(what)") { _ in
+        pollUntil(timeout: timeout, condition)
+    }
+}
+
+/// For a negative check after a wait that returned at once: holds `window`
+/// seconds, checking `condition` now and every 0.1 s, and returns false the
+/// moment it holds. XCUITest's old waits gave the unwanted thing about a second
+/// to show up before such a check (#236); use a 1 s window to match. The
+/// activity ("Checking for 1.0s that ...") is counted by the profile script.
+@MainActor
+func staysFalse(
+    for window: TimeInterval, _ what: String = "nothing unwanted appears", _ condition: () -> Bool
+) -> Bool {
+    XCTContext.runActivity(named: "Checking for \(window)s that \(what)") { _ in
+        !pollUntil(timeout: window, condition)
+    }
+}
+
+/// Sets the device orientation and waits until the app's window has that
+/// orientation's shape, sits at the origin and has kept the same frame for
+/// 0.25 s. Mid-rotation the window is already the new width but offset and
+/// turning (measured {-14, -179} 876 x 397), and elements that exist in both
+/// orientations exist at once, so neither tells that the rotation is over.
+@MainActor
+func rotate(_ app: XCUIApplication, to orientation: UIDeviceOrientation, timeout: TimeInterval = 10) -> Bool {
+    XCUIDevice.shared.orientation = orientation
+    let landscape = orientation.isLandscape
+    let window = app.windows.firstMatch
+    var last = CGRect.null
+    let shape = landscape ? "landscape" : "portrait"
+    return XCTContext.runActivity(named: "Waiting \(timeout)s for the window to settle in \(shape)") { _ in
+        pollUntil(timeout: timeout, interval: 0.25) {
+            let frame = window.frame
+            defer { last = frame }
+            let shaped = landscape ? frame.width > frame.height : frame.height > frame.width
+            return shaped && frame.origin == .zero && frame == last
+        }
+    }
+}
+
+extension XCUIElement {
+    /// As `waitForExistence(timeout:)`, without its first second's sleep.
+    @MainActor
+    func waitUntilExists(timeout: TimeInterval) -> Bool {
+        waitUntil("to exist", timeout: timeout) { $0.exists }
+    }
+
+    /// As `waitForNonExistence(timeout:)`, without its first second's sleep.
+    @MainActor
+    func waitUntilGone(timeout: TimeInterval) -> Bool {
+        waitUntil("to not exist", timeout: timeout) { !$0.exists }
+    }
+
+    // The label, value and enabled waits read one snapshot per poll: a missing
+    // element throws, which reads as "not yet", as the old predicates did.
+
+    @MainActor
+    func waitUntil(label: String, timeout: TimeInterval) -> Bool {
+        waitUntil("to read label \"\(label)\"", timeout: timeout) { (try? $0.snapshot())?.label == label }
+    }
+
+    @MainActor
+    func waitUntil(value: String, timeout: TimeInterval) -> Bool {
+        waitUntil("to read value \"\(value)\"", timeout: timeout) { (try? $0.snapshot())?.value as? String == value }
+    }
+
+    @MainActor
+    func waitUntilEnabled(timeout: TimeInterval) -> Bool {
+        waitUntil("to be enabled", timeout: timeout) { (try? $0.snapshot())?.isEnabled == true }
+    }
+
+    /// `isHittable` is not on a snapshot, so this reads `exists` and then
+    /// `isHittable` as two queries: an element removed between them records a
+    /// failure where the old predicate evaluated false. Rare (the element
+    /// would have to vanish within one poll), and left as is.
+    @MainActor
+    func waitUntilHittable(timeout: TimeInterval) -> Bool {
+        waitUntil("to be hittable", timeout: timeout) { $0.exists && $0.isHittable }
+    }
+
+    /// Polls `condition` on this element, in an activity named like
+    /// XCUITest's own waits ("Waiting 5.0s for ... to ...") so the result
+    /// bundle's timeline and `scripts/ui-test-profile.py` count it as a wait.
+    /// A condition that reads an attribute must not do so on a missing
+    /// element (that records a failure): check `exists` first, or read a
+    /// `snapshot()`, which throws instead. `exists` then an attribute is two
+    /// queries, so an element removed between them still records one.
+    @MainActor
+    func waitUntil(_ what: String, timeout: TimeInterval, _ condition: (XCUIElement) -> Bool) -> Bool {
+        XCTContext.runActivity(named: "Waiting \(timeout)s for \(description) \(what)") { _ in
+            pollUntil(timeout: timeout) { condition(self) }
+        }
+    }
+}

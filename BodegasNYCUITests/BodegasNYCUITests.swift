@@ -49,6 +49,12 @@ final class BodegasNYCUITests: XCTestCase {
         if extraArguments.contains("-UITestWalkedDays") {
             app.launchArguments += ["-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)]
         }
+        // The photo-failure fixture counts requests for one photo (the thumbnail, then the viewer page). With
+        // UIKit animations off the viewer page never showed the failure (#236, 2026-12-02), so the request order
+        // that test depends on needs the animated presentation: it launches without the argument.
+        if !extraArguments.contains("-UITestPhotoFailures") {
+            app.launchArguments += UITestLaunch.noAnimations
+        }
         app.launch()
         return app
     }
@@ -67,18 +73,18 @@ final class BodegasNYCUITests: XCTestCase {
         let app = launchWithFixtures(["-streetsWalked.isTrackingEnabled", "NO"], seenStreetsWalkedIntro: false)
 
         let headline = app.staticTexts["The blocks you walk, drawn in."]
-        XCTAssertTrue(headline.waitForExistence(timeout: 20), "the intro never presented")
+        XCTAssertTrue(headline.waitUntilExists(timeout: 20), "the intro never presented")
         let notNow = app.buttons["Not Now"]
         XCTAssertTrue(notNow.exists, "the intro has no Not Now")
         XCTAssertTrue(app.buttons["Start Recording"].exists, "the intro has no Start Recording")
         notNow.tap()
-        XCTAssertTrue(headline.waitForNonExistence(timeout: 5), "Not Now left the intro up")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "Not Now raised an alert")
+        XCTAssertTrue(headline.waitUntilGone(timeout: 5), "Not Now left the intro up")
+        XCTAssertTrue(staysFalse(for: 1) { app.alerts.firstMatch.exists }, "Not Now raised an alert")
 
         let button = app.buttons["map.streetsWalked"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 10), "the floating Streets Walked button never appeared")
         button.tap()
-        XCTAssertTrue(headline.waitForExistence(timeout: 5), "the floating button did not reopen the intro")
+        XCTAssertTrue(headline.waitUntilExists(timeout: 5), "the floating button did not reopen the intro")
 
         // A drag from the sheet's title bar to the bottom of the screen (a
         // plain swipeDown on the bar did not move the sheet, 2026-10-29).
@@ -86,21 +92,28 @@ final class BodegasNYCUITests: XCTestCase {
         let top = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let bottom = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
         top.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(headline.waitForNonExistence(timeout: 5), "swipe down left the intro up")
+        XCTAssertTrue(headline.waitUntilGone(timeout: 5), "swipe down left the intro up")
+    }
+
+    /// One launch for the pin-to-detail check and the photo viewer, which starts on that detail (#236). An
+    /// activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testTappingPinOpensTheDetailAndItsPhotoViewer() throws {
+        let app = launchWithFixtures()
+        XCTContext.runActivity(named: "testTappingPinOpensBodegaDetail") { _ in tappingPinOpensBodegaDetail(app) }
+        XCTContext.runActivity(named: "testThumbnailOpensPagingPhotoViewer") { _ in thumbnailOpensPagingPhotoViewer(app) }
     }
 
     /// Tapping a bodega's pin pushes its detail (the Marker-to-Annotation
     /// and pin-to-detail paths, #23/#24).
     @MainActor
-    func testTappingPinOpensBodegaDetail() throws {
-        let app = launchWithFixtures()
-
+    private func tappingPinOpensBodegaDetail(_ app: XCUIApplication) {
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
 
         let detailTitle = app.navigationBars[Self.fixtureBodegaName]
-        XCTAssertTrue(detailTitle.waitForExistence(timeout: 10), "detail title never appeared after tapping the pin")
+        XCTAssertTrue(detailTitle.waitUntilExists(timeout: 10), "detail title never appeared after tapping the pin")
     }
 
     // The top bar, search and Show on Map from a search-opened detail are in
@@ -111,34 +124,29 @@ final class BodegasNYCUITests: XCTestCase {
     /// fails_when: the viewer opens on another photo, a swipe does not page or pages past the end, the counter
     /// is wrong, or either close path leaves the viewer up.
     /// no_claim: zoom, gesture feel, the zoom transition's look, VoiceOver (live QA); fixture photos are 3
-    /// generated greys served by `FixtureURLProtocol`.
+    /// generated greys served by `FixtureURLProtocol`. Starts on the fixture's detail, opened from its pin by
+    /// `tappingPinOpensBodegaDetail`.
     @MainActor
-    func testThumbnailOpensPagingPhotoViewer() throws {
-        let app = launchWithFixtures()
-
-        let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
-        pin.tap()
-
+    private func thumbnailOpensPagingPhotoViewer(_ app: XCUIApplication) {
         let secondThumbnail = app.buttons["Photo 2 of 3"]
-        XCTAssertTrue(secondThumbnail.waitForExistence(timeout: 10), "gallery thumbnails never appeared")
+        XCTAssertTrue(secondThumbnail.waitUntilExists(timeout: 10), "gallery thumbnails never appeared")
         secondThumbnail.tap()
 
         let counter = app.staticTexts["photoViewer.counter"]
-        XCTAssertTrue(counter.waitForExistence(timeout: 10), "viewer never opened")
+        XCTAssertTrue(counter.waitUntilExists(timeout: 10), "viewer never opened")
         XCTAssertEqual(counter.label, "2 of 3", "viewer did not open on the tapped photo")
 
         // QA P2: the page fills the screen whether or not the controls show,
         // so the photo is centred and does not move when they toggle.
         let page = app.images["Photo 2 of 3"]
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "viewer page image never loaded")
+        XCTAssertTrue(page.waitUntilExists(timeout: 10), "viewer page image never loaded")
         let screen = app.windows.firstMatch.frame
         XCTAssertEqual(page.frame, screen, "page does not fill the screen with the controls shown")
         page.tap()
-        XCTAssertTrue(counter.waitForNonExistence(timeout: 5), "single tap did not hide the controls")
+        XCTAssertTrue(counter.waitUntilGone(timeout: 5), "single tap did not hide the controls")
         XCTAssertEqual(settledFrame(of: page), screen, "page moved when the controls hid")
         page.tap()
-        XCTAssertTrue(counter.waitForExistence(timeout: 5), "single tap did not show the controls again")
+        XCTAssertTrue(counter.waitUntilExists(timeout: 5), "single tap did not show the controls again")
         XCTAssertEqual(settledFrame(of: page), screen, "page moved when the controls came back")
 
         app.swipeLeft()
@@ -148,11 +156,11 @@ final class BodegasNYCUITests: XCTestCase {
         // More; expanded, the whole caption shows in a scroll capped at half
         // the screen (design D2).
         let more = app.buttons["photoViewer.captionMore"]
-        XCTAssertTrue(more.waitForExistence(timeout: 5), "a long caption shows no More")
+        XCTAssertTrue(more.waitUntilExists(timeout: 5), "a long caption shows no More")
         more.tap()
-        XCTAssertTrue(more.waitForNonExistence(timeout: 5), "More stayed after expanding")
+        XCTAssertTrue(more.waitUntilGone(timeout: 5), "More stayed after expanding")
         let expandedScroll = app.scrollViews["photoViewer.captionScroll"]
-        XCTAssertTrue(expandedScroll.waitForExistence(timeout: 5), "the caption did not expand")
+        XCTAssertTrue(expandedScroll.waitUntilExists(timeout: 5), "the caption did not expand")
         let expandedText = app.staticTexts.matching(identifier: "photoViewer.captionText").firstMatch
         XCTAssertEqual(expandedText.label, Self.fixtureLongCaption, "the expanded caption is not the whole caption")
         let expandedFrame = settledFrame(of: expandedScroll)
@@ -166,28 +174,28 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(counter, "2 of 3"), "swipe right did not page back")
 
         app.buttons["photoViewer.close"].tap()
-        XCTAssertTrue(counter.waitForNonExistence(timeout: 5), "close button left the viewer up")
+        XCTAssertTrue(counter.waitUntilGone(timeout: 5), "close button left the viewer up")
 
         app.buttons["Photo 1 of 3"].tap()
-        XCTAssertTrue(counter.waitForExistence(timeout: 10), "viewer did not reopen")
+        XCTAssertTrue(counter.waitUntilExists(timeout: 10), "viewer did not reopen")
         XCTAssertEqual(counter.label, "1 of 3", "viewer did not reopen on the first photo")
 
         // PR 2: the first fixture photo is captioned; the band shows with the
         // controls and hides with them (design D2). It overlays the bottom of
         // the page, so the page still fills the screen either way (QA P2).
         let caption = app.staticTexts[Self.fixtureCaption]
-        XCTAssertTrue(caption.waitForExistence(timeout: 5), "caption band missing on the captioned photo")
+        XCTAssertTrue(caption.waitUntilExists(timeout: 5), "caption band missing on the captioned photo")
         let captionedPage = app.images["Photo 1 of 3"]
-        XCTAssertTrue(captionedPage.waitForExistence(timeout: 10), "captioned page image never loaded")
+        XCTAssertTrue(captionedPage.waitUntilExists(timeout: 10), "captioned page image never loaded")
         XCTAssertEqual(settledFrame(of: captionedPage), screen, "the caption band resized the page")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "caption band stayed up with the controls hidden")
+        XCTAssertTrue(caption.waitUntilGone(timeout: 5), "caption band stayed up with the controls hidden")
         XCTAssertEqual(settledFrame(of: captionedPage), screen, "page moved when the band hid")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 5), "caption band did not come back with the controls")
+        XCTAssertTrue(caption.waitUntilExists(timeout: 5), "caption band did not come back with the controls")
 
         app.swipeDown(velocity: .fast)
-        XCTAssertTrue(counter.waitForNonExistence(timeout: 5), "swipe down left the viewer up")
+        XCTAssertTrue(counter.waitUntilGone(timeout: 5), "swipe down left the viewer up")
         XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].exists, "did not return to the detail")
     }
 
@@ -201,21 +209,21 @@ final class BodegasNYCUITests: XCTestCase {
         let app = launchWithFixtures(["-UITestPhotoFailures", "2"])
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
 
         let thirdThumbnail = app.buttons["Photo 3 of 3"]
-        XCTAssertTrue(thirdThumbnail.waitForExistence(timeout: 10), "gallery thumbnails never appeared")
+        XCTAssertTrue(thirdThumbnail.waitUntilExists(timeout: 10), "gallery thumbnails never appeared")
         thirdThumbnail.tap()
 
         let failureBody = app.staticTexts["That one didn't load."]
-        XCTAssertTrue(failureBody.waitForExistence(timeout: 10), "failed photo shows no failure body")
+        XCTAssertTrue(failureBody.waitUntilExists(timeout: 10), "failed photo shows no failure body")
         let retry = app.buttons["Retry"]
         XCTAssertTrue(retry.exists, "failed photo shows no Retry")
-        XCTAssertFalse(app.images["Photo 3 of 3"].exists, "failed photo shows an image")
+        XCTAssertTrue(staysFalse(for: 1) { app.images["Photo 3 of 3"].exists }, "failed photo shows an image")
 
         retry.tap()
-        XCTAssertTrue(app.images["Photo 3 of 3"].waitForExistence(timeout: 10), "Retry did not reload the photo")
+        XCTAssertTrue(app.images["Photo 3 of 3"].waitUntilExists(timeout: 10), "Retry did not reload the photo")
         XCTAssertFalse(failureBody.exists, "failure body stayed after a successful retry")
     }
 
@@ -233,7 +241,7 @@ final class BodegasNYCUITests: XCTestCase {
         openYourBlocks(app)
 
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
-        XCTAssertTrue(manhattan.waitForExistence(timeout: 10), "the sheet never showed a Manhattan row")
+        XCTAssertTrue(manhattan.waitUntilExists(timeout: 10), "the sheet never showed a Manhattan row")
         XCTAssertTrue(
             waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
             "Manhattan row reads \"\(manhattan.label)\""
@@ -242,7 +250,7 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertEqual(city.label, "New York City, 1 of 99,360 blocks, less than 0.1 percent.")
 
         app.buttons["Done"].tap()
-        XCTAssertTrue(manhattan.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(manhattan.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// The walk day `days` before `pinnedNow`'s, as `WalkedDayKey`'s yyyymmdd: New York time, a day starting
@@ -257,6 +265,23 @@ final class BodegasNYCUITests: XCTestCase {
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 
+    /// One `-UITestWalkedDays` launch for four Your Walks parts (#236). Each of the first three ends with Done,
+    /// and the sheet keeps its tab, range and path in view state that a new presentation starts afresh (Calendar,
+    /// 1 month), so the next part opens Your Walks as a fresh launch would; the share part, which leaves its form's
+    /// day up, runs last. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testYourWalksCalendarProgressBarsAndShareFromADay() throws {
+        let app = launchWithFixtures(["-UITestWalkedDays"])
+        XCTContext.runActivity(named: "testYourWalksOpensAWalkedDay") { _ in yourWalksOpensAWalkedDay(app) }
+        XCTContext.runActivity(named: "testYourWalksProgressSwitchesRange") { _ in yourWalksProgressSwitchesRange(app) }
+        XCTContext.runActivity(named: "testYourWalksProgressBarsFollowTheRange") { _ in
+            yourWalksProgressBarsFollowTheRange(app)
+        }
+        XCTContext.runActivity(named: "testShareFromAWalkedDayOpensOnThatDay") { _ in
+            shareFromAWalkedDayOpensOnThatDay(app)
+        }
+    }
+
     /// protects: #170 AC 6: the top bar's Your Walks button (#213 DS3; the Streets Walked menu row before) opens
     /// the sheet; with
     /// `-UITestWalkedDays` (walks at noon 100, 35, 9, 3 and 1 days back, in an in-memory store) yesterday is one
@@ -267,27 +292,26 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the layout, colours, the dot or the trail (simulator captures); which blocks the fixture
     /// walks (YourWalksTests.uiFixtureWalksFourDays).
     @MainActor
-    func testYourWalksOpensAWalkedDay() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-
+    private func yourWalksOpensAWalkedDay(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
 
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 20), "yesterday never became a walked day")
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "yesterday never became a walked day")
         XCTAssertTrue(yesterday.label.contains(", 1 block, 1 new, "), "yesterday reads \"\(yesterday.label)\"")
-        XCTAssertFalse(app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 2))"].exists, "a day without walks is a button")
+        let unwalked = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 2))"]
+        XCTAssertTrue(staysFalse(for: 1) { unwalked.exists }, "a day without walks is a button")
 
         yesterday.tap()
         let map = app.descendants(matching: .any)["Map of this day's walk."].firstMatch
-        XCTAssertTrue(map.waitForExistence(timeout: 10), "the day never showed its map")
+        XCTAssertTrue(map.waitUntilExists(timeout: 10), "the day never showed its map")
         XCTAssertTrue((map.value as? String)?.hasPrefix("1 block, 1 new, ") == true, "the map's value is \(String(describing: map.value))")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 5), "back did not return to the calendar")
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 5), "back did not return to the calendar")
         app.buttons["Done"].tap()
-        XCTAssertTrue(yesterday.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: #170 AC 12 and DS6 end to end: Your Walks' Calendar / Progress switch opens the chart on 1 month,
@@ -299,36 +323,34 @@ final class BodegasNYCUITests: XCTestCase {
     /// not read its spoken name, or the Calendar does not come back.
     /// no_claim: the line's drawing, scrubbing, the axis or the 0.25 s fade (unit tests, simulator captures).
     @MainActor
-    func testYourWalksProgressSwitchesRange() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-
+    private func yourWalksProgressSwitchesRange(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
 
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 20), "the sheet did not open on the Calendar")
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "the sheet did not open on the Calendar")
         let progress = app.buttons["Progress"].firstMatch
-        XCTAssertTrue(progress.waitForExistence(timeout: 5), "there is no Progress tab")
+        XCTAssertTrue(progress.waitUntilExists(timeout: 5), "there is no Progress tab")
         progress.tap()
 
         let chart = app.descendants(matching: .any)["yourWalks.progress.chart"].firstMatch
-        XCTAssertTrue(chart.waitForExistence(timeout: 10), "Progress never showed its chart")
+        XCTAssertTrue(chart.waitUntilExists(timeout: 10), "Progress never showed its chart")
         XCTAssertTrue(
             waitForValue(chart, "5 blocks, 3 new in the past month.", timeout: 20),
             "1 month reads \(String(describing: chart.value))"
         )
         for (segment, value) in [("1 year", "5 blocks, 5 new in the past year."), ("1 week", "5 blocks, 2 new in the past week.")] {
             let button = app.buttons[segment].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "no range segment reads \"\(segment)\"")
+            XCTAssertTrue(button.waitUntilExists(timeout: 5), "no range segment reads \"\(segment)\"")
             button.tap()
             XCTAssertTrue(waitForValue(chart, value, timeout: 5), "\(segment) reads \(String(describing: chart.value))")
         }
 
         app.buttons["Calendar"].firstMatch.tap()
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 5), "the Calendar did not come back")
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 5), "the Calendar did not come back")
         app.buttons["Done"].tap()
-        XCTAssertTrue(yesterday.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: #188 AC 11 and DS7 end to end: Progress shows the bars as their own VoiceOver element,
@@ -341,15 +363,14 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the bars' drawing, the two tones, scrubbing or the layout (unit tests, simulator captures); the
     /// fixture has no all-repeat day, so the walked-before tone is not seen here.
     @MainActor
-    func testYourWalksProgressBarsFollowTheRange() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func yourWalksProgressBarsFollowTheRange(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         let progress = app.buttons["Progress"].firstMatch
-        XCTAssertTrue(progress.waitForExistence(timeout: 5), "there is no Progress tab")
+        XCTAssertTrue(progress.waitUntilExists(timeout: 5), "there is no Progress tab")
         progress.tap()
 
         let bars = app.descendants(matching: .any)["yourWalks.progress.bars"].firstMatch
-        XCTAssertTrue(bars.waitForExistence(timeout: 10), "Progress never showed its bars")
+        XCTAssertTrue(bars.waitUntilExists(timeout: 10), "Progress never showed its bars")
         XCTAssertEqual(bars.label, "Bar chart of blocks per day.")
         XCTAssertTrue(
             waitForValue(bars, "Blocks counted on 3 days in the past month.", timeout: 20),
@@ -361,14 +382,14 @@ final class BodegasNYCUITests: XCTestCase {
         ]
         for (segment, value, label) in values {
             let button = app.buttons[segment].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "no range segment reads \"\(segment)\"")
+            XCTAssertTrue(button.waitUntilExists(timeout: 5), "no range segment reads \"\(segment)\"")
             button.tap()
             XCTAssertTrue(waitForValue(bars, value, timeout: 5), "\(segment) reads \(String(describing: bars.value))")
             XCTAssertEqual(bars.label, label, "\(segment)")
         }
         XCTAssertTrue(app.descendants(matching: .any)["yourWalks.progress.chart"].firstMatch.exists, "the line chart is gone")
         app.buttons["Done"].tap()
-        XCTAssertTrue(bars.waitForNonExistence(timeout: 5), "Done left the sheet up")
+        XCTAssertTrue(bars.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// A walk day (`yyyymmdd`) as the Share a Walk picture's VoiceOver value starts: "November 17, 2026".
@@ -382,10 +403,10 @@ final class BodegasNYCUITests: XCTestCase {
     @MainActor
     private func openYourWalks(_ app: XCUIApplication) -> XCUIElement {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
-        XCTAssertTrue(yourWalks.waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
         let yesterday = app.buttons["yourWalks.day.\(Self.walkDay(daysBefore: 1))"]
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 20), "yesterday never became a walked day")
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "yesterday never became a walked day")
         return yesterday
     }
 
@@ -397,29 +418,28 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the picture's look and MapKit's tiles: under `-UITestFixtures` (no network) the snapshot is
     /// the DEBUG stub `UITestFixtures.FlatWalkSnapshotter`; the share sheet itself (out of process).
     @MainActor
-    func testShareFromAWalkedDayOpensOnThatDay() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func shareFromAWalkedDayOpensOnThatDay(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         let day = Self.walkDay(daysBefore: 3)
         app.buttons["yourWalks.day.\(day)"].tap()
         XCTAssertTrue(
-            app.descendants(matching: .any)["Map of this day's walk."].firstMatch.waitForExistence(timeout: 10),
+            app.descendants(matching: .any)["Map of this day's walk."].firstMatch.waitUntilExists(timeout: 10),
             "the day never showed its map"
         )
         let entry = app.buttons["shareWalk.entry"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "the walked day has no Share a Walk button")
+        XCTAssertTrue(entry.waitUntilExists(timeout: 5), "the walked day has no Share a Walk button")
         XCTAssertEqual(entry.label, "Share a Walk")
         entry.tap()
 
         let picture = app.descendants(matching: .any)["shareWalk.picture"].firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 15), "the form never showed its picture")
+        XCTAssertTrue(picture.waitUntilExists(timeout: 15), "the form never showed its picture")
         let expected = "\(Self.spokenDay(day)), 2 blocks, 1 new, "
         XCTAssertTrue((picture.value as? String)?.hasPrefix(expected) == true, "the picture's value is \(String(describing: picture.value))")
         let share = app.buttons["shareWalk.share"]
-        XCTAssertTrue(share.waitForExistence(timeout: 5) && share.isEnabled, "Share is not enabled with a picture")
+        XCTAssertTrue(share.waitUntilExists(timeout: 5) && share.isEnabled, "Share is not enabled with a picture")
 
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "Cancel left the form up")
+        XCTAssertTrue(picture.waitUntilGone(timeout: 5), "Cancel left the form up")
         XCTAssertTrue(entry.exists, "Cancel did not return to the day")
     }
 
@@ -433,11 +453,11 @@ final class BodegasNYCUITests: XCTestCase {
         let app = launchWithFixtures(["-UITestWalkedDays"])
         _ = openYourWalks(app)
         let entry = app.buttons["shareWalk.entry"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Your Walks has no Share a Walk button")
+        XCTAssertTrue(entry.waitUntilExists(timeout: 5), "Your Walks has no Share a Walk button")
         entry.tap()
 
         let picture = app.descendants(matching: .any)["shareWalk.picture"].firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 15), "the form never showed its picture")
+        XCTAssertTrue(picture.waitUntilExists(timeout: 15), "the form never showed its picture")
         let expected = "\(Self.spokenDay(Self.walkDay(daysBefore: 1))), 1 block, 1 new, "
         XCTAssertTrue((picture.value as? String)?.hasPrefix(expected) == true, "the picture's value is \(String(describing: picture.value))")
         XCTAssertTrue(app.buttons["shareWalk.share"].isEnabled, "Share is not enabled with a picture")
@@ -456,18 +476,18 @@ final class BodegasNYCUITests: XCTestCase {
         _ = openYourWalks(app)
         app.buttons["shareWalk.entry"].firstMatch.tap()
         let picture = app.descendants(matching: .any)["shareWalk.picture"].firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 15), "the form never showed its picture")
+        XCTAssertTrue(picture.waitUntilExists(timeout: 15), "the form never showed its picture")
 
         let from = app.datePickers["shareWalk.from"].firstMatch
-        XCTAssertTrue(from.waitForExistence(timeout: 5), "the form has no From row")
+        XCTAssertTrue(from.waitUntilExists(timeout: 5), "the form has no From row")
         // The calendar popover, known by its full-screen dismiss region. #201: once, at night, the day was not
         // found within 5 s of a single tap; the date path was ruled out (the same 2:18 am configuration lists
         // the day), so the wait is longer, and the tap is retried once only if no popover is up after it: a
         // second tap on a popover that is merely slow would close it.
         let dismissRegion = app.buttons["PopoverDismissRegion"].firstMatch
         from.tap()
-        if !dismissRegion.waitForExistence(timeout: 15), !dismissRegion.exists { from.tap() }
-        XCTAssertTrue(dismissRegion.waitForExistence(timeout: 10), "tapping From opened no calendar")
+        if !dismissRegion.waitUntilExists(timeout: 15), !dismissRegion.exists { from.tap() }
+        XCTAssertTrue(dismissRegion.waitUntilExists(timeout: 10), "tapping From opened no calendar")
         let today = Self.walkDay(daysBefore: 0)
         let months = DateFormatter()
         months.locale = Locale(identifier: "en_US")
@@ -475,20 +495,20 @@ final class BodegasNYCUITests: XCTestCase {
         // The day reads "Thursday, November 26" ("Today, Friday, November 27" on the simulator's own date):
         // matched on its end, so "November 2" cannot match November 20 to 29.
         let todayButton = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", \(todayLabel)")).firstMatch
-        XCTAssertTrue(todayButton.waitForExistence(timeout: 10), "the calendar has no \(todayLabel)")
+        XCTAssertTrue(todayButton.waitUntilExists(timeout: 10), "the calendar has no \(todayLabel)")
         todayButton.tap()
-        if dismissRegion.waitForExistence(timeout: 2) { dismissRegion.tap() }
+        if dismissRegion.waitUntilExists(timeout: 2) { dismissRegion.tap() }
 
         let reason = app.staticTexts["No blocks counted on these days."]
-        XCTAssertTrue(reason.waitForExistence(timeout: 5), "the empty range shows no reason line")
-        XCTAssertFalse(app.buttons["shareWalk.share"].isEnabled, "an empty range can be shared")
+        XCTAssertTrue(reason.waitUntilExists(timeout: 5), "the empty range shows no reason line")
+        let share = app.buttons["shareWalk.share"]
+        XCTAssertTrue(staysFalse(for: 1) { share.isEnabled }, "an empty range can be shared")
         XCTAssertFalse(picture.exists, "an empty range still shows a picture")
     }
 
+    @MainActor
     private func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate(format: "value == %@", value)
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+        element.waitUntil(value: value, timeout: timeout)
     }
 
     /// protects: #180 PR 1 (design D11, DS2, DS3): with `-UITestWalkedDays` the Settings menu (#213 PR 3; the
@@ -505,10 +525,10 @@ final class BodegasNYCUITests: XCTestCase {
     func testExportHistoryReachesItsConfirmation() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
         let menu = app.navigationBars.firstMatch.buttons["Settings"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "the Settings menu never appeared")
+        XCTAssertTrue(menu.waitUntilExists(timeout: 20), "the Settings menu never appeared")
         menu.tap()
         let exportItem = app.buttons["Export History\u{2026}"].firstMatch
-        XCTAssertTrue(exportItem.waitForExistence(timeout: 5), "the menu has no Export History…")
+        XCTAssertTrue(exportItem.waitUntilExists(timeout: 5), "the menu has no Export History…")
         XCTAssertTrue(exportItem.isEnabled, "Export History… is disabled with history")
         exportItem.tap()
 
@@ -517,27 +537,30 @@ final class BodegasNYCUITests: XCTestCase {
             + "Anyone who gets it can read it. "
             + "Save it to Files or AirDrop it. On the other phone, open Settings and choose Import History."
         let body = app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch
-        XCTAssertTrue(body.waitForExistence(timeout: 10), "Export History… never showed its confirmation")
+        XCTAssertTrue(body.waitUntilExists(timeout: 10), "Export History… never showed its confirmation")
         XCTAssertTrue(app.alerts.firstMatch.exists, "the export confirmation is not a centred alert")
         XCTAssertTrue(app.buttons["Export History"].firstMatch.exists, "the confirmation has no Export History action")
         dismissDialog(app)
-        XCTAssertTrue(body.waitForNonExistence(timeout: 5), "Cancel left the export confirmation up")
+        XCTAssertTrue(body.waitUntilGone(timeout: 5), "Cancel left the export confirmation up")
 
         menu.tap()
         let clearItem = app.buttons["Clear History\u{2026}"].firstMatch
-        XCTAssertTrue(clearItem.waitForExistence(timeout: 5), "the menu has no Clear History…")
+        XCTAssertTrue(clearItem.waitUntilExists(timeout: 5), "the menu has no Clear History…")
         clearItem.tap()
         let exportFirst = app.buttons["Export First"].firstMatch
-        XCTAssertTrue(exportFirst.waitForExistence(timeout: 5), "Clear History's confirmation has no Export First")
+        XCTAssertTrue(exportFirst.waitUntilExists(timeout: 5), "Clear History's confirmation has no Export First")
         exportFirst.tap()
-        XCTAssertTrue(body.waitForExistence(timeout: 10), "Export First did not open the export confirmation")
+        XCTAssertTrue(body.waitUntilExists(timeout: 10), "Export First did not open the export confirmation")
         dismissDialog(app)
-        XCTAssertTrue(body.waitForNonExistence(timeout: 5), "Cancel left the export confirmation up")
+        XCTAssertTrue(body.waitUntilGone(timeout: 5), "Cancel left the export confirmation up")
 
         // Export First deleted nothing (DS3): the history is still there, so Export History… is still enabled.
         menu.tap()
-        XCTAssertTrue(exportItem.waitForExistence(timeout: 5), "the menu has no Export History… after Export First")
+        XCTAssertTrue(exportItem.waitUntilExists(timeout: 5), "the menu has no Export History… after Export First")
         XCTAssertTrue(exportItem.isEnabled, "Export History… is disabled after Export First: the history was cleared")
+
+        // #236: one launch; the history is intact (just asserted) and the menu is open, as Import's check needs.
+        XCTContext.runActivity(named: "testImportHistoryIsInTheMenu") { _ in importHistoryIsInTheOpenMenu(app) }
     }
 
     /// protects: #180 PR 2 (design D1, D2, D8, DS1, DS4; AC 9 import half): with history (`-UITestWalkedDays`) the
@@ -545,15 +568,12 @@ final class BodegasNYCUITests: XCTestCase {
     /// "Export History…".
     /// fails_when: the item is missing, disabled with history, or out of D11's order.
     /// no_claim: the system file picker (out of process, checked by hand), Import with no history (view model
-    /// tests), the item while another window imports.
+    /// tests), the item while another window imports. Runs on the open menu that
+    /// `testExportHistoryReachesItsConfirmation` ends on (#236).
     @MainActor
-    func testImportHistoryIsInTheMenu() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
-        let menu = app.navigationBars.firstMatch.buttons["Settings"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 20), "the Settings menu never appeared")
-        menu.tap()
+    private func importHistoryIsInTheOpenMenu(_ app: XCUIApplication) {
         let importItem = app.buttons["Import History\u{2026}"].firstMatch
-        XCTAssertTrue(importItem.waitForExistence(timeout: 5), "the menu has no Import History…")
+        XCTAssertTrue(importItem.waitUntilExists(timeout: 5), "the menu has no Import History…")
         XCTAssertTrue(importItem.isEnabled, "Import History… is disabled")
         let exportItem = app.buttons["Export History\u{2026}"].firstMatch
         XCTAssertLessThan(exportItem.frame.minY, importItem.frame.minY, "Import History… is not under Export History…")
@@ -574,7 +594,7 @@ final class BodegasNYCUITests: XCTestCase {
         let app = launchWithFixtures(["-UITestImportFixture"], seenStreetsWalkedIntro: false)
 
         let heading = app.staticTexts["Add walks from this file?"].firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 30), "the import sheet never showed its preview")
+        XCTAssertTrue(heading.waitUntilExists(timeout: 30), "the import sheet never showed its preview")
         XCTAssertTrue(app.staticTexts["1 day of recording"].firstMatch.exists, "the preview has no days line")
         XCTAssertTrue(
             app.staticTexts[
@@ -586,21 +606,23 @@ final class BodegasNYCUITests: XCTestCase {
             app.staticTexts["Only add a file of your own walks."].firstMatch.exists,
             "the preview does not say the file should be your own walks (#203)"
         )
-        XCTAssertFalse(app.navigationBars["Streets Walked"].exists, "the intro presented over the opened file")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.navigationBars["Streets Walked"].exists }, "the intro presented over the opened file"
+        )
 
         let add = app.buttons["historyImport.add"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 5), "the preview has no Add Walks")
+        XCTAssertTrue(add.waitUntilExists(timeout: 5), "the preview has no Add Walks")
         add.tap()
         let done = app.staticTexts["Your walks are in."].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 30), "the import never reached its result")
+        XCTAssertTrue(done.waitUntilExists(timeout: 30), "the import never reached its result")
         XCTAssertTrue(app.buttons["Show Your Walks"].firstMatch.exists, "the result has no Show Your Walks")
         XCTAssertTrue(app.buttons["Start Recording"].firstMatch.exists, "the result does not offer recording")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done left the import sheet up")
+        XCTAssertTrue(done.waitUntilGone(timeout: 5), "Done left the import sheet up")
 
         openYourBlocks(app)
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
-        XCTAssertTrue(manhattan.waitForExistence(timeout: 10), "Your Blocks never showed a Manhattan row")
+        XCTAssertTrue(manhattan.waitUntilExists(timeout: 10), "Your Blocks never showed a Manhattan row")
         XCTAssertTrue(
             waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
             "Manhattan row reads \"\(manhattan.label)\""
@@ -612,7 +634,7 @@ final class BodegasNYCUITests: XCTestCase {
     @MainActor
     private func openYourBlocks(_ app: XCUIApplication) {
         let button = app.buttons["map.streetsWalked"]
-        XCTAssertTrue(button.waitForExistence(timeout: 20), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the button reads \"\(button.label)\"")
         button.tap()
     }
@@ -623,7 +645,7 @@ final class BodegasNYCUITests: XCTestCase {
     private func dismissDialog(_ app: XCUIApplication) {
         let cancel = app.buttons["Cancel"].firstMatch
         let dismissRegion = app.otherElements["PopoverDismissRegion"].firstMatch
-        if cancel.waitForExistence(timeout: 2), cancel.isHittable {
+        if cancel.waitUntilExists(timeout: 2), cancel.isHittable {
             cancel.tap()
         } else if dismissRegion.exists {
             dismissRegion.tap()
@@ -660,22 +682,22 @@ final class BodegasNYCUITests: XCTestCase {
         let app = launchWithFixtures(["-UITestAddPhotos"])
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
 
         let firstCaption = app.descendants(matching: .any)["addPhoto.caption.0"]
-        XCTAssertTrue(firstCaption.waitForExistence(timeout: 15), "upload sheet never filled in its rows")
+        XCTAssertTrue(firstCaption.waitUntilExists(timeout: 15), "upload sheet never filled in its rows")
         let thirdCaption = app.descendants(matching: .any)["addPhoto.caption.2"]
-        XCTAssertTrue(thirdCaption.waitForExistence(timeout: 10), "third row never filled in")
+        XCTAssertTrue(thirdCaption.waitUntilExists(timeout: 10), "third row never filled in")
         // The visible placeholder is a wrapping overlay; the field's own
         // (clear) prompt keeps the placeholder for VoiceOver (QA round 1).
         XCTAssertEqual(firstCaption.placeholderValue, "What's in the shot?")
 
         app.cells.element(boundBy: 2).swipeLeft()
         let remove = app.buttons["Remove"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 5), "swipe did not reveal Remove")
+        XCTAssertTrue(remove.waitUntilExists(timeout: 5), "swipe did not reveal Remove")
         remove.tap()
-        XCTAssertTrue(thirdCaption.waitForNonExistence(timeout: 5), "third row was not removed")
+        XCTAssertTrue(thirdCaption.waitUntilGone(timeout: 5), "third row was not removed")
 
         firstCaption.tap()
         firstCaption.typeText("Front door")
@@ -693,14 +715,12 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertEqual(lockedCaption.label, "The counter")
 
         upload.tap()
-        XCTAssertTrue(upload.waitForNonExistence(timeout: 15), "retry did not finish and close the sheet")
-        XCTAssertTrue(app.buttons["Photo 1 of 5"].waitForExistence(timeout: 5), "gallery did not gain both photos")
+        XCTAssertTrue(upload.waitUntilGone(timeout: 15), "retry did not finish and close the sheet")
+        XCTAssertTrue(app.buttons["Photo 1 of 5"].waitUntilExists(timeout: 5), "gallery did not gain both photos")
     }
 
     @MainActor
     private func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval = 5) -> Bool {
-        let predicate = NSPredicate(format: "label == %@", label)
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+        element.waitUntil(label: label, timeout: timeout)
     }
 }

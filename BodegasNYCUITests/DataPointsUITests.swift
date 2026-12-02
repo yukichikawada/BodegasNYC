@@ -40,16 +40,17 @@ final class DataPointsUITests: XCTestCase {
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"
         ]
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10), "detail never opened")
+        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
 
         let cells = Self.captions.map { app.staticTexts[$0].firstMatch }
         for (caption, cell) in zip(Self.captions, cells) {
-            XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(caption) data point")
+            XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point")
         }
         let frames = cells.map(\.frame)
         let firstRow = frames[0..<4]
@@ -88,30 +89,33 @@ final class DataPointsUITests: XCTestCase {
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES"
         ]
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 20), "fixture pin never appeared on the map")
+        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10), "detail never opened")
+        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
 
         // Restored before any assertion can fail: a device left in landscape
         // fails other UI tests (#160).
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { _ = rotate(app, to: .portrait) }
+        // Rotation settles after the elements exist (`rotate` waits for the
+        // window, then the cells must stop moving).
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
 
         let cells = Self.captions.map { app.staticTexts[$0].firstMatch }
         for (caption, cell) in zip(Self.captions, cells) {
-            XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(caption) data point in landscape")
+            XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point in landscape")
         }
-        // Rotation settles after the elements exist (a KVC predicate cannot
-        // read `frame`, so poll it).
         let window = app.windows.firstMatch
-        let deadline = Date().addingTimeInterval(10)
-        while window.frame.width < 800, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
         XCTAssertGreaterThan(window.frame.width, 800, "the device never turned to landscape: \(window.frame)")
-        let frames = cells.map(\.frame)
+        var frames: [CGRect] = []
+        let settled = pollUntil(timeout: 2, interval: 0.25) {
+            let current = cells.map(\.frame)
+            defer { frames = current }
+            return current == frames
+        }
+        XCTAssertTrue(settled, "the data points never stopped moving: \(frames)")
         for frame in frames {
             XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1, "the data points are not one row: \(frames)")
         }

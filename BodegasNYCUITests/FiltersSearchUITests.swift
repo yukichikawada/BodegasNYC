@@ -34,6 +34,7 @@ final class FiltersSearchUITests: XCTestCase {
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
@@ -47,10 +48,10 @@ final class FiltersSearchUITests: XCTestCase {
     @MainActor
     private func search(_ text: String, in app: XCUIApplication) -> XCUIElement {
         let filters = app.buttons["Filters"].firstMatch
-        XCTAssertTrue(filters.waitForExistence(timeout: 20), "the Filters button never appeared")
+        XCTAssertTrue(filters.waitUntilExists(timeout: 20), "the Filters button never appeared")
         filters.tap()
         let field = app.textFields[Self.searchFieldID]
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Filters sheet has no search field")
+        XCTAssertTrue(field.waitUntilExists(timeout: 5), "the Filters sheet has no search field")
         XCTAssertEqual(field.label, "Search", "the search field's label is not its section header")
         field.tap()
         field.typeText(text)
@@ -60,16 +61,14 @@ final class FiltersSearchUITests: XCTestCase {
     @MainActor
     private func closeFilters(_ app: XCUIApplication) {
         let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "the Filters sheet has no Done")
+        XCTAssertTrue(done.waitUntilExists(timeout: 5), "the Filters sheet has no Done")
         done.tap()
-        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 5), "Done left the Filters sheet up")
+        XCTAssertTrue(app.buttons["Done"].waitUntilGone(timeout: 5), "Done left the Filters sheet up")
     }
 
     @MainActor
     private func waitForHittable(_ element: XCUIElement, _ message: String) {
-        let hittable = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: element)
-        let result = XCTWaiter().wait(for: [hittable], timeout: 10)
-        XCTAssertEqual(result, .completed, message)
+        XCTAssertTrue(element.waitUntilHittable(timeout: 10), message)
     }
 
     /// protects=at the largest accessibility text size in landscape the top bar still shows every control
@@ -84,12 +83,12 @@ final class FiltersSearchUITests: XCTestCase {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         // Restored before any assertion can throw: a device left in landscape
         // fails the Streets Walked intro and photo viewer tests.
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitForExistence(timeout: 20), "the map never appeared")
+        defer { _ = rotate(app, to: .portrait) }
+        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 20), "the map never appeared")
         assertNoModeSwitch(app, "AX5 portrait")
 
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.buttons["Filters"].firstMatch.waitForExistence(timeout: 10), "AX5 landscape: no Filters")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "AX5: the window never settled in landscape")
+        XCTAssertTrue(app.buttons["Filters"].firstMatch.waitUntilExists(timeout: 10), "AX5 landscape: no Filters")
         // Scoped to the bar, where `figure.walk` no longer appears (#213 DS3).
         let bar = app.navigationBars.firstMatch
         XCTAssertFalse(bar.buttons["Locate Me"].exists, "AX5 landscape: Locate Me is still in the top bar")
@@ -112,29 +111,45 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Browse Mode"].exists, "\(step): a Browse Mode control exists", line: line)
     }
 
+    /// One launch for the three search parts below (#236): each ends on the map as a fresh launch shows it (no
+    /// sheet up, no search, the pin there), except the last, which runs last. An activity named after the old
+    /// test wraps each part, so a failure names it.
+    @MainActor
+    func testSearchRowsTheMissCardAndShowOnMap() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testFiltersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt") { _ in
+            filtersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt(app)
+        }
+        XCTContext.runActivity(named: "testASearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin") { _ in
+            aSearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin(app)
+        }
+        XCTContext.runActivity(named: "testShowOnMapFromADetailOpenedAfterASearchResult") { _ in
+            showOnMapFromADetailOpenedAfterASearchResult(app)
+        }
+    }
+
     /// protects=typing in the Filters search field shows the matching bodega as a result row, keeps its pin,
     /// counts one on the Filters badge, and Clear Filters empties the field and the badge with the pin still
     /// there (#213 AC 2, DS4); fails_when=no field, no row, the badge does not count the search, or Clear
     /// Filters leaves the text; no_claim=pins hidden by a match on another bodega (one fixture bodega; the
     /// narrowing itself is BodegaFilterTests and the miss test below), the sheet's detent rise (live QA).
     @MainActor
-    func testFiltersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt() throws {
-        let app = launch()
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 20), "the fixture pin never appeared")
+    private func filtersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt(_ app: XCUIApplication) {
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         let field = search("deli", in: app)
 
         let row = app.buttons[Self.resultRowID].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "typing a match showed no result row")
+        XCTAssertTrue(row.waitUntilExists(timeout: 10), "typing a match showed no result row")
         XCTAssertTrue(row.label.hasPrefix(Self.fixtureBodegaName), "the row is not the fixture: \(row.label)")
         closeFilters(app)
 
         let filters = app.buttons["Filters"].firstMatch
         XCTAssertEqual(filters.value as? String, "1 active", "the badge does not count the search")
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 5), "a matching search hid the pin")
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 5), "a matching search hid the pin")
 
         filters.tap()
         let clear = app.buttons["Clear Filters"].firstMatch
-        XCTAssertTrue(clear.waitForExistence(timeout: 5), "the sheet has no Clear Filters")
+        XCTAssertTrue(clear.waitUntilExists(timeout: 5), "the sheet has no Clear Filters")
         clear.tap()
         XCTAssertEqual(field.value as? String ?? "", "Name or address", "Clear Filters left the search text")
         XCTAssertFalse(app.buttons[Self.resultRowID].exists, "Clear Filters left the Results section up")
@@ -149,28 +164,28 @@ final class FiltersSearchUITests: XCTestCase {
     /// or nothing, or Clear Search leaves the pin hidden or the card up; no_claim=the Must Have miss card (unit
     /// tests), the card's look and VoiceOver order (live QA).
     @MainActor
-    func testASearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin() throws {
-        let app = launch()
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 20), "the fixture pin never appeared")
+    private func aSearchMissShowsTheSearchMissCardAndClearSearchRestoresThePin(_ app: XCUIApplication) {
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         _ = search("zaragoza", in: app)
 
         let sheetMiss = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Nothing called")).firstMatch
-        XCTAssertTrue(sheetMiss.waitForExistence(timeout: 10), "the sheet has no search-miss line")
+        XCTAssertTrue(sheetMiss.waitUntilExists(timeout: 10), "the sheet has no search-miss line")
         XCTAssertTrue(app.staticTexts["Try the cross street."].exists, "the sheet's miss has no body")
         closeFilters(app)
 
-        XCTAssertTrue(pin(app).waitForNonExistence(timeout: 5), "a missing search left the pin up")
+        XCTAssertTrue(pin(app).waitUntilGone(timeout: 5), "a missing search left the pin up")
         let clearSearch = app.buttons["Clear Search"].firstMatch
-        XCTAssertTrue(clearSearch.waitForExistence(timeout: 5), "the map shows no search-miss card")
+        XCTAssertTrue(clearSearch.waitUntilExists(timeout: 5), "the map shows no search-miss card")
         XCTAssertTrue(
             app.staticTexts["Nothing called \u{201C}zaragoza.\u{201D}"].exists,
             "the map card's title is not the search-miss copy"
         )
-        XCTAssertFalse(app.buttons["Clear Filters"].exists, "the search-miss card offers Clear Filters")
+        let clearFilters = app.buttons["Clear Filters"]
+        XCTAssertTrue(staysFalse(for: 1) { clearFilters.exists }, "the search-miss card offers Clear Filters")
         clearSearch.tap()
 
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 5), "Clear Search did not bring the pin back")
-        XCTAssertTrue(clearSearch.waitForNonExistence(timeout: 5), "Clear Search left the card up")
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 5), "Clear Search did not bring the pin back")
+        XCTAssertTrue(clearSearch.waitUntilGone(timeout: 5), "Clear Search left the card up")
         XCTAssertEqual(app.buttons["Filters"].firstMatch.value as? String, "None active")
     }
 
@@ -182,16 +197,16 @@ final class FiltersSearchUITests: XCTestCase {
     func testAFailedLoadShowsTheLoadFailedCardAndRetryLoadsThePin() throws {
         let app = launch(["-UITestBodegaFailures", "2"])
         let title = app.staticTexts["Couldn't reach the map."]
-        XCTAssertTrue(title.waitForExistence(timeout: 20), "a failed load showed no load-failed card")
+        XCTAssertTrue(title.waitUntilExists(timeout: 20), "a failed load showed no load-failed card")
         XCTAssertTrue(app.staticTexts["Try again in a second."].exists, "the load-failed card has no body")
-        XCTAssertFalse(app.buttons["Dismiss"].exists, "the load-failed card can be closed")
+        XCTAssertTrue(staysFalse(for: 1) { app.buttons["Dismiss"].exists }, "the load-failed card can be closed")
         XCTAssertFalse(pin(app).exists, "a failed load drew the pin")
 
         let retry = app.buttons["Retry"].firstMatch
         XCTAssertTrue(retry.exists, "the load-failed card has no Retry")
         retry.tap()
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 10), "Retry did not load the pin")
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Retry left the load-failed card up")
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 10), "Retry did not load the pin")
+        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Retry left the load-failed card up")
     }
 
     /// protects=a search result row clears the search, closes the sheet and lands on the map with the bodega's
@@ -203,23 +218,22 @@ final class FiltersSearchUITests: XCTestCase {
     /// is missing or does not level, or the levelled pin no longer opens; no_claim=the camera's centre, pitch and
     /// flight (unit tests), the spotlight's look, VoiceOver focus after the flight, Apple Maps (never launched).
     @MainActor
-    func testShowOnMapFromADetailOpenedAfterASearchResult() throws {
-        let app = launch()
-        XCTAssertTrue(pin(app).waitForExistence(timeout: 20), "the fixture pin never appeared")
+    private func showOnMapFromADetailOpenedAfterASearchResult(_ app: XCUIApplication) {
+        XCTAssertTrue(pin(app).waitUntilExists(timeout: 20), "the fixture pin never appeared")
         _ = search("fixture", in: app)
         let row = app.buttons[Self.resultRowID].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the search showed no result row")
+        XCTAssertTrue(row.waitUntilExists(timeout: 10), "the search showed no result row")
         row.tap()
 
-        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 5), "the row left the Filters sheet up")
+        XCTAssertTrue(app.buttons["Done"].waitUntilGone(timeout: 5), "the row left the Filters sheet up")
         XCTAssertEqual(app.buttons["Filters"].firstMatch.value as? String, "None active", "the row kept the search")
         waitForHittable(pin(app), "the pin is not hittable after the row's flight")
         pin(app).tap()
 
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10), "detail never opened")
+        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
         // `BodegaDetailMapPreview.accessibilityID`.
         let preview = app.buttons["bodegaDetail.mapPreview"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 5), "the detail has no map preview")
+        XCTAssertTrue(preview.waitUntilExists(timeout: 5), "the detail has no map preview")
         XCTAssertEqual(preview.label, "Map", "the preview's VoiceOver label is not Map")
         XCTAssertTrue(app.buttons["Directions"].exists, "the detail has no Directions button")
         let showOnMap = app.buttons["Show on Map"]
@@ -227,23 +241,23 @@ final class FiltersSearchUITests: XCTestCase {
         showOnMap.tap()
 
         XCTAssertTrue(
-            app.navigationBars[Self.fixtureBodegaName].waitForNonExistence(timeout: 5),
+            app.navigationBars[Self.fixtureBodegaName].waitUntilGone(timeout: 5),
             "Show on Map left the detail up"
         )
-        XCTAssertTrue(app.buttons["Locate Me"].waitForExistence(timeout: 5), "Show on Map did not land on the map")
+        XCTAssertTrue(app.buttons["Locate Me"].waitUntilExists(timeout: 5), "Show on Map did not land on the map")
         waitForHittable(pin(app), "the fixture pin is not hittable after Show on Map")
 
         // #156: the landing is pitched, so MapKit's pitch toggle offers 2D (design DS7); tapping it levels the
         // map, the toggle then offers 3D, and the spotlit pin is still there to tap through to its detail.
         // The identifiers are MapKit's own (`ModeButton2D` / `ModeButton3D`, labels "2D mode" / "3D mode").
         let toTwoD = app.buttons["ModeButton2D"]
-        XCTAssertTrue(toTwoD.waitForExistence(timeout: 5), "no pitch toggle offering 2D after the pitched landing")
+        XCTAssertTrue(toTwoD.waitUntilExists(timeout: 5), "no pitch toggle offering 2D after the pitched landing")
         toTwoD.tap()
-        XCTAssertTrue(app.buttons["ModeButton3D"].waitForExistence(timeout: 5), "the pitch toggle did not level the map")
+        XCTAssertTrue(app.buttons["ModeButton3D"].waitUntilExists(timeout: 5), "the pitch toggle did not level the map")
         waitForHittable(pin(app), "the levelled pin is not hittable")
         pin(app).tap()
         XCTAssertTrue(
-            app.navigationBars[Self.fixtureBodegaName].waitForExistence(timeout: 10),
+            app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10),
             "the spotlit pin did not open its detail after levelling"
         )
     }

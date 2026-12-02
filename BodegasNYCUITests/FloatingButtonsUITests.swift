@@ -31,14 +31,14 @@ final class FloatingButtonsUITests: XCTestCase {
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
 
     @MainActor
     private func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate(format: "value == %@", value)
-        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
+        element.waitUntil(value: value, timeout: timeout)
     }
 
     /// protects=with recording off and no history the Streets Walked button shows its symbol face, reads
@@ -50,14 +50,15 @@ final class FloatingButtonsUITests: XCTestCase {
     func testTheButtonOpensTheIntroWithNoHistory() throws {
         let app = launch(["-streetsWalked.isTrackingEnabled", "NO"])
         let button = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(button.waitForExistence(timeout: 20), "the Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 20), "the Streets Walked button never appeared")
         XCTAssertEqual(button.label, "Streets Walked", "the symbol face is not labelled Streets Walked")
         button.tap()
         let headline = app.staticTexts["The blocks you walk, drawn in."]
-        XCTAssertTrue(headline.waitForExistence(timeout: 5), "the button did not open the intro")
-        XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.0"].exists, "the button opened Your Blocks")
+        XCTAssertTrue(headline.waitUntilExists(timeout: 5), "the button did not open the intro")
+        let yourBlocksRow = app.descendants(matching: .any)["yourBlocks.row.0"]
+        XCTAssertTrue(staysFalse(for: 1) { yourBlocksRow.exists }, "the button opened Your Blocks")
         app.buttons["Not Now"].tap()
-        XCTAssertTrue(headline.waitForNonExistence(timeout: 5), "Not Now left the intro up")
+        XCTAssertTrue(headline.waitUntilGone(timeout: 5), "Not Now left the intro up")
     }
 
     /// protects=with the seeded walked block (`-UITestWalkedBlocks`, one Manhattan block) the button shows the
@@ -71,7 +72,7 @@ final class FloatingButtonsUITests: XCTestCase {
     func testWithTheSeededBlockTheButtonShowsNYCAndOpensYourBlocks() throws {
         let app = launch(["-UITestWalkedBlocks"])
         let button = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(button.waitForExistence(timeout: 20), "the Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 20), "the Streets Walked button never appeared")
         XCTAssertTrue(
             waitForValue(button, "New York City, less than 0.1 percent", timeout: 30),
             "the button reads \"\(button.label)\", \"\(button.value as? String ?? "")\""
@@ -79,9 +80,20 @@ final class FloatingButtonsUITests: XCTestCase {
         XCTAssertEqual(button.label, "Your Blocks")
         button.tap()
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
-        XCTAssertTrue(manhattan.waitForExistence(timeout: 10), "the button did not open Your Blocks")
+        XCTAssertTrue(manhattan.waitUntilExists(timeout: 10), "the button did not open Your Blocks")
         app.buttons["Done"].tap()
-        XCTAssertTrue(manhattan.waitForNonExistence(timeout: 5), "Done left Your Blocks up")
+        XCTAssertTrue(manhattan.waitUntilGone(timeout: 5), "Done left Your Blocks up")
+    }
+
+    /// One launch for the buttons' place and their hiding during placement (#236): the first part only reads the
+    /// map. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testLocateMeIsOnTheMapAndBothButtonsHideDuringPlacement() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testLocateMeIsOnTheMapAndNotInTheTopBar") { _ in
+            locateMeIsOnTheMapAndNotInTheTopBar(app)
+        }
+        XCTContext.runActivity(named: "testBothButtonsHideDuringPlacement") { _ in bothButtonsHideDuringPlacement(app) }
     }
 
     /// protects=Locate Me is no longer in the top bar and is a floating button at the map's bottom-trailing
@@ -90,10 +102,9 @@ final class FloatingButtonsUITests: XCTestCase {
     /// or mislabelled, it sits outside the bottom-trailing quarter, or the Streets Walked button is not above it;
     /// no_claim=its 15 LocateMeTests decisions (unit), the glass look, overlap with the Legal link (live QA).
     @MainActor
-    func testLocateMeIsOnTheMapAndNotInTheTopBar() throws {
-        let app = launch()
+    private func locateMeIsOnTheMapAndNotInTheTopBar(_ app: XCUIApplication) {
         let locateMe = app.buttons[Self.locateMeID]
-        XCTAssertTrue(locateMe.waitForExistence(timeout: 20), "no floating Locate Me")
+        XCTAssertTrue(locateMe.waitUntilExists(timeout: 20), "no floating Locate Me")
         XCTAssertEqual(locateMe.label, "Locate Me")
         XCTAssertFalse(app.navigationBars.buttons["Locate Me"].exists, "Locate Me is still in the top bar")
         let window = app.windows.firstMatch.frame
@@ -115,13 +126,13 @@ final class FloatingButtonsUITests: XCTestCase {
     @MainActor
     func testLandscapeKeepsBothButtonsBesideTheCard() throws {
         let app = launch(["-UITestBodegaFailures", "2"])
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer { _ = rotate(app, to: .portrait) }
         let retry = app.buttons["Retry"].firstMatch
-        XCTAssertTrue(retry.waitForExistence(timeout: 20), "the load-failed card never showed")
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(retry.waitUntilExists(timeout: 20), "the load-failed card never showed")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
         let locateMe = app.buttons[Self.locateMeID]
         let streets = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(locateMe.waitForExistence(timeout: 10), "no Locate Me in landscape")
+        XCTAssertTrue(locateMe.waitUntilExists(timeout: 10), "no Locate Me in landscape")
         // Let the rotation's layout settle before reading frames.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         XCTAssertTrue(streets.exists, "the Streets Walked button hid in landscape with no MapKit control up")
@@ -139,32 +150,31 @@ final class FloatingButtonsUITests: XCTestCase {
     /// tree during placement or does not come back; no_claim=the first-add sequence (its gate is the unit-tested
     /// `ignoresLocateMe`), the 0.25 s fade.
     @MainActor
-    func testBothButtonsHideDuringPlacement() throws {
-        let app = launch()
+    private func bothButtonsHideDuringPlacement(_ app: XCUIApplication) {
         let locateMe = app.buttons[Self.locateMeID]
         let streets = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(locateMe.waitForExistence(timeout: 20), "no floating Locate Me")
+        XCTAssertTrue(locateMe.waitUntilExists(timeout: 20), "no floating Locate Me")
         XCTAssertTrue(streets.exists, "no floating Streets Walked button")
         app.buttons["Add Bodega"].firstMatch.tap()
         let drop = app.buttons["Drop a Pin on Map"].firstMatch
-        XCTAssertTrue(drop.waitForExistence(timeout: 5), "the Add menu has no Drop a Pin on Map")
+        XCTAssertTrue(drop.waitUntilExists(timeout: 5), "the Add menu has no Drop a Pin on Map")
         drop.tap()
         let useThisLocation = app.buttons["Use This Location"]
-        XCTAssertTrue(useThisLocation.waitForExistence(timeout: 10), "placement never started")
-        XCTAssertTrue(locateMe.waitForNonExistence(timeout: 5), "Locate Me stayed up during placement")
+        XCTAssertTrue(useThisLocation.waitUntilExists(timeout: 10), "placement never started")
+        XCTAssertTrue(locateMe.waitUntilGone(timeout: 5), "Locate Me stayed up during placement")
         XCTAssertFalse(streets.exists, "the Streets Walked button stayed up during placement")
         // The placement tip ("Put the marker on the door.", #22) covers the
         // card's Near Me and Cancel row on a fresh device; its close goes first.
         let tipClose = app.buttons["Dismiss"].firstMatch
-        if tipClose.waitForExistence(timeout: 3) {
+        if tipClose.waitUntilExists(timeout: 3) {
             tipClose.tap()
-            _ = tipClose.waitForNonExistence(timeout: 3)
+            _ = tipClose.waitUntilGone(timeout: 3)
         }
         let cancel = app.buttons.matching(identifier: "Cancel").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(cancel, "the placement card has no hittable Cancel")
         cancel?.tap()
-        XCTAssertTrue(useThisLocation.waitForNonExistence(timeout: 5), "Cancel did not end placement")
-        XCTAssertTrue(locateMe.waitForExistence(timeout: 5), "Locate Me did not come back after Cancel")
+        XCTAssertTrue(useThisLocation.waitUntilGone(timeout: 5), "Cancel did not end placement")
+        XCTAssertTrue(locateMe.waitUntilExists(timeout: 5), "Locate Me did not come back after Cancel")
         XCTAssertTrue(streets.exists, "the Streets Walked button did not come back after Cancel")
     }
 }

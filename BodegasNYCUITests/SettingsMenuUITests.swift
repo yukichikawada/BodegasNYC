@@ -35,6 +35,7 @@ final class SettingsMenuUITests: XCTestCase {
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO"
         ] + extraArguments
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
@@ -48,18 +49,16 @@ final class SettingsMenuUITests: XCTestCase {
     @MainActor
     private func revealStatus(_ app: XCUIApplication, _ status: XCUIElement) {
         let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        guard city.waitForExistence(timeout: 10), !status.isHittable else { return }
+        guard city.waitUntilExists(timeout: 10), !status.isHittable else { return }
         let grabber = app.buttons["Sheet Grabber"].firstMatch
         guard grabber.exists, grabber.value as? String == "Half screen" else { return }
         grabber.tap()
-        let raised = NSPredicate(format: "value != %@", "Half screen")
-        _ = XCTWaiter().wait(for: [expectation(for: raised, evaluatedWith: grabber)], timeout: 5)
+        _ = grabber.waitUntil("to leave Half screen", timeout: 5) { $0.exists && $0.value as? String != "Half screen" }
     }
 
     @MainActor
     private func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate(format: "label == %@", label)
-        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
+        element.waitUntil(label: label, timeout: timeout)
     }
 
     /// A menu row by its label: rows are buttons, switches or links depending on their control.
@@ -71,9 +70,9 @@ final class SettingsMenuUITests: XCTestCase {
     @MainActor
     private func openSettings(_ app: XCUIApplication) {
         let gear = app.navigationBars.firstMatch.buttons["Settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 20), "the top bar has no Settings")
+        XCTAssertTrue(gear.waitUntilExists(timeout: 20), "the top bar has no Settings")
         gear.tap()
-        XCTAssertTrue(row(app, "Sign In").waitForExistence(timeout: 5), "the Settings menu did not open signed out")
+        XCTAssertTrue(row(app, "Sign In").waitUntilExists(timeout: 5), "the Settings menu did not open signed out")
     }
 
     /// Every row present, in `menuOrder` top to bottom, then the version row.
@@ -105,7 +104,7 @@ final class SettingsMenuUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         let order = ["Filters", "Your Walks", "Settings", "Add Bodega"]
         let buttons = order.map { bar.buttons[$0].firstMatch }
-        XCTAssertTrue(buttons[1].waitForExistence(timeout: 20), "the top bar has no Your Walks")
+        XCTAssertTrue(buttons[1].waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         for (label, button) in zip(order, buttons) {
             XCTAssertTrue(button.exists, "the top bar has no \(label)")
         }
@@ -116,9 +115,9 @@ final class SettingsMenuUITests: XCTestCase {
 
         buttons[1].tap()
         let sheet = app.navigationBars["Your Walks"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "one tap on Your Walks did not open its sheet")
+        XCTAssertTrue(sheet.waitUntilExists(timeout: 10), "one tap on Your Walks did not open its sheet")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Done left Your Walks up")
+        XCTAssertTrue(sheet.waitUntilGone(timeout: 5), "Done left Your Walks up")
     }
 
     /// protects=with history (`-UITestWalkedBlocks`) and recording off, the signed-out Settings menu holds Sign
@@ -133,7 +132,7 @@ final class SettingsMenuUITests: XCTestCase {
     func testSettingsMenuWithHistoryInOrder() throws {
         let app = launch(["-UITestWalkedBlocks", "-streetsWalked.isTrackingEnabled", "NO"])
         let button = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(button.waitForExistence(timeout: 20), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the seeded history was never read")
         openSettings(app)
         assertMenuOrder(app, "with history")
@@ -173,22 +172,22 @@ final class SettingsMenuUITests: XCTestCase {
     func testStartAndStopRecordingFromYourBlocks() throws {
         let app = launch(["-UITestWalkedBlocks", "-UITestLocationAlways", "-streetsWalked.isTrackingEnabled", "NO"])
         let button = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(button.waitForExistence(timeout: 20), "the floating Streets Walked button never appeared")
+        XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the seeded history was never read")
         button.tap()
 
         let status = app.staticTexts["yourBlocks.status"]
         revealStatus(app, status)
-        XCTAssertTrue(status.waitForExistence(timeout: 10), "Your Blocks has no status line")
+        XCTAssertTrue(status.waitUntilExists(timeout: 10), "Your Blocks has no status line")
         XCTAssertEqual(status.label, "Recording is off. Your blocks stay.")
         let start = app.buttons["Start Recording"].firstMatch
         XCTAssertTrue(start.exists, "the off status has no Start Recording")
         start.tap()
-        XCTAssertTrue(status.waitForNonExistence(timeout: 5), "Start Recording left Your Blocks up")
+        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
 
         button.tap()
         revealStatus(app, status)
-        XCTAssertTrue(status.waitForExistence(timeout: 10), "Your Blocks did not reopen")
+        XCTAssertTrue(status.waitUntilExists(timeout: 10), "Your Blocks did not reopen")
         XCTAssertTrue(waitForLabel(status, "Recording is on.", timeout: 10), "after Start it reads \"\(status.label)\"")
         let stop = app.buttons["Stop Recording"].firstMatch
         XCTAssertTrue(stop.exists, "the on status has no Stop Recording")
@@ -200,10 +199,11 @@ final class SettingsMenuUITests: XCTestCase {
         XCTAssertTrue(status.exists, "Stop Recording closed Your Blocks")
         XCTAssertTrue(app.buttons["Start Recording"].firstMatch.exists, "the off status has no Start Recording")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(status.waitForNonExistence(timeout: 5), "Done left Your Blocks up")
+        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Done left Your Blocks up")
 
         openSettings(app)
         XCTAssertTrue(row(app, "Start Recording").exists, "the gear does not offer Start Recording after Stop")
-        XCTAssertFalse(row(app, "Stop Recording").exists, "the gear still offers Stop Recording")
+        let stopRow = row(app, "Stop Recording")
+        XCTAssertTrue(staysFalse(for: 1) { stopRow.exists }, "the gear still offers Stop Recording")
     }
 }
