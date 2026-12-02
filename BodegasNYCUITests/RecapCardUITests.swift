@@ -10,7 +10,8 @@
 //  days of `-UITestWalkedDays` from a clock pinned to November 2, 2026
 //  (July 25, September 28, October 24, October 30 and November 1; October
 //  has two walked days and two new blocks), and the flat snapshot stub.
-//  The first launch pins the stored month to an old one through the
+//  A first bodega counts as added, so the tutorial's Add tip, which
+//  outranks the card, is not offered. The first launch pins the stored month to an old one through the
 //  argument domain, so whatever an earlier run left on the device cannot
 //  hide the card; the relaunch reads what Play Recap stored.
 //
@@ -32,6 +33,8 @@ final class RecapCardUITests: XCTestCase {
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
+            // A first bodega added: the tutorial's Add tip outranks the card in the slot (#221 eng E12).
+            "-firstRun.hasAddedFirstBodega", "YES",
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO",
             "-UITestWalkedDays",
