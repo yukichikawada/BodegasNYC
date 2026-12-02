@@ -40,7 +40,6 @@ final class DataPointsUITests: XCTestCase {
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"
         ]
-        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
@@ -89,7 +88,6 @@ final class DataPointsUITests: XCTestCase {
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES"
         ]
-        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")

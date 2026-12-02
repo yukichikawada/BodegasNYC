@@ -42,7 +42,6 @@ final class RecapCardUITests: XCTestCase {
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
         ]
         if let storedMonth { app.launchArguments += ["-recap.retiredMonth", storedMonth] }
-        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
         return app
     }

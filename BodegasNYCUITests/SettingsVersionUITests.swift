@@ -29,7 +29,6 @@ final class SettingsVersionUITests: XCTestCase {
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES"
         ]
-        app.launchArguments += UITestLaunch.fastAnimations
         app.launch()
 
         let settings = app.navigationBars.firstMatch.buttons["Settings"]
