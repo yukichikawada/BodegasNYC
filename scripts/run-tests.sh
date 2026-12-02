@@ -9,9 +9,11 @@
 # Usage: scripts/run-tests.sh [--ui] [timeout_seconds]
 #   --ui                  also run BodegasNYCUITests.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
-#   600s / 10min with --ui) too. The first run after build/dd is cold
+#   1200s / 20min with --ui: the 44 UI tests alone took about 610 s on
+#   2026-12-01) too. The first run after build/dd is cold
 #   (fresh checkout, worktree, toolchain change) compiles every package and
-#   takes about 7 minutes before testing starts; pass 900 for that one.
+#   takes about 7 minutes before testing starts; pass 900 for that one on a
+#   unit-only run (the --ui default of 1200 already covers it).
 #
 # Every run passes `-parallel-testing-enabled NO`, so every test runs on the
 # pinned device itself and xcodebuild never clones it (#101). With parallel
@@ -66,7 +68,7 @@ for arg in "$@"; do
   esac
 done
 DEFAULT_TIMEOUT=480
-[ "$INCLUDE_UI_TESTS" -eq 1 ] && DEFAULT_TIMEOUT=600
+[ "$INCLUDE_UI_TESTS" -eq 1 ] && DEFAULT_TIMEOUT=1200
 TIMEOUT_SECONDS="${TEST_TIMEOUT_SECONDS:-${TIMEOUT_ARG:-$DEFAULT_TIMEOUT}}"
 
 TIMEOUT_BIN=""
