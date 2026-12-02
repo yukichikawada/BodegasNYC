@@ -6,8 +6,18 @@
 # ad hoc: an ambiguous destination spinning up "Clone N of <device>"
 # simulators, and slow or hung UI-test runs on those clones.
 #
-# Usage: scripts/run-tests.sh [--ui] [timeout_seconds]
-#   --ui                  also run BodegasNYCUITests.
+# Usage: scripts/run-tests.sh [--ui] [--only <names>] [timeout_seconds]
+#   --ui                  also run BodegasNYCUITests (all of it, ~11 min).
+#   --only <names>        run only these UI tests, plus the unit target.
+#                         Comma-separated, or repeat the option. A name is a
+#                         class (RecapUITests) or Class/testMethod
+#                         (RecapUITests/testFoo). Implies --ui and keeps its
+#                         cap. A name with no matching `class X: XCTestCase`
+#                         (or method in that class's file) under
+#                         BodegasNYCUITests/ fails before the lock or build.
+#                         Example: --only RecapUITests,RecapCardUITests
+#                         (~80 s of UI testing). See CLAUDE.md for when a
+#                         subset is enough.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
 #   1200s / 20min with --ui: the 44 UI tests alone took about 610 s on
 #   2026-12-01) too. The first run after build/dd is cold
@@ -59,14 +69,101 @@ PROJECT="BodegasNYC.xcodeproj"
 SCHEME="BodegasNYC"
 DERIVED_DATA="build/dd"
 
+UI_TEST_DIR="BodegasNYCUITests"
+
 INCLUDE_UI_TESTS=0
 TIMEOUT_ARG=""
-for arg in "$@"; do
-  case "$arg" in
+ONLY_NAMES=()
+ONLY_GIVEN=0
+
+# `--only` values, comma-split and appended to ONLY_NAMES. Empty pieces
+# (`--only ,`) are dropped; a run with none left is an error.
+add_only_names() {
+  ONLY_GIVEN=1
+  local IFS=,
+  local piece
+  set -f # no globbing while splitting: a stray `*` stays a (bad) name
+  for piece in $1; do
+    piece="${piece// /}"
+    [ -n "$piece" ] && ONLY_NAMES+=("$piece")
+  done
+  set +f
+  return 0
+}
+
+only_missing_value() {
+  echo "error: --only needs a value, e.g. --only RecapUITests,RecapCardUITests" >&2
+  exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --ui|--include-ui-tests) INCLUDE_UI_TESTS=1 ;;
-    *) TIMEOUT_ARG="$arg" ;;
+    --only)
+      if [ "$#" -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
+        only_missing_value
+      fi
+      add_only_names "$2"
+      shift
+      ;;
+    --only=*)
+      [ -n "${1#--only=}" ] || only_missing_value
+      add_only_names "${1#--only=}"
+      ;;
+    -*)
+      echo "error: unknown option '$1' (usage: scripts/run-tests.sh [--ui] [--only <names>] [timeout_seconds])" >&2
+      exit 2
+      ;;
+    *) TIMEOUT_ARG="$1" ;;
   esac
+  shift
 done
+
+# UI test classes: every `class Name: XCTestCase` declared under
+# BodegasNYCUITests/, one per line, sorted.
+ui_test_classes() {
+  grep -hoE "class [A-Za-z_][A-Za-z0-9_]*[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift \
+    | sed -E 's/^class ([A-Za-z0-9_]+).*/\1/' \
+    | sort -u
+}
+
+only_name_error() {
+  echo "error: $1" >&2
+  echo "UI test classes under ${UI_TEST_DIR}/:" >&2
+  ui_test_classes | sed 's/^/  /' >&2
+  exit 2
+}
+
+# --only implies --ui. Each name is checked against the source before the
+# lock is taken or anything builds, so a typo fails here instead of passing
+# as a green run of zero UI tests.
+ONLY_TESTING_ARGS=()
+if [ "$ONLY_GIVEN" -eq 1 ] && [ "${#ONLY_NAMES[@]}" -eq 0 ]; then
+  only_missing_value
+fi
+if [ "${#ONLY_NAMES[@]}" -gt 0 ]; then
+  INCLUDE_UI_TESTS=1
+  for name in "${ONLY_NAMES[@]}"; do
+    case "$name" in
+      */*/*) only_name_error "'$name': use Class or Class/testMethod" ;;
+      */*) class_name="${name%%/*}"; method_name="${name#*/}" ;;
+      *) class_name="$name"; method_name="" ;;
+    esac
+    if ! printf '%s' "$class_name" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*$' \
+      || { [ -n "$method_name" ] && ! printf '%s' "$method_name" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*$'; }; then
+      only_name_error "'$name' is not a valid Class or Class/testMethod name"
+    fi
+    class_file=$(grep -lE "class ${class_name}[[:space:]]*:[[:space:]]*XCTestCase" "$UI_TEST_DIR"/*.swift | head -1)
+    if [ -z "$class_file" ]; then
+      only_name_error "no UI test class '${class_name}' under ${UI_TEST_DIR}/"
+    fi
+    if [ -n "$method_name" ] && ! grep -qE "func ${method_name}[[:space:]]*\(" "$class_file"; then
+      only_name_error "no method '${method_name}' in ${class_file} (class ${class_name})"
+    fi
+    ONLY_TESTING_ARGS+=("-only-testing:${UI_TEST_DIR}/${name}")
+  done
+fi
+
 DEFAULT_TIMEOUT=480
 [ "$INCLUDE_UI_TESTS" -eq 1 ] && DEFAULT_TIMEOUT=1200
 TIMEOUT_SECONDS="${TEST_TIMEOUT_SECONDS:-${TIMEOUT_ARG:-$DEFAULT_TIMEOUT}}"
@@ -138,6 +235,9 @@ xcrun simctl boot "$DEVICE_UDID" >/dev/null 2>&1 || true
 TEST_ARGS=(-parallel-testing-enabled NO)
 if [ "$INCLUDE_UI_TESTS" -eq 0 ]; then
   TEST_ARGS+=(-only-testing:BodegasNYCTests)
+elif [ "${#ONLY_TESTING_ARGS[@]}" -gt 0 ]; then
+  # A subset run keeps the unit target: it takes seconds.
+  TEST_ARGS+=(-only-testing:BodegasNYCTests "${ONLY_TESTING_ARGS[@]}")
 fi
 
 "$TIMEOUT_BIN" "$TIMEOUT_SECONDS" xcodebuild test \
