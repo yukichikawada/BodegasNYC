@@ -73,6 +73,18 @@ def kind(title):
     return "other"
 
 
+def steps(activities):
+    """Top-level activities, with a merged test's parts (activities named after the old tests,
+    "test...", #236) replaced by the steps inside them."""
+    out = []
+    for act in activities:
+        if act.get("title", "").startswith("test") and act.get("childActivities"):
+            out.extend(steps(act["childActivities"]))
+        else:
+            out.append(act)
+    return out
+
+
 def title_key(title):
     return " ".join(title.split(" ")[:2])
 
@@ -129,7 +141,7 @@ def main(argv):
         runs = xcresult("activities", "--path", bundle, "--test-id", test_id).get("testRuns", [])
         # A test that ran once per UI configuration (the launch tests) has a run per configuration.
         for run in runs:
-            top = [a for a in run.get("activities", []) if a.get("startTime") is not None]
+            top = [a for a in steps(run.get("activities", [])) if a.get("startTime") is not None]
             if not top:
                 continue
             end = top[0]["startTime"] + duration / max(1, len(runs))
