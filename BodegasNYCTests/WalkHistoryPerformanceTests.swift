@@ -7,12 +7,18 @@
 //  `WalkedBlocksPerformanceTests` harness's pattern (same seed walk, same
 //  skip and `ceiling(release:debug:)` rule): Debug runs skip unless
 //  `TEST_RUNNER_BODEGAS_PERF_TESTS=1`, then assert the Debug ceiling (60 s).
-//  PR 2 adds import here, and the at-the-cap time and memory (eng A2).
+//  PR 2 adds import here, and the at-the-cap time and memory (eng A2),
+//  whose memory bar #224 reset from the first import's test-host figure.
 //
-//  protects: export stays inside its budget, off the main actor.
-//  fails_when: the median exceeds 5 s (Release) or 60 s (opted-in Debug),
-//  or the file does not hold all 100,000 fixes.
-//  no_claim: device timings, or Release timings from a Debug run.
+//  protects: export and import stay inside their time budgets, off the main
+//  actor; a first import at the cap stays under 800 MB above a settled
+//  footprint in the test host (measured about +600 MB, #224).
+//  fails_when: a median exceeds 5 s (Release) or 60 s (opted-in Debug), a
+//  file does not hold all 100,000 fixes, or the first import at the cap
+//  takes 30 s (120 s Debug) or more, or peaks 800 MB or more above baseline.
+//  no_claim: device timings or memory (a first import at the cap cost about
+//  +650 MB on an iPhone 17 Pro Max, #224, not asserted here), Release
+//  figures from a Debug run, or the cost of later imports in one process.
 //
 
 import SwiftData
@@ -132,10 +138,16 @@ final class WalkHistoryPerformanceTests: XCTestCase {
         XCTAssertLessThan(Self.median(times), Self.ceiling(release: .seconds(5), debug: .seconds(60)))
     }
 
-    /// #180 eng A2: time and peak memory of one export and one import at
-    /// `WalkHistoryFile.maxFixCount`, against the review's bar (under 30 s
-    /// and 300 MB). `BODEGAS_IMPORT_SIZES` (comma-separated) measures other
-    /// sizes instead, to choose the cap; each size is printed.
+    /// #180 eng A2, as #224 revised it: time and peak memory of the first
+    /// import at `WalkHistoryFile.maxFixCount` in this test, which is what a
+    /// person pays (later imports in a process cost far less). Under 30 s
+    /// (120 s Debug) and under `importPeakBar` above a settled baseline.
+    /// The file is written with `WalkHistoryFile.encode`, so no large
+    /// SwiftData save runs before the measured import; the export at the
+    /// same size is timed after it and printed, not asserted.
+    /// `BODEGAS_IMPORT_SIZES` (comma-separated) measures other sizes
+    /// instead and asserts nothing; only the first size listed is a first
+    /// import.
     func testExportAndImportAtTheCap() async throws {
         try skipUnlessMeasurable()
         let grid = try StreetGrid.loadBundled()
@@ -143,39 +155,58 @@ final class WalkHistoryPerformanceTests: XCTestCase {
             .split(separator: ",").compactMap { Int($0) } ?? [WalkHistoryFile.maxFixCount]
         let clock = ContinuousClock()
         for size in sizes {
-            let source = try makeInMemoryModelContainer()
-            let fixes = Self.fileFixes(size, grid: grid)
-            for fix in fixes {
-                source.mainContext.insert(WalkedPoint(
-                    id: fix.id, latitude: fix.latitude, longitude: fix.longitude, recordedAt: fix.recordedAt
-                ))
-            }
-            try source.mainContext.save()
-            let root = URL.temporaryDirectory.appending(path: "WalkHistoryCap-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: root) }
+            let url = try Self.writeFile(Self.fileFixes(size, grid: grid))
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
-            let exportMeter = PeakFootprint()
-            var start = clock.now
-            let export = try await WalkHistoryTransfer(container: source, exportRoot: root, maxFixCount: size)
-                .export(through: .distantFuture)
-            let exportTime = clock.now - start
-            let exportPeak = exportMeter.stop()
-            XCTAssertEqual(export.files.count, 1)
-
+            let settle = await PeakFootprint.settle()
             let importMeter = PeakFootprint()
-            start = clock.now
-            let inserted = try await Self.importOnce(export.files[0], maxFixCount: size, onDisk: true)
+            let start = clock.now
+            let inserted = try await Self.importOnce(url, maxFixCount: size, onDisk: true)
             let importTime = clock.now - start
             let importPeak = importMeter.stop()
             XCTAssertEqual(inserted, size)
-            let bytes = (try? export.files[0].resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            print("Cap \(size) fixes (\(bytes / 1_000_000) MB file): export \(exportTime), "
-                + "peak +\(exportPeak / 1_000_000) MB; import \(importTime), peak +\(importPeak / 1_000_000) MB")
+
+            let (exportTime, exportPeak) = try await Self.measureExport(size, grid: grid)
+            let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            print("Cap \(size) fixes (\(bytes / 1_000_000) MB file): baseline \(settle.footprint / 1_000_000) MB "
+                + "after \(settle.waited) settling; import \(importTime), peak +\(importPeak / 1_000_000) MB; "
+                + "export \(exportTime), peak +\(exportPeak / 1_000_000) MB")
             if sizes == [WalkHistoryFile.maxFixCount] {
                 XCTAssertLessThan(importTime, Self.ceiling(release: .seconds(30), debug: .seconds(120)))
-                XCTAssertLessThan(importPeak, 300_000_000)
+                XCTAssertLessThan(importPeak, Self.importPeakBar)
             }
         }
+    }
+
+    /// The memory bar for a first import at the cap: a test-host figure.
+    /// Measured here above a settled baseline, Debug, eight processes: +591
+    /// to +635 MB (#224; the earlier +370 MB read from a baseline about
+    /// 200 MB too high). So this catches a third more, well short of a
+    /// doubling. Not a device figure: the same import cost about +650 MB
+    /// on an iPhone 17 Pro Max (#224), which this test does not assert.
+    private static let importPeakBar = 800_000_000
+
+    /// One export of `size` seeded fixes, after the import it must not
+    /// warm: its time and peak footprint above where it started.
+    private static func measureExport(_ size: Int, grid: StreetGrid) async throws -> (Duration, Int) {
+        let source = try makeInMemoryModelContainer()
+        for fix in fileFixes(size, grid: grid) {
+            source.mainContext.insert(WalkedPoint(
+                id: fix.id, latitude: fix.latitude, longitude: fix.longitude, recordedAt: fix.recordedAt
+            ))
+        }
+        try source.mainContext.save()
+        let root = URL.temporaryDirectory.appending(path: "WalkHistoryCap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock = ContinuousClock()
+        let meter = PeakFootprint()
+        let start = clock.now
+        let export = try await WalkHistoryTransfer(container: source, exportRoot: root, maxFixCount: size)
+            .export(through: .distantFuture)
+        let time = clock.now - start
+        let peak = meter.stop()
+        XCTAssertEqual(export.files.count, 1)
+        return (time, peak)
     }
 
     private static func writeFile(_ fixes: [WalkHistoryFile.Fix]) throws -> URL {
@@ -214,6 +245,29 @@ final class PeakFootprint: @unchecked Sendable {
             isRunning = false
             return max(peak, now) - baseline
         }
+    }
+
+    /// Waits for the footprint to stop falling before a meter starts (#224:
+    /// right after building a large file it sat about 200 MB above where it
+    /// came to rest 8 s later). Samples every 250 ms; settled once 2 s pass
+    /// with no sample more than 2 MB under the lowest so far, or after 20 s
+    /// whatever it reads. Sleeps without blocking, so the caller's actor
+    /// (the main run loop and its autorelease pool) can drain meanwhile.
+    /// Returns the last sample and the time waited.
+    static func settle() async -> (footprint: Int, waited: Duration) {
+        let clock = ContinuousClock()
+        let start = clock.now
+        var lowest = footprint()
+        var lastDrop = clock.now
+        while clock.now - start < .seconds(20), clock.now - lastDrop < .seconds(2) {
+            try? await Task.sleep(for: .milliseconds(250))
+            let now = footprint()
+            if now < lowest - 2_000_000 {
+                lastDrop = clock.now
+            }
+            lowest = min(lowest, now)
+        }
+        return (footprint(), clock.now - start)
     }
 
     static func footprint() -> Int {
