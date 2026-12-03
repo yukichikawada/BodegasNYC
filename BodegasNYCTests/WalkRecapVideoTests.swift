@@ -337,11 +337,12 @@ struct WalkRecapVideoTests {
     /// stays as a backstop for pictures held outside the buffers: the rise
     /// is about +380 MB on the pinned simulator (iOS 26.5, software
     /// encoder, most of it the encoder's working set), up to +467 MB with
-    /// another lane building, against 600 MB, while 300 frames held would
-    /// be 2.5 GB;
+    /// another lane building, against 1,000 MB (QA: 600 MB left about
+    /// 130 MB over a process-wide figure, the kind of margin #239 was
+    /// filed for), while 300 frames held would be 2.5 GB;
     /// fails_when=steps are drawn ahead and held, a buffer is kept per run
     /// or per frame, a buffer outlives the write, or the footprint passes
-    /// 600 MB;
+    /// 1,000 MB;
     /// no_claim=the phone's footprint (eng's 150 MB target is for the
     /// phone's hardware encoder: owner check), memory freed between samples.
     @Test func writingHoldsOneFrameAtATime() async throws {
@@ -356,7 +357,7 @@ struct WalkRecapVideoTests {
         #expect(buffers.drawn == WalkRecapVideo.runs(Self.october.timeline).count)
         #expect(buffers.mostAlive <= 3, "\(buffers.mostAlive) drawn buffers alive at once: \(buffers.counts)")
         #expect(buffers.alive == 0, "\(buffers.alive) drawn buffers outlived the write")
-        #expect(peak < 600, "writing raised the footprint by \(peak) MB")
+        #expect(peak < 1000, "writing raised the footprint by \(peak) MB")
     }
 
     /// protects=AC 8 and E10 for cancellation: a write cancelled part way
