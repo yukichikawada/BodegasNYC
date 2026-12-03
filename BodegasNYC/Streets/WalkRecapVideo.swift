@@ -47,9 +47,10 @@ nonisolated enum WalkRecapVideo {
 
     /// Writes `month` over `scene` to `url` and reports the share of
     /// frames written. `runs` is the month's own (`runs(_:)`) unless a test
-    /// gives others. Throws `CancellationError` when cancelled and
-    /// `WriterFailed` when AVFoundation fails; either way nothing is left at
-    /// `url`.
+    /// gives others. `drew` sees each presentation's buffer once it is
+    /// drawn, so tests can watch how many stay alive (#239). Throws
+    /// `CancellationError` when cancelled and `WriterFailed` when
+    /// AVFoundation fails; either way nothing is left at `url`.
     @concurrent
     static func write(
         _ scene: WalkRecapScene,
@@ -57,7 +58,8 @@ nonisolated enum WalkRecapVideo {
         bodegasAdded: Int,
         to url: URL,
         runs: [Run]? = nil,
-        progress: @escaping @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in },
+        drew: @escaping @Sendable (CVPixelBuffer) -> Void = { _ in }
     ) async throws {
         let runs = runs ?? Self.runs(month.timeline)
         let writer: AVAssetWriter
@@ -68,7 +70,7 @@ nonisolated enum WalkRecapVideo {
         }
         let frames = Frames(scene: scene, month: month, bodegasAdded: bodegasAdded, runs: runs)
         do {
-            try await encode(frames, with: writer, progress: progress)
+            try await encode(frames, with: writer, progress: progress, drew: drew)
         } catch {
             if writer.status == .writing { writer.cancelWriting() }
             try? FileManager.default.removeItem(at: url)
@@ -91,7 +93,8 @@ nonisolated enum WalkRecapVideo {
     private static func encode(
         _ frames: Frames,
         with writer: AVAssetWriter,
-        progress: @Sendable (Double) -> Void
+        progress: @Sendable (Double) -> Void,
+        drew: @Sendable (CVPixelBuffer) -> Void
     ) async throws {
         writer.shouldOptimizeForNetworkUse = true
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: outputSettings)
@@ -114,6 +117,7 @@ nonisolated enum WalkRecapVideo {
         for run in frames.runs {
             try Task.checkCancellation()
             let buffer = try drawn(frames.scene, run.presentation, frames.text(run.presentation), adaptor, writer)
+            drew(buffer)
             for _ in 0 ..< run.frames {
                 while !input.isReadyForMoreMediaData {
                     guard writer.status == .writing else { throw failure(of: writer) }
