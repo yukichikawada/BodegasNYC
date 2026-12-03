@@ -336,7 +336,7 @@ struct WalkRecapVideoTests {
     /// once in six runs with other lanes busy). A coarse footprint ceiling
     /// stays as a backstop for pictures held outside the buffers: the rise
     /// is about +380 MB on the pinned simulator (iOS 26.5, software
-    /// encoder, most of it the encoder's working set), up to +438 MB with
+    /// encoder, most of it the encoder's working set), up to +467 MB with
     /// another lane building, against 600 MB, while 300 frames held would
     /// be 2.5 GB;
     /// fails_when=steps are drawn ahead and held, a buffer is kept per run
