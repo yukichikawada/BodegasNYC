@@ -49,12 +49,7 @@ final class BodegasNYCUITests: XCTestCase {
         if extraArguments.contains("-UITestWalkedDays") {
             app.launchArguments += ["-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)]
         }
-        // The photo-failure fixture counts requests for one photo (the thumbnail, then the viewer page). With
-        // UIKit animations off the viewer page never showed the failure (#236, 2026-12-02), so the request order
-        // that test depends on needs the animated presentation: it launches without the argument.
-        if !extraArguments.contains("-UITestPhotoFailures") {
-            app.launchArguments += UITestLaunch.noAnimations
-        }
+        app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
     }
@@ -202,11 +197,11 @@ final class BodegasNYCUITests: XCTestCase {
     /// protects: a viewer page whose image fails shows the voice body and a Retry that reloads that page
     /// (#107 design D17, DT3).
     /// fails_when: the failure shows no body or no Retry, or Retry does not request the image again and show it.
-    /// no_claim: the failure state's look or a real network failure; the fixture answers 404 to the first two
-    /// requests for photo 3 (gallery thumbnail, then the viewer page) and serves the third.
+    /// no_claim: the failure state's look or a real network failure; the fixture answers 404 to every request
+    /// for photo 3 (gallery thumbnail and viewer page alike) until Retry is tapped, and serves it after (#238).
     @MainActor
     func testPhotoViewerRetriesAFailedPhoto() throws {
-        let app = launchWithFixtures(["-UITestPhotoFailures", "2"])
+        let app = launchWithFixtures(["-UITestPhotoFailsUntilRetry"])
 
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
