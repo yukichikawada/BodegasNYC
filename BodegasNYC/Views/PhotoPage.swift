@@ -74,6 +74,9 @@ struct PhotoPage: View {
                 .font(.body)
                 .foregroundStyle(.primary)
             Button(AppCopy.retryAction.copy.text) {
+                #if DEBUG
+                UITestFixtures.photoRetryTapped() // `-UITestPhotoFailsUntilRetry` (#238)
+                #endif
                 phase = .loading
                 attempt += 1
             }

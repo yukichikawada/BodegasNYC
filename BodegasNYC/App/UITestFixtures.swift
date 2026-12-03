@@ -32,18 +32,22 @@ nonisolated enum UITestFixtures {
     /// Called at launch (#107 eng T1): registers `FixtureURLProtocol` for
     /// `URLSession.shared` too, which `AsyncImage` and the photo viewer use,
     /// so photo bytes come from the fixture and not the network.
-    /// `-UITestPhotoFailures N`: the first N requests for the last fixture
-    /// photo's image answer 404, later ones succeed (#107 design D17). The
-    /// gallery thumbnail makes the first request, so N = 2 fails the
-    /// viewer's first load of that page and lets its Retry succeed.
-    static let photoFailuresArgument = "-UITestPhotoFailures"
+    /// `-UITestPhotoFailsUntilRetry`: every request for the last fixture
+    /// photo's image answers 404 until the photo viewer's Retry is tapped,
+    /// and later ones succeed (#107 design D17). Keyed to the tap rather than
+    /// to a request count (#238): how many requests come before it depends on
+    /// presentation timing (with UIKit animations off the viewer page appears
+    /// twice and loads twice), but every load before the tap fails.
+    static let photoFailsUntilRetryArgument = "-UITestPhotoFailsUntilRetry"
 
-    static var photoFailureCount: Int {
-        let arguments = CommandLine.arguments
-        guard let flag = arguments.firstIndex(of: photoFailuresArgument), flag + 1 < arguments.count else {
-            return 0
-        }
-        return Int(arguments[flag + 1]) ?? 0
+    static let failingPhotoGate = PhotoRetryGate(
+        failing: isEnabled && CommandLine.arguments.contains(photoFailsUntilRetryArgument)
+    )
+
+    /// Called by the photo viewer's Retry (DEBUG only): from then on the
+    /// failing fixture photo loads.
+    static func photoRetryTapped() {
+        failingPhotoGate.open()
     }
 
     /// `-UITestDataPoints all|none|mixed` (#196 AC 7): the fixture
@@ -169,7 +173,6 @@ nonisolated private final class FixtureAuthStorage: AuthLocalStorage, @unchecked
 nonisolated final class FixtureURLProtocol: URLProtocol {
     static let bodegaID = "6E1C7A52-4B0B-4C8F-9C61-0F2E8E5A1B01"
     static let photoCount = 3
-    static let failingPhotoRequests = RequestBudget(failures: UITestFixtures.photoFailureCount)
     static let fixtureUserID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     /// The first fixture photo's caption (eng T1: one captioned row).
     static let captionedPhotoCaption = "The cat runs the counter."
@@ -281,7 +284,7 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
         } else if method == "GET" && path.hasSuffix("/rest/v1/photos") {
             body = Data(Self.photosJSON.utf8)
         } else if method == "GET" && path.contains("/storage/v1/object/public/photos/") {
-            if path.hasSuffix("fixture-\(Self.photoCount).jpg"), Self.failingPhotoRequests.nextFails() {
+            if path.hasSuffix("fixture-\(Self.photoCount).jpg"), UITestFixtures.failingPhotoGate.isFailing {
                 statusCode = 404
                 contentType = "text/plain"
                 body = Data("UITestFixtures: forced 404".utf8)
@@ -359,25 +362,6 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
             data.append(buffer, count: count)
         }
         return data
-    }
-}
-
-/// Counts requests across `URLProtocol` instances (which start on any
-/// thread): the first `failures` calls to `nextFails()` return true.
-nonisolated final class RequestBudget: @unchecked Sendable {
-    private let lock = NSLock()
-    private var remaining: Int
-
-    init(failures: Int) {
-        remaining = failures
-    }
-
-    func nextFails() -> Bool {
-        lock.withLock {
-            guard remaining > 0 else { return false }
-            remaining -= 1
-            return true
-        }
     }
 }
 #endif
