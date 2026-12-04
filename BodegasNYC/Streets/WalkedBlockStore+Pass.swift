@@ -7,10 +7,12 @@ import SwiftData
 //
 // `isMatched` means a pass has routed the fix: every region whose bounds
 // hold it has matched the legs ending at it, or no region's do. A pass flips
-// every unmatched fix it read, wherever it lies, so the newest matched fix
-// (the next pass's predecessor) is the newest fix in history whatever its
-// region, and a leg across a batch boundary is routed by both its fixes as
-// it would be in one pass.
+// every unmatched fix it read except those inside the bounds of a region it
+// did not match (`withheld`): those stay unmatched, so the next pass sees
+// them and loads their region. The newest matched fix (the next pass's
+// predecessor) is therefore the newest routed fix whatever its region, and a
+// leg across a batch boundary is routed by both its fixes as it would be in
+// one pass.
 nonisolated extension WalkedBlockStore {
     /// One region's share of a pass.
     struct RegionStep: Equatable {
@@ -32,11 +34,12 @@ nonisolated extension WalkedBlockStore {
         /// is its `steps` entry.
         let kind: WalkedPassKind
         let context: ModelContext
-        /// History order; for an incremental pass the matched context
-        /// (#192 eng E3) first, its newest fix closing the first new leg.
+        /// History order; for an incremental pass the context before the
+        /// first new fix (#192 eng E3), its newest matched fix closing the
+        /// first new leg.
         let snapshots: [WalkedPointSnapshot]
         /// The fixes this pass flips to matched: every unmatched fix it
-        /// read, in any region or none.
+        /// read, in any region or none, except those `withheld`.
         let unmatched: [WalkedPoint]
         /// The fixes this pass may save ride evidence on (#170): every fix it
         /// matches the leg into, never an incremental pass's predecessor.
@@ -65,6 +68,20 @@ nonisolated extension WalkedBlockStore {
         try Self.apply(plan, stores: [self], activity: activity, seam: seam, shouldCommit: shouldCommit)
     }
 
+    /// The unmatched fixes a pass reads, sorted out.
+    private struct NewFixes {
+        /// The unmatched fixes in history order, without the withheld ones
+        /// already behind the predecessor (an earlier pass routed around
+        /// them; they are its look-back, not its new fixes).
+        var ordered: [WalkedPointSnapshot]
+        /// Of those, the ones sorting before the predecessor.
+        var late: [WalkedPointSnapshot]
+        /// The rows the pass flips: every unmatched one not withheld.
+        var flipped: [WalkedPoint]
+        var all: [WalkedPoint]
+        var predecessor: WalkedPointSnapshot?
+    }
+
     /// What the next pass over `stores` (one per region, one container)
     /// must do, or `nil` when every one is current. A region whose stamp
     /// differs from its file's (or that has none) rebuilds. A region whose
@@ -73,7 +90,15 @@ nonisolated extension WalkedBlockStore {
     /// failed, eng A6). An unmatched fix that sorts before the newest
     /// matched one (a late or deferred delivery) rebuilds the regions it can
     /// change (`regionsChanged(byLate:)`). Everything else is incremental.
-    static func plan(for stores: [WalkedBlockStore], allowsBackfill: Bool = true) throws -> Plan? {
+    ///
+    /// `withheld` are the catalog's regions without a store this pass: a fix
+    /// inside one of their bounds is read (it still breaks legs) but never
+    /// flipped, so its region matches it once it is loaded.
+    static func plan(
+        for stores: [WalkedBlockStore],
+        withheld: [Region] = [],
+        allowsBackfill: Bool = true
+    ) throws -> Plan? {
         guard let first = stores.first else { return nil }
         for store in stores {
             try store.copyLegacyRowsIfNeeded()
@@ -83,34 +108,54 @@ nonisolated extension WalkedBlockStore {
         if !states.backfills.isEmpty {
             return try first.backfillPlan(context, steps: states.backfills)
         }
-        let unmatched = try first.fetchPaged(context, predicate: #Predicate { $0.isMatched == false })
-        let new = ordered(unmatched)
-        var lastMatched = FetchDescriptor<WalkedPoint>(
-            predicate: #Predicate { $0.isMatched == true },
-            sortBy: [SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)]
-        )
-        lastMatched.fetchLimit = 1
-        let predecessor = try context.fetch(lastMatched).first.map(snapshot)
-        let late = predecessor.map { newest in new.filter { WalkedPointSnapshot.sortsBefore($0, newest) } } ?? []
-        if states.rebuilds.isEmpty, late.isEmpty {
-            guard let oldestNew = new.first else { return nil }
-            let lookBack = try predecessor.map {
-                try first.matchedContext(context, before: oldestNew, newest: $0)
+        let new = try newFixes(first, withheld: withheld, in: context)
+        if states.rebuilds.isEmpty, new.late.isEmpty {
+            guard !new.flipped.isEmpty, let oldestNew = new.ordered.first else { return nil }
+            let newIDs = Set(new.ordered.map(\.id))
+            let lookBack = try new.predecessor.map {
+                try first.lookBack(context, before: oldestNew, newest: $0, excluding: newIDs)
             } ?? []
             let firstNew = max(1, lookBack.count)
             let step = RegionStep(kind: .incremental, firstLegEnd: firstNew)
             return Plan(
                 kind: .incremental,
                 context: context,
-                snapshots: lookBack + new,
-                unmatched: unmatched,
-                evidenceRows: unmatched,
+                snapshots: lookBack + new.ordered,
+                unmatched: new.flipped,
+                evidenceRows: new.all,
                 firstNewIndex: firstNew,
                 steps: Dictionary(uniqueKeysWithValues: stores.map { ($0.region.id, step) })
             )
         }
-        return try historyPlan(
-            stores, rebuilding: states.rebuilds, late: late, predecessor: predecessor, in: context
+        return try historyPlan(stores, rebuilding: states.rebuilds, new: new, in: context)
+    }
+
+    /// Reads the unmatched fixes and the predecessor, and sorts them out.
+    private static func newFixes(
+        _ store: WalkedBlockStore,
+        withheld: [Region],
+        in context: ModelContext
+    ) throws -> NewFixes {
+        let unmatched = try store.fetchPaged(context, predicate: #Predicate { $0.isMatched == false })
+        var lastMatched = FetchDescriptor<WalkedPoint>(
+            predicate: #Predicate { $0.isMatched == true },
+            sortBy: [SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)]
+        )
+        lastMatched.fetchLimit = 1
+        let predecessor = try context.fetch(lastMatched).first.map(snapshot)
+        func isWithheld(_ coordinate: Coordinate) -> Bool {
+            withheld.contains { $0.bounds.contains(coordinate) }
+        }
+        func isBehind(_ fix: WalkedPointSnapshot) -> Bool {
+            predecessor.map { WalkedPointSnapshot.sortsBefore(fix, $0) } ?? false
+        }
+        let ordered = ordered(unmatched).filter { !(isWithheld($0.coordinate) && isBehind($0)) }
+        return NewFixes(
+            ordered: ordered,
+            late: ordered.filter(isBehind),
+            flipped: unmatched.filter { !isWithheld(Coordinate(latitude: $0.latitude, longitude: $0.longitude)) },
+            all: unmatched,
+            predecessor: predecessor
         )
     }
 
@@ -137,19 +182,18 @@ nonisolated extension WalkedBlockStore {
     }
 
     /// A pass that reads all history: `rebuilding` regions (and those a
-    /// `late` fix changes) rebuild from every fix in their bounds; the rest
-    /// match only the fixes after `predecessor`, the new tail.
+    /// late fix changes) rebuild from every fix in their bounds; the rest
+    /// match only the fixes after the predecessor, the new tail.
     private static func historyPlan(
         _ stores: [WalkedBlockStore],
         rebuilding: Set<Int>,
-        late: [WalkedPointSnapshot],
-        predecessor: WalkedPointSnapshot?,
+        new: NewFixes,
         in context: ModelContext
     ) throws -> Plan {
         let all = try stores[0].fetchPaged(context, predicate: nil)
         let snapshots = ordered(all)
-        let rebuilds = rebuilding.union(regionsChanged(byLate: late, in: snapshots, regions: stores.map(\.region)))
-        let tailStart = predecessor.map { newest in
+        let rebuilds = rebuilding.union(regionsChanged(byLate: new.late, in: snapshots, regions: stores.map(\.region)))
+        let tailStart = new.predecessor.map { newest in
             snapshots.firstIndex { WalkedPointSnapshot.sortsBefore(newest, $0) } ?? snapshots.count
         } ?? 0
         var steps: [Int: RegionStep] = [:]
@@ -164,20 +208,25 @@ nonisolated extension WalkedBlockStore {
             kind: .rebuild,
             context: context,
             snapshots: snapshots,
-            unmatched: all.filter { !$0.isMatched },
+            unmatched: new.flipped,
             evidenceRows: all,
             steps: steps
         )
     }
 
-    /// The regions a late fix can change (eng A2): the one whose bounds hold
-    /// it, and the one whose bounds hold both of its neighbours in history
-    /// (it splits the leg between them, which no region may credit now).
+    /// The regions late fixes can change (eng A2), so the ones that must
+    /// rebuild for the result to equal one pass over all history:
+    ///
+    /// - the region whose bounds hold a late fix;
+    /// - for each run of consecutive late fixes, the region whose bounds
+    ///   hold both fixes around the run (the run splits the leg between
+    ///   them, which no region may credit now);
+    /// - the region of every fix recorded within the standing-still window
+    ///   (`BlockMatcher.dwellWindowSeconds`) after a late fix, whose
+    ///   look-back now reads it (#192).
+    ///
     /// For a history all in one region this is the rule before regions: any
-    /// late fix rebuilds it. Not covered: a late fix in no region recorded
-    /// within 5 minutes before one of a region's fixes, which can change
-    /// that fix's standing-still test (#192); bounds reach 0.01 degrees past
-    /// every street, so it takes a walk across a bounds edge.
+    /// late fix rebuilds it.
     static func regionsChanged(
         byLate late: [WalkedPointSnapshot],
         in snapshots: [WalkedPointSnapshot],
@@ -190,9 +239,25 @@ nonisolated extension WalkedBlockStore {
             guard snapshots.indices.contains(index) else { return nil }
             return regions.first { $0.bounds.contains(snapshots[index].coordinate) }?.id
         }
-        for index in snapshots.indices where lateIDs.contains(snapshots[index].id) {
-            if let own = region(index) { changed.insert(own) }
-            if let before = region(index - 1), before == region(index + 1) { changed.insert(before) }
+        var index = 0
+        while index < snapshots.count, changed.count < regions.count {
+            guard lateIDs.contains(snapshots[index].id) else {
+                index += 1
+                continue
+            }
+            var end = index
+            while end + 1 < snapshots.count, lateIDs.contains(snapshots[end + 1].id) { end += 1 }
+            if let before = region(index - 1), before == region(end + 1) { changed.insert(before) }
+            for late in index ... end {
+                if let own = region(late) { changed.insert(own) }
+                let windowEnd = snapshots[late].recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
+                var after = late + 1
+                while after < snapshots.count, snapshots[after].recordedAt <= windowEnd {
+                    if let reader = region(after) { changed.insert(reader) }
+                    after += 1
+                }
+            }
+            index = end + 1
         }
         return changed
     }
@@ -202,19 +267,12 @@ nonisolated extension WalkedBlockStore {
     /// `shouldCommit` immediately before the one `save()`, so the check is as
     /// late as it can be. If the work is stale (Clear History), or anything
     /// throws, the staged changes are rolled back. Returns whether it saved.
-    /// `seam` is for tests (`.beforeCheck`, `.beforeSave`).
-    ///
-    /// Ride evidence is read once per fix for the whole pass, whatever the
-    /// fix's region (#249). The regions without a store this pass are in the
-    /// same save (`stageOtherRegions`): `noFixes` gain their checked state,
-    /// and a region of `elsewhere` (its street file did not load) whose
-    /// bounds hold a fix this pass flips loses its state.
+    /// `seam` is for tests (`.beforeCheck`, `.beforeSave`). Ride evidence is
+    /// read once per fix for the whole pass, whatever the fix's region (#249).
     @discardableResult
     static func apply(
         _ plan: Plan,
         stores: [WalkedBlockStore],
-        noFixes: [Int] = [],
-        elsewhere: [Region] = [],
         activity: VehicleActivity,
         seam: (BlockMatchingActor.CommitPoint) throws -> Void = { _ in },
         shouldCommit: () -> Bool
@@ -229,7 +287,6 @@ nonisolated extension WalkedBlockStore {
                 guard let step = plan.steps[store.region.id] else { continue }
                 staged.append((store, try store.stage(step, of: plan, activity: activity, evidence: evidence)))
             }
-            try stageOtherRegions(noFixes: noFixes, elsewhere: elsewhere, flipped: plan.unmatched, in: context)
             for point in plan.unmatched {
                 point.isMatched = true
             }

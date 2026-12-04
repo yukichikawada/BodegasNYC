@@ -66,6 +66,11 @@ actor BlockMatchingActor {
     private var tail: Task<Void, Never>?
     /// Rewind's day-ordered blocks for the last history version read (#220).
     private var rewindPrefix: WalkRewindPrefix?
+    /// The regions whose history this launch has scanned once for a fix in
+    /// their bounds (`WalkedBlockStore.hasWork`).
+    private var scannedRegions = Set<Int>()
+    /// Scans of history for a region with no state, so far (tests).
+    private(set) var historyScans = 0
 
     /// - Parameters:
     ///   - catalog: the regions to match; `region` is the assumed one when
@@ -250,26 +255,22 @@ actor BlockMatchingActor {
     private func runPass() async -> Outcome {
         let startGeneration = generation
         guard let display = prepareStore(regionID: region.id) else { return .unavailable }
-        let others = regionsWithWork()
-        let stores = [display] + others.stores
-        let current = { self.generation == startGeneration }
+        let (others, withheld) = regionsWithWork()
+        let stores = [display] + others
         do {
-            var plan = try WalkedBlockStore.plan(for: stores)
+            var plan = try WalkedBlockStore.plan(for: stores, withheld: withheld)
             if let backfill = plan, backfill.kind == .backfill {
                 do {
-                    guard try await run(backfill, on: stores, others: nil, generation: startGeneration) else {
-                        return .cancelled
-                    }
+                    guard try await run(backfill, on: stores, generation: startGeneration) else { return .cancelled }
                 } catch {
                     WalkRecorder.logger.error("backfill: \(error.localizedDescription, privacy: .public)")
                 }
-                plan = try WalkedBlockStore.plan(for: stores, allowsBackfill: false)
+                plan = try WalkedBlockStore.plan(for: stores, withheld: withheld, allowsBackfill: false)
             }
             guard let plan else {
-                try WalkedBlockStore.saveNoFixes(others.noFixes, in: container, shouldCommit: current)
                 return .updated(try display.summary(), display.grid)
             }
-            let saved = try await run(plan, on: stores, others: others, generation: startGeneration)
+            let saved = try await run(plan, on: stores, generation: startGeneration)
             return saved ? .updated(try display.summary(), display.grid) : .cancelled
         } catch {
             return .failed(error.localizedDescription)
@@ -278,12 +279,10 @@ actor BlockMatchingActor {
 
     /// Queries the activity for `plan`, once for every region (none for a
     /// backfill, which judges legs by saved evidence and speed alone, eng
-    /// A1), and applies it, with the states of the regions `others` has no
-    /// store for.
+    /// A1), and applies it.
     private func run(
         _ plan: WalkedBlockStore.Plan,
         on stores: [WalkedBlockStore],
-        others: OtherRegions?,
         generation startGeneration: Int
     ) async throws -> Bool {
         var activity = VehicleActivity.unavailable
@@ -293,50 +292,41 @@ actor BlockMatchingActor {
         return try WalkedBlockStore.apply(
             plan,
             stores: stores,
-            noFixes: others?.noFixes ?? [],
-            elsewhere: others?.failed ?? [],
             activity: activity,
             seam: willCommit,
             shouldCommit: { generation == startGeneration }
         )
     }
 
-    /// The regions besides `region`, as a pass found them.
-    private struct OtherRegions {
-        /// With work (`WalkedBlockStore.work(for:in:)`), loaded.
-        var stores: [WalkedBlockStore] = []
-        /// With work, but their street file did not load.
-        var failed: [Region] = []
-        /// Scanned for the first time and holding no fix.
-        var noFixes: [Int] = []
-    }
-
     /// The regions besides `region` that this pass must match (spec PR 2
-    /// item 6), with their stores. A region with no work is not loaded, so
-    /// history all in New York City never parses another region's file. A
-    /// failed check skips the region: it never blocks `region`'s count.
-    private func regionsWithWork() -> OtherRegions {
-        var others = OtherRegions()
+    /// item 6, `WalkedBlockStore.hasWork`), loaded, and the catalog's
+    /// regions it will not match (`withheld`: no work, a failed check, or a
+    /// street file that did not load), whose fixes the pass leaves
+    /// unmatched. A region with no work is not loaded, so history all in
+    /// New York City never parses another region's file. The scan of all
+    /// history for a region with no state runs once per launch
+    /// (`scannedRegions`). A failed check never blocks `region`'s count.
+    private func regionsWithWork() -> (stores: [WalkedBlockStore], withheld: [Region]) {
+        var stores: [WalkedBlockStore] = []
+        var withheld: [Region] = []
         for other in catalog.regions where other.id != region.id {
-            let work: WalkedBlockStore.RegionWork
+            let scanning = !scannedRegions.contains(other.id)
             do {
-                work = try WalkedBlockStore.work(for: other, in: container)
+                let hasWork = try WalkedBlockStore.hasWork(other, scanningHistory: scanning, in: container)
+                if scanning {
+                    scannedRegions.insert(other.id)
+                    historyScans += 1
+                }
+                if hasWork, let store = prepareStore(regionID: other.id) {
+                    stores.append(store)
+                    continue
+                }
             } catch {
                 WalkRecorder.logger.error("region \(other.id): \(error.localizedDescription, privacy: .public)")
-                continue
             }
-            switch work {
-            case .none: continue
-            case .noFixes: others.noFixes.append(other.id)
-            case .match:
-                if let store = prepareStore(regionID: other.id) {
-                    others.stores.append(store)
-                } else {
-                    others.failed.append(other)
-                }
-            }
+            withheld.append(other)
         }
-        return others
+        return (stores, withheld)
     }
 
     private func runClear() async -> Outcome {

@@ -147,18 +147,21 @@ struct RegionMatchingTests {
     }
 
     /// protects=a region whose street file fails to load (eng failure modes: "region shows no blocks, NYC
-    /// unaffected") never blocks the screens' region: region 1 still counts, the failure is reported, and
-    /// the pass that flips region 2's new fixes without matching them deletes region 2's state in the same
-    /// save, so once the file loads region 2 rebuilds from its bounds and credits them; a file that holds
-    /// another region's id counts as a failure, not a crash; fails_when=region 1 reads unavailable, region
-    /// 2's fixes are lost for good (state kept, fixes flipped), or a mismatched file stops the app;
-    /// no_claim=the failure is injected by the loader closure, not a damaged bundle.
+    /// unaffected") never blocks the screens' region: region 1 still counts its later walk, the failure is
+    /// reported, and region 2's new fixes stay unmatched (a pass never flips a fix of a region it did not
+    /// match); once the file loads, those fixes, now older than region 1's, rebuild region 2 alone and are
+    /// credited; a file that holds another region's id counts as a failure, not a crash; fails_when=region 1
+    /// reads unavailable, region 2's fixes are flipped and so lost for good, region 1 rebuilds, or a
+    /// mismatched file stops the app; no_claim=the failure is injected by the loader closure, not a damaged
+    /// bundle.
     @Test func aRegionWhoseFileFailsIsRebuiltOnceItLoads() async throws {
         let container = try makeInMemoryModelContainer()
         try Self.seedBothRegions(container)
         _ = await R.actor(container).catchUp()
         #expect(try R.rows(container, region: 2).walkedIDs == [20])
-        try F.seed(F.walk(from: (0, 70), to: (100, 70), startTime: 2 * 86_400), in: container.mainContext)
+        let northWalk = F.walk(from: (0, 70), to: (100, 70), startTime: 2 * 86_400)
+        try F.seed(northWalk, in: container.mainContext)
+        try F.seed(F.walk(from: (0, 5), to: (100, 5), startTime: 3 * 86_400), in: container.mainContext)
 
         let failures = Mutex<[Error]>([])
         let broken = BlockMatchingActor(
@@ -171,8 +174,9 @@ struct RegionMatchingTests {
         )
         #expect(R.summary(await broken.catchUp())?.walkedIDs == [10])
         #expect(failures.withLock { $0.map { $0 as? StreetGrid.LoadError } } == [.regionMismatch(1)])
-        #expect(try R.rows(container, region: 2).state == nil)
-        #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched })) == 0)
+        let unmatched = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched }))
+        #expect(Set(unmatched.map(\.id)) == Set(northWalk.map(\.id)))
+        #expect(try R.rows(container, region: 1).days.count == 2)
 
         let mended = R.actor(container)
         _ = await mended.catchUp()
@@ -180,6 +184,86 @@ struct RegionMatchingTests {
         #expect(await mended.rebuildCount(regionID: 1) == 0)
         let north = try R.rows(container, region: 2)
         #expect(north.walkedIDs == [20] && north.days.count == 2)
+    }
+
+    /// protects=finding 2 of QA (the invariant): fixes inside a region's bounds that are already matched
+    /// while that region has no state (a build without the region matched them, or a downgrade and
+    /// re-upgrade) are credited on the next launch, by its once-per-launch scan; fails_when=a remembered
+    /// "checked, no fixes" mark or a missing scan hides them; no_claim=the made-up regions.
+    @Test func fixesMatchedWithoutTheirRegionAreCreditedNextLaunch() async throws {
+        let container = try makeInMemoryModelContainer()
+        try F.seed(F.walk(from: (0, 0), to: (100, 0)), in: container.mainContext)
+        _ = await R.actor(container).catchUp()
+        try F.seed(F.walk(from: (0, 80), to: (100, 80), startTime: 86_400), in: container.mainContext)
+        let context = ModelContext(container)
+        for point in try context.fetch(FetchDescriptor<WalkedPoint>()) { point.isMatched = true }
+        try context.save()
+        _ = await R.actor(container).catchUp()
+        #expect(try R.rows(container, region: 2).walkedIDs == [20])
+    }
+
+    /// protects=finding 2 of QA (the race): a pass that does not match a region (`withheld`: its check ran
+    /// before the fix arrived) leaves that region's new fixes unmatched while it flips the rest, so the next
+    /// pass loads the region and credits them; fails_when=the pass flips a fix of a region it did not match
+    /// (it would never be credited); no_claim=the race itself is staged by planning without the region.
+    @Test func aPassNeverFlipsAFixOfARegionItDidNotMatch() async throws {
+        let container = try makeInMemoryModelContainer()
+        try Self.seedBothRegions(container)
+        let south = WalkedBlockStore(container: container, grid: R.southGrid(), region: R.south)
+        let plan = try #require(try WalkedBlockStore.plan(for: [south], withheld: [R.north]))
+        #expect(try WalkedBlockStore.apply(plan, stores: [south], activity: .unavailable) { true })
+        let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>())
+        #expect(points.allSatisfy { $0.isMatched == !R.north.bounds.contains(Coordinate(latitude: $0.latitude, longitude: $0.longitude)) })
+        #expect(try WalkedBlockStore.plan(for: [south], withheld: [R.north]) == nil, "nothing left to flip")
+        _ = await R.actor(container).catchUp()
+        #expect(try R.rows(container, region: 2).walkedIDs == [20])
+        #expect(try R.rows(container, region: 1).walkedIDs == [10])
+    }
+
+    /// protects=finding 1 of QA: two late fixes in a row outside every region, between two of region 1's
+    /// fixes, rebuild region 1, so the leg they split is no longer credited, as in one pass; fails_when=only
+    /// each late fix's direct neighbours are read (neither has two in region 1). a2 comes 400 s after the
+    /// late fixes, past the standing-still window, so only the run rule can catch it; no_claim=made-up
+    /// regions.
+    @Test func twoAdjacentLateFixesSplitALeg() async throws {
+        let a1 = R.fix(40, 10, 0), o1 = R.fix(55, 45, 8), o2 = R.fix(65, 46, 16), a2 = R.fix(80, 10, 400)
+        let reference = try makeInMemoryModelContainer()
+        try F.seed([a1, o1, o2, a2], in: reference.mainContext)
+        _ = await R.actor(reference).catchUp()
+        let container = try makeInMemoryModelContainer()
+        try F.seed([a1, a2], in: container.mainContext)
+        let actor = R.actor(container)
+        _ = await actor.catchUp()
+        #expect(try R.rows(container, region: 1).blocks[10] != nil, "credited before the late fixes")
+        try F.seed([o1, o2], in: container.mainContext)
+        _ = await actor.catchUp()
+        #expect(try R.rows(container, region: 1) == R.rows(reference, region: 1))
+        #expect(try R.rows(container, region: 1).blocks.isEmpty)
+    }
+
+    /// protects=finding 3 of QA: a late fix in one region recorded within the 5-minute standing-still
+    /// window before another region's fix rebuilds that region too, because that fix's look-back now reads
+    /// it (#192), so blocks, day rows and metres equal one pass. The late fix splits no region 2 leg (the
+    /// fix before it is region 1's), so only the standing-still rule can catch it: without it in the
+    /// look-back, region 2's last fix reads as standing still and its 3 m leg adds nothing; fails_when=only
+    /// the late fix's own region and the leg it splits are rebuilt; no_claim=fixes 75 m apart in two
+    /// regions seconds apart are made up (QA's seed 36 found it in generated history).
+    @Test func aLateFixInOneRegionChangesAnotherRegionsStandingStill() async throws {
+        let north = [R.fix(50, 5, -1_000), R.fix(50, 80, 10), R.fix(52, 80, 250), R.fix(55, 80, 280)]
+        let south = R.fix(50, 5, 5)
+        let reference = try makeInMemoryModelContainer()
+        try F.seed(north + [south], in: reference.mainContext)
+        _ = await R.actor(reference).catchUp()
+        #expect(try R.rows(reference, region: 2).days.values.reduce(0, +) > 0, "the last leg counts in one pass")
+        let container = try makeInMemoryModelContainer()
+        try F.seed(north, in: container.mainContext)
+        let actor = R.actor(container)
+        _ = await actor.catchUp()
+        try F.seed([south], in: container.mainContext)
+        _ = await actor.catchUp()
+        for region in [1, 2] {
+            #expect(try R.rows(container, region: region) == R.rows(reference, region: region), "region \(region)")
+        }
     }
 
     /// protects=Clear History in every region: the cache clear empties both regions' rows and states on

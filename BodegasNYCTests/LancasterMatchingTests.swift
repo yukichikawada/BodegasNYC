@@ -135,11 +135,12 @@ struct LancasterMatchingTests {
     }
 
     /// protects=AC 11 and spec item 6: a store whose fixes are all in New York City never parses Lancaster's
-    /// file, across two launches, and saves Lancaster's "no fix in bounds" state once so a launch does not
-    /// scan the fixes again; a later fix in Lancaster is a reason to load it (one parse) and is credited; the
-    /// current location in Lancaster (`isAvailable(at:)`) is a reason to load it too; fails_when=the
-    /// Lancaster grid loads for a New York-only history, the check is not remembered, or a new Lancaster fix
-    /// is never matched; no_claim=that the one scan is fast on a large store (it is one counted query).
+    /// file, across two launches, and writes nothing for Lancaster; each launch scans history for a fix in
+    /// Lancaster's bounds once, not on every pass; a later fix in Lancaster is a reason to load it (one
+    /// parse) and is credited; the current location in Lancaster (`isAvailable(at:)`) is a reason to load it
+    /// too; fails_when=the Lancaster grid loads for a New York-only history, a row is written for Lancaster,
+    /// the scan repeats on every pass, or a new Lancaster fix is never matched; no_claim=that the one scan is
+    /// fast on a large store (`RegionRetroactivePassPerformanceTests.testBoundsScanOfAHundredThousandFixes`).
     @Test func newYorkOnlyHistoryNeverLoadsLancaster() async throws {
         let container = try makeInMemoryModelContainer()
         try F.seed(F.walk(from: (0, 12), to: (100, 12)), in: container.mainContext)
@@ -147,8 +148,10 @@ struct LancasterMatchingTests {
         _ = await R.shippedActor(container, loader: loader).catchUp()
         let relaunched = R.shippedActor(container, loader: loader)
         _ = await relaunched.catchUp()
+        _ = await relaunched.catchUp()
+        #expect(await relaunched.historyScans == 1)
         #expect(loader.loads(for: 2) == 0 && loader.loads(for: 1) == 1)
-        #expect(try R.rows(container, region: 2).state == [WalkedBlockStore.noFixesStamp, WalkedBlockStore.dayIndexVersion, nil])
+        #expect(try R.rows(container, region: 2) == R.Rows())
 
         let walk = R.centrelineWalk(Array(R.lancasterStreet.prefix(1)), grid: try Self.lancasterGrid(), start: F.baseDate.addingTimeInterval(86_400))
         try F.seed(walk, in: container.mainContext)

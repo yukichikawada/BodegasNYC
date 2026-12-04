@@ -153,6 +153,40 @@ final class RegionRetroactivePassPerformanceTests: XCTestCase {
         XCTAssertLessThan(end - start, ceiling)
     }
 
+    /// protects=QA finding 2's decision: the once-per-launch scan "does any fix lie in Lancaster's bounds"
+    /// (`WalkedBlockStore.hasWork(scanningHistory:)`) on a file-backed store of 100,000 New York fixes, none
+    /// in Lancaster, timed on a freshly opened container (a launch) and again warm, against a 50 ms budget;
+    /// fails_when=the scan takes over 50 ms (Release) or 200 ms (opted-in Debug); no_claim=device timings;
+    /// SQLite runs the scan, so Debug and Release should be alike.
+    func testBoundsScanOfAHundredThousandFixes() async throws {
+        try skipUnlessMeasurable()
+        let directory = URL.temporaryDirectory.appending(path: "BoundsScan-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "streets-walked.store")
+        func open() throws -> ModelContainer {
+            try ModelContainer(for: Schema(StreetsWalkedSchema.models), configurations: ModelConfiguration(url: url))
+        }
+        do {
+            let walk = WalkedBlocksPerformanceTests.manhattanWalk(fixes: 100_000, grid: try StreetGrid.load(.newYorkCity))
+            try Self.seedMatched(walk, in: ModelContext(try open()))
+        }
+        let clock = ContinuousClock()
+        var times: [Duration] = []
+        for _ in 0 ..< 5 {
+            let container = try open()
+            let start = clock.now
+            let found = try WalkedBlockStore.hasWork(.lancaster, scanningHistory: true, in: container)
+            times.append(clock.now - start)
+            XCTAssertFalse(found)
+            let warm = clock.now
+            _ = try WalkedBlockStore.hasWork(.lancaster, scanningHistory: true, in: container)
+            times.append(clock.now - warm)
+        }
+        print("Bounds scan of 100,000 fixes, cold then warm per launch: \(times)")
+        XCTAssertLessThan(times.sorted()[times.count / 2], Self.ceiling(release: .milliseconds(50), debug: .milliseconds(200)))
+    }
+
     func testRetroactivePassOfEveryLancasterBlock() throws {
         try measureRetroactivePass(lancasterBlocks: 8_484, ceiling: Self.ceiling(release: .seconds(30), debug: .seconds(60)))
     }

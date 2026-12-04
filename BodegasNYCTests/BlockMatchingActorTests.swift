@@ -57,12 +57,7 @@ struct BlockMatchingActorTests {
         _ = await refreshed.catchUp()
         _ = await refreshed.catchUp()
         #expect(await refreshed.rebuildCount == 1)
-        // Region 1's stamp; Lancaster (#249 PR 2) holds only the state that
-        // records "no fix in its bounds", its file never read.
-        let stamps = try container.mainContext.fetch(FetchDescriptor<RegionMatchState>())
-        #expect(Dictionary(uniqueKeysWithValues: stamps.map { ($0.region, $0.datasetStamp) }) == [
-            1: 2, 2: WalkedBlockStore.noFixesStamp
-        ])
+        #expect(try container.mainContext.fetch(FetchDescriptor<RegionMatchState>()).map(\.datasetStamp) == [2])
     }
 
     /// protects: an unmatched fix older than the newest matched one (a late

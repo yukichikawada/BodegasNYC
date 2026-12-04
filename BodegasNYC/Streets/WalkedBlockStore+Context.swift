@@ -18,26 +18,34 @@ nonisolated extension WalkedBlockStore.Plan {
 // standing-still look-back, and a backfill's saved estimate.
 nonisolated extension WalkedBlockStore {
     /// An incremental pass's leading context (#192 eng E3), in history
-    /// order: the matched fixes recorded within
-    /// `BlockMatcher.dwellWindowSeconds` before `oldestNew`, the newest
+    /// order: the fixes before `oldestNew` recorded within
+    /// `BlockMatcher.dwellWindowSeconds` of it, the newest
     /// `BlockMatcher.dwellMaxFixes` at most, and always `newest` (the
     /// newest matched fix, which closes the first new leg) even when it is
     /// older than the window. That covers every fix the dwell look-back of
     /// any new end fix can read, so incremental passes give the same meters
-    /// as one pass over all history.
-    func matchedContext(
+    /// as one pass over all history. The window holds matched fixes and
+    /// unmatched ones a pass withheld (#249: in a region it did not match),
+    /// never the pass's own new fixes (`excluding`).
+    func lookBack(
         _ context: ModelContext,
         before oldestNew: WalkedPointSnapshot,
-        newest: WalkedPointSnapshot
+        newest: WalkedPointSnapshot,
+        excluding newIDs: Set<UUID>
     ) throws -> [WalkedPointSnapshot] {
         let cutoff = oldestNew.recordedAt.addingTimeInterval(-BlockMatcher.dwellWindowSeconds)
-        var descriptor = FetchDescriptor<WalkedPoint>(
-            predicate: #Predicate { $0.isMatched == true && $0.recordedAt >= cutoff },
-            sortBy: [SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)]
-        )
-        descriptor.fetchLimit = BlockMatcher.dwellMaxFixes
-        let window = Self.ordered(try context.fetch(descriptor))
-        return window.isEmpty ? [newest] : window
+        let latest = oldestNew.recordedAt
+        let rows = try context.fetch(FetchDescriptor<WalkedPoint>(
+            predicate: #Predicate { $0.recordedAt >= cutoff && $0.recordedAt <= latest }
+        ))
+        let window = Self.ordered(rows.filter { !newIDs.contains($0.id) })
+            .filter { WalkedPointSnapshot.sortsBefore($0, oldestNew) }
+            .suffix(BlockMatcher.dwellMaxFixes)
+        if !window.contains(where: { $0.id == newest.id }) {
+            // Older than the window: it closes the first leg all the same.
+            return [newest] + window.filter { WalkedPointSnapshot.sortsBefore(newest, $0) }
+        }
+        return Array(window)
     }
 
     /// A backfill step for a region whose day rows are behind. A store that
