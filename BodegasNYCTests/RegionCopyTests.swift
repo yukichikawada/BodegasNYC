@@ -149,54 +149,122 @@ struct RegionCopyTests {
         #expect(try Self.regionRows(container).blocks == legacy.blocks, "a backfill never touches the masks")
     }
 
-    /// protects=A15's second launch: reopening the copied store from disk and running the store again writes
-    /// nothing (no copy, no pass) and every region row reads as the first launch left it; fails_when=the copy
-    /// runs again (and could clobber newer rows) or the copied state looks stale to the next launch;
-    /// no_claim=that SwiftData itself writes nothing on open (only the store's own writes are counted).
+    /// Every table of the store as plain values: raw fixes (every stored
+    /// field), legacy rows and region rows.
+    struct Everything: Equatable {
+        var points: Set<[String]>
+        var legacy: Rows
+        var region: Rows
+    }
+
+    private static func everything(_ container: ModelContainer) throws -> Everything {
+        let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>()).map {
+            [
+                $0.id.uuidString, "\($0.latitude)", "\($0.longitude)", "\($0.recordedAt.timeIntervalSinceReferenceDate)",
+                "\($0.isMatched)", "\($0.storedRide)", $0.importBatch?.uuidString ?? "-"
+            ]
+        }
+        return Everything(points: Set(points), legacy: try legacyRows(container), region: try regionRows(container))
+    }
+
+    /// protects=A15's second launch: after the first launch's copy and passes, a second launch on the store
+    /// reopened from disk leaves every table as it found it: every raw fix field, the (empty) legacy tables
+    /// and every region row read back equal from another fresh reopen, and it plans nothing. `legacyCopyCount
+    /// == 0` is only a secondary check: it cannot tell a skipped copy from one that ran and found nothing,
+    /// so the row comparison is what shows the no-op; fails_when=the copy or a pass writes anything on the
+    /// second launch (a stamp, a version, an estimate, a fix flag) or the copied state looks stale;
+    /// no_claim=SQLite's own housekeeping on open (WAL, metadata) is not compared, only table contents.
     @Test(arguments: Fixture.allCases)
     func aSecondLaunchWritesNothing(_ fixture: Fixture) throws {
         let (directory, url) = try Self.copyFixture(fixture)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let first: Rows
+        let afterFirst: Everything
         do {
             let container = try Self.open(url)
             _ = try Self.drain(try Self.store(container, fixture))
-            first = try Self.regionRows(container)
         }
-        let reopened = try Self.open(url)
-        let store = try Self.store(reopened, fixture)
-        #expect(try store.plan() == nil)
-        #expect(store.legacyCopyCount == 0 && store.rebuildCount == 0 && store.backfillCount == 0)
-        #expect(try Self.regionRows(reopened) == first)
-        #expect(try Self.legacyCount(reopened) == 0)
+        do {
+            afterFirst = try Self.everything(try Self.open(url))
+        }
+        #expect(afterFirst.legacy == Rows() && !afterFirst.region.blocks.isEmpty)
+        do {
+            let second = try Self.open(url)
+            let store = try Self.store(second, fixture)
+            #expect(try store.plan() == nil)
+            _ = try store.summary()
+            _ = try store.history()
+            #expect(store.legacyCopyCount == 0 && store.rebuildCount == 0 && store.backfillCount == 0)
+        }
+        #expect(try Self.everything(try Self.open(url)) == afterFirst)
     }
 
-    /// protects=A15's failed save: a copy whose save fails rolls back whole, so the legacy rows stay intact and
-    /// readable and no region row is half written; until it succeeds the store throws on every read (the
-    /// matcher reports `.failed`: "couldn't be counted", never an empty count); the next try copies and plans
-    /// nothing; fails_when=a failed copy leaves legacy rows deleted or region rows inserted, or the store reads
-    /// empty tables as zero; no_claim=the failure is injected right before `save()` (a throwing seam), not a
-    /// real disk-full error, so SQLite's own atomicity is assumed, not shown.
+    /// protects=A15's failed save, on disk: a copy whose save fails rolls back whole, so the store file,
+    /// reopened in a new container, still holds every legacy row exactly as before and no region row; until a
+    /// copy succeeds the store throws on every read (the matcher reports `.failed`: "couldn't be counted",
+    /// never an empty count); a copy on the reopened store then succeeds, and a further reopen reads the
+    /// region rows equal to the old legacy rows and the legacy tables empty; fails_when=a failed copy reaches
+    /// the file (legacy rows deleted or region rows inserted), or the store reads empty tables as zero;
+    /// no_claim=the failure is a throw injected right before `save()`, not a real disk error inside `save()`,
+    /// so SQLite's atomicity within one save is assumed, not shown.
     @Test func aFailedCopyLeavesTheLegacyRowsReadable() throws {
         let (directory, url) = try Self.copyFixture(.oneF0FF8A)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let container = try Self.open(url)
-        let legacy = try Self.legacyRows(container)
         struct DiskFull: Error {}
-        let store = try Self.store(container, .oneF0FF8A)
-        store.beforeLegacyCopySave = { throw DiskFull() }
-        #expect(throws: DiskFull.self) { try store.plan() }
-        #expect(throws: DiskFull.self) { try store.summary() }
-        #expect(throws: DiskFull.self) { try store.history() }
-        #expect(try Self.legacyRows(container) == legacy)
-        #expect(try Self.regionRows(container) == Rows())
-        #expect(store.legacyCopyCount == 0)
+        let before: Everything
+        do {
+            let container = try Self.open(url)
+            before = try Self.everything(container)
+            let store = try Self.store(container, .oneF0FF8A)
+            store.beforeLegacyCopySave = { throw DiskFull() }
+            #expect(throws: DiskFull.self) { try store.plan() }
+            #expect(throws: DiskFull.self) { try store.summary() }
+            #expect(throws: DiskFull.self) { try store.history() }
+            #expect(store.legacyCopyCount == 0)
+        }
+        #expect(!before.legacy.blocks.isEmpty && before.region == Rows())
 
-        store.beforeLegacyCopySave = {}
-        #expect(try store.plan() == nil)
-        #expect(store.legacyCopyCount == 1 && store.rebuildCount == 0)
-        #expect(try Self.regionRows(container) == legacy)
-        #expect(try store.summary().walkedIDs == Set(legacy.blocks.keys.map(UInt32.init)))
+        do {
+            let reopened = try Self.open(url)
+            #expect(try Self.everything(reopened) == before)
+            let store = try Self.store(reopened, .oneF0FF8A)
+            #expect(try store.plan() == nil)
+            #expect(store.legacyCopyCount == 1 && store.rebuildCount == 0)
+            #expect(try store.summary().walkedIDs == Set(before.legacy.blocks.keys.map(UInt32.init)))
+        }
+        let after = try Self.everything(try Self.open(url))
+        #expect(after.region == before.legacy && after.legacy == Rows() && after.points == before.points)
+    }
+
+    /// protects=Clear History before the first copy, both paths (the static `clearCache` the matcher runs
+    /// with no store yet, and `store.clear()`): the store file, reopened, holds no legacy and no region cache
+    /// row, raw fixes are left to the caller, and no later copy brings a cleared row back (the copy finds
+    /// nothing; a new store copies nothing); fails_when=Clear misses the legacy tables, so the next launch's
+    /// copy resurrects cleared blocks, days or the stamp; no_claim=the view model's Clear ordering
+    /// (StreetsWalkedViewModelTests).
+    @Test(arguments: [false, true])
+    func clearHistoryBeforeTheCopyLeavesNothingToCopy(_ throughStore: Bool) throws {
+        let (directory, url) = try Self.copyFixture(.oneF0FF8A)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let points: Set<[String]>
+        do {
+            let container = try Self.open(url)
+            points = try Self.everything(container).points
+            #expect(try Self.legacyCount(container) > 0)
+            if throughStore {
+                try Self.store(container, .oneF0FF8A).clear()
+            } else {
+                try WalkedBlockStore.clearCache(in: container)
+            }
+        }
+        do {
+            let reopened = try Self.open(url)
+            #expect(try Self.everything(reopened) == Everything(points: points, legacy: Rows(), region: Rows()))
+            #expect(try WalkedBlockStore.copyLegacyRows(in: reopened) == nil)
+            let store = try Self.store(reopened, .oneF0FF8A)
+            try store.copyLegacyRowsIfNeeded()
+            #expect(store.legacyCopyCount == 0)
+        }
+        #expect(try Self.everything(try Self.open(url)) == Everything(points: points, legacy: Rows(), region: Rows()))
     }
 
     /// protects=the user-facing result of the copy through the matcher: the first catch-up on the version 2

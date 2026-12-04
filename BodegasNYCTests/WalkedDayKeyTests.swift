@@ -78,8 +78,36 @@ struct WalkedDayKeyTests {
         #expect(WalkedDayKey(value: 20261101).advanced(by: -1, in: .newYork) == WalkedDayKey(value: 20261031))
         #expect(WalkedDayKey(date: key.noon(in: .newYork), in: .newYork) == key)
         #expect(WalkedDayKey.calendar(in: .newYork).component(.hour, from: key.noon(in: .newYork)) == 12)
-        #expect(WalkedDayKey.calendar(in: .newYork).timeZone.identifier == "America/New_York")
         #expect((key.year, key.month, key.day) == (2026, 12, 31))
+    }
+
+    /// protects=#249 A13: `calendar(in:)` hands each zone its own calendar, asked New York, then Los Angeles,
+    /// then New York again, so the per-zone cache never answers one zone with another's; each keeps its own
+    /// 4 a.m. boundary, and one instant (05:00 New York, 02:00 Los Angeles) is New York's 15th but Los
+    /// Angeles' 14th, before and after the other zone is asked; fails_when=the cache is keyed so a second
+    /// zone gets the first's calendar, or the first zone's calendar is overwritten by the second;
+    /// no_claim=zones other than these two.
+    @Test func eachZoneKeepsItsOwnCalendarAndBoundary() throws {
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let instant = Self.newYork(2027, 1, 15, 5)
+        let newYorkFirst = WalkedDayKey.calendar(in: .newYork)
+        #expect(newYorkFirst.timeZone == .newYork)
+        #expect(WalkedDayKey(date: instant, in: .newYork) == WalkedDayKey(value: 20270115))
+
+        let pacific = WalkedDayKey.calendar(in: losAngeles)
+        #expect(pacific.timeZone == losAngeles)
+        #expect(WalkedDayKey(date: instant, in: losAngeles) == WalkedDayKey(value: 20270114))
+        let pacificDay = WalkedDayKey(value: 20270114).interval(in: losAngeles)
+        #expect(pacific.dateComponents([.day, .hour], from: pacificDay.start) == DateComponents(day: 14, hour: 4))
+        #expect(pacificDay.contains(instant))
+
+        let newYorkAgain = WalkedDayKey.calendar(in: .newYork)
+        #expect(newYorkAgain.timeZone == .newYork)
+        #expect(WalkedDayKey(date: instant, in: .newYork) == WalkedDayKey(value: 20270115))
+        let eastDay = WalkedDayKey(value: 20270115).interval(in: .newYork)
+        #expect(newYorkAgain.dateComponents([.day, .hour], from: eastDay.start) == DateComponents(day: 15, hour: 4))
+        #expect(eastDay.contains(instant))
+        #expect(eastDay.start.timeIntervalSince(pacificDay.start) == 21 * 3_600)
     }
 
     // MARK: matchByDay
