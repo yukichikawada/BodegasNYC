@@ -314,8 +314,9 @@ def place_from(dbf, shp, name, state):
 
 
 def check_node_positions(edges):
-    """Every edge must start at its TNIDF and end at its TNIDT, and a node's
-    position must be the same in every edge that touches it."""
+    """A node's position must be the same in every kept edge that touches it
+    (each edge's first vertex is its TNIDF, its last its TNIDT). An edge alone
+    at its nodes has nothing to be checked against and always passes."""
     positions = {}
     for edge in edges:
         for node, vertex in ((edge.from_node, edge.vertices[0]), (edge.to_node, edge.vertices[-1])):
