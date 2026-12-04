@@ -119,18 +119,18 @@ nonisolated extension AppCopy {
     /// far".
     static func recapMonthTitle(_ month: RecapMonth, isCurrent: Bool) -> CopyString {
         guard isCurrent else { return walkMonthTitle(month.first) }
-        let name = month.first.noon.formatted(walkDateStyle.month(.wide))
+        let name = month.first.noon(in: walkZone).formatted(walkDateStyle.month(.wide))
         return CopyString(kind: .value, text: "\(name) so far")
     }
 
     /// The start's title (DS1, DS3): "Before October".
     static func recapBefore(_ month: RecapMonth) -> CopyString {
-        CopyString(kind: .value, text: "Before " + month.first.noon.formatted(walkDateStyle.month(.wide)))
+        CopyString(kind: .value, text: "Before " + month.first.noon(in: walkZone).formatted(walkDateStyle.month(.wide)))
     }
 
     /// A step's day (DS1, DS3): "Oct 14".
     static func recapDay(_ day: WalkedDayKey) -> CopyString {
-        CopyString(kind: .value, text: day.noon.formatted(walkDateStyle.month(.abbreviated).day()))
+        CopyString(kind: .value, text: day.noon(in: walkZone).formatted(walkDateStyle.month(.abbreviated).day()))
     }
 
     /// A day's new blocks (D7), left out at zero by the callers: "9 that day".
@@ -160,7 +160,7 @@ nonisolated extension AppCopy {
         switch text.presentation {
         case .stop(let stop):
             if let day = month.day(at: stop) {
-                parts = [day.noon.formatted(walkDateStyle.month(.wide).day())]
+                parts = [day.noon(in: walkZone).formatted(walkDateStyle.month(.wide).day())]
             } else {
                 parts = [recapBefore(month.month).text]
             }
@@ -199,7 +199,7 @@ nonisolated extension AppCopy {
 
     /// The card's title (D6): "October is in.".
     static func recapCardTitle(_ month: RecapMonth) -> CopyString {
-        CopyString(kind: .title, text: month.first.noon.formatted(walkDateStyle.month(.wide)) + " is in.")
+        CopyString(kind: .title, text: month.first.noon(in: walkZone).formatted(walkDateStyle.month(.wide)) + " is in.")
     }
 
     /// The card's body with the month's real numbers (DS6): "22 days

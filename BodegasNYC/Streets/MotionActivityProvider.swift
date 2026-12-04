@@ -50,7 +50,7 @@ nonisolated struct CoreMotionActivityProvider: MotionActivityProviding {
             return .unavailable
         }
         return VehicleActivity(
-            intervals: Self.rideIntervals(samples, until: end),
+            rides: Self.rides(samples, until: end),
             coverage: DateInterval(start: windowStart, end: end)
         )
     }
@@ -58,20 +58,31 @@ nonisolated struct CoreMotionActivityProvider: MotionActivityProviding {
     /// One CoreMotion activity entry, copied out of the non-Sendable class.
     struct Sample: Sendable, Equatable {
         var startDate: Date
-        var isRide: Bool
+        /// `.automotive`, `.cycling`, or `nil` for anything else.
+        var ride: RideEvidence?
     }
 
-    /// Each entry lasts until the next one starts; rides are automotive or
-    /// cycling at medium confidence or better.
-    static func rideIntervals(_ samples: [Sample], until end: Date) -> [DateInterval] {
-        var intervals: [DateInterval] = []
-        for (index, sample) in samples.enumerated() where sample.isRide {
+    /// The ride an activity entry describes (#249 E2): automotive or cycling
+    /// at medium confidence or better, kept apart; automotive when CoreMotion
+    /// reports both.
+    static func ride(automotive: Bool, cycling: Bool, isLowConfidence: Bool) -> RideEvidence? {
+        guard !isLowConfidence else { return nil }
+        if automotive { return .automotive }
+        return cycling ? .cycling : nil
+    }
+
+    /// Each entry lasts until the next one starts; each ride keeps its kind.
+    static func rides(_ samples: [Sample], until end: Date) -> [VehicleActivity.Ride] {
+        var rides: [VehicleActivity.Ride] = []
+        for (index, sample) in samples.enumerated() {
+            guard let kind = sample.ride else { continue }
             let stop = index + 1 < samples.count ? samples[index + 1].startDate : end
             if stop >= sample.startDate {
-                intervals.append(DateInterval(start: sample.startDate, end: stop))
+                let interval = DateInterval(start: sample.startDate, end: stop)
+                rides.append(VehicleActivity.Ride(interval: interval, kind: kind))
             }
         }
-        return intervals
+        return rides
     }
 
     private func query(from start: Date, to end: Date) async -> [Sample]? {
@@ -87,7 +98,9 @@ nonisolated struct CoreMotionActivityProvider: MotionActivityProviding {
                 continuation.resume(returning: activities.map {
                     Sample(
                         startDate: $0.startDate,
-                        isRide: ($0.automotive || $0.cycling) && $0.confidence != .low
+                        ride: Self.ride(
+                            automotive: $0.automotive, cycling: $0.cycling, isLowConfidence: $0.confidence == .low
+                        )
                     )
                 })
             }

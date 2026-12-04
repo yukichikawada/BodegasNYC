@@ -7,8 +7,8 @@ import UIKit
 ///
 /// Inset-grouped `List`, inline title, Done; `.medium` and `.large`, `.large`
 /// only at the accessibility sizes (the `BodegaFilterSheet` precedent).
-/// Section 1 is New York City, section 2 the five boroughs in
-/// `Borough.displayOrder`. A row is the name (`.body`) over the count
+/// Section 1 is the region (New York City), section 2 its areas (the five
+/// boroughs) in `Region.areas` order. A row is the name (`.body`) over the count
 /// (`.subheadline` `textMuted`) with the percent trailing, monospaced
 /// digits; it stacks at the accessibility sizes and otherwise uses
 /// `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display
@@ -58,7 +58,7 @@ struct YourBlocksSheet: View {
                         citywideFooter(content)
                     }
                     Section {
-                        ForEach(content.boroughs) { YourBlocksRow(row: $0) }
+                        ForEach(content.areas) { YourBlocksRow(row: $0) }
                     } footer: {
                         footer(content)
                     }
@@ -235,7 +235,7 @@ private struct YourBlocksRow: View {
         guard let walked = row.walked, let total = row.total else {
             return Text(AppCopy.countingPlaceholder).foregroundStyle(Color.textMuted)
         }
-        guard row.borough == nil else {
+        guard row.area == nil else {
             return Text(AppCopy.boroughBlockCount(walked: walked, total: total).text).foregroundStyle(Color.textMuted)
         }
         let parts = AppCopy.citywideBlockCountParts(walked: walked, total: total)

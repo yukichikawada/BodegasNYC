@@ -24,7 +24,7 @@ nonisolated struct RecapOffer: Hashable, Sendable {
     /// 4 a.m. New York time (`WalkedDayKey`), so 3:59 a.m. on November 1st
     /// still belongs to October and the last finished month is September.
     static func lastFinishedMonth(now: Date) -> RecapMonth {
-        RecapMonth(WalkedDayKey(date: now)).previous
+        RecapMonth(WalkedDayKey(date: now, in: RegionCatalog.assumed.timeZone)).previous
     }
 }
 

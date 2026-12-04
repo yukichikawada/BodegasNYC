@@ -20,6 +20,11 @@ nonisolated enum WalkedPassKind: Equatable {
 /// Not thread-safe; `BlockMatchingActor` owns the one instance and runs
 /// every pass on itself. Each pass uses a fresh `ModelContext`, so a
 /// 100,000-fix rebuild does not stay registered after it saves.
+///
+/// One store serves one region (#249): it reads and writes only that
+/// region's walking rows of the region-keyed tables, keys days in its zone
+/// and counts its areas. Before anything else it reads, it moves the rows
+/// written before regions into them, once (`copyLegacyRowsIfNeeded`).
 nonisolated final class WalkedBlockStore {
     /// History is read oldest first in pages of this many fixes (eng R4).
     static let pageSize = 5_000
@@ -31,6 +36,10 @@ nonisolated final class WalkedBlockStore {
 
     let container: ModelContainer
     let grid: StreetGrid
+    /// The region `grid` is for: its rows, zone and areas.
+    let region: Region
+    /// The mode this store matches (#249 E2): walking only in stage 1.
+    let mode = TravelMode.walking
     /// The clock `WalkedEstimate` reads (tests pin it).
     let now: @Sendable () -> Date
     /// The saved day rows, loaded once for the first `history()` and kept
@@ -57,13 +66,27 @@ nonisolated final class WalkedBlockStore {
     private var lastSummary = WalkedSummary.empty
     /// Full rebuilds saved so far (for tests: a stamp change rebuilds once).
     private(set) var rebuildCount = 0
-    /// `WalkedBlock` rows fetched so far (for tests: an incremental pass
+    /// `RegionBlock` rows fetched so far (for tests: an incremental pass
     /// fetches only the rows of the blocks it touches).
     private(set) var blockRowsFetched = 0
+    /// Whether the legacy rows are known to be moved (or there were none);
+    /// set once a copy check finds nothing left or a copy saves.
+    var hasCopiedLegacyRows = false
+    /// Copies that saved rows (tests: a second launch writes nothing).
+    var legacyCopyCount = 0
+    /// Runs right before the copy's `save()` (tests make it throw).
+    var beforeLegacyCopySave: () throws -> Void = {}
 
-    init(container: ModelContainer, grid: StreetGrid, now: @escaping @Sendable () -> Date = { AppClock.now() }) {
+    init(
+        container: ModelContainer,
+        grid: StreetGrid,
+        region: Region,
+        now: @escaping @Sendable () -> Date = { AppClock.now() }
+    ) {
+        precondition(grid.regionID == region.id, "grid of region \(grid.regionID) for region \(region.id)")
         self.container = container
         self.grid = grid
+        self.region = region
         self.now = now
     }
 
@@ -97,8 +120,9 @@ nonisolated final class WalkedBlockStore {
     /// false (a backfill just failed, eng A6); the unmatched fixes then take
     /// the next, incremental, pass.
     func plan(allowsBackfill: Bool = true) throws -> Plan? {
+        try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
-        let state = try context.fetch(FetchDescriptor<WalkedMatchState>()).first
+        let state = try fetchState(context)
         guard let state, state.datasetStamp == Int(grid.datasetStamp) else {
             return try rebuildPlan(context)
         }
@@ -152,7 +176,7 @@ nonisolated final class WalkedBlockStore {
         shouldCommit: () -> Bool
     ) throws -> Bool {
         let result = BlockMatcher.matchByDay(
-            plan.snapshots, grid: grid, activity: activity, firstLegEnd: plan.firstNewIndex
+            plan.snapshots, grid: grid, activity: activity, firstLegEnd: plan.firstNewIndex, timeZone: region.timeZone
         )
         // Only the predecessor and the new fixes (#192 eng E5).
         let evidence = BlockMatcher.evidence(plan.legSnapshots, activity: activity)
@@ -218,7 +242,7 @@ nonisolated final class WalkedBlockStore {
     /// one save.
     private func writeRebuild(_ delta: [UInt32: UInt16], in context: ModelContext) throws -> MaskWrite {
         var remaining = delta
-        let rows = try context.fetch(FetchDescriptor<WalkedBlock>())
+        let rows = try fetchBlocks(context)
         blockRowsFetched += rows.count
         for block in rows {
             if let mask = remaining.removeValue(forKey: block.physicalID) {
@@ -228,7 +252,7 @@ nonisolated final class WalkedBlockStore {
             }
         }
         for (physicalID, mask) in remaining {
-            context.insert(WalkedBlock(physicalID: physicalID, mask: mask))
+            context.insert(RegionBlock(region: region.id, mode: mode, physicalID: physicalID, mask: mask))
         }
         return .replaced(delta)
     }
@@ -241,9 +265,11 @@ nonisolated final class WalkedBlockStore {
         guard !delta.isEmpty else { return .merged([:]) }
         var remaining = delta
         let keys = delta.keys.map(Int.init)
-        let rows = try context.fetch(
-            FetchDescriptor<WalkedBlock>(predicate: #Predicate { keys.contains($0.storedPhysicalID) })
-        )
+        let regionID = region.id
+        let modeValue = mode.rawValue
+        let rows = try context.fetch(FetchDescriptor<RegionBlock>(predicate: #Predicate {
+            $0.region == regionID && $0.mode == modeValue && keys.contains($0.storedPhysicalID)
+        }))
         blockRowsFetched += rows.count
         var changed: [UInt32: UInt16] = [:]
         for block in rows {
@@ -255,7 +281,7 @@ nonisolated final class WalkedBlockStore {
             }
         }
         for (physicalID, mask) in remaining {
-            context.insert(WalkedBlock(physicalID: physicalID, mask: mask))
+            context.insert(RegionBlock(region: region.id, mode: mode, physicalID: physicalID, mask: mask))
             changed[physicalID] = mask
         }
         return .merged(changed)
@@ -268,7 +294,7 @@ nonisolated final class WalkedBlockStore {
     /// model an integer compare and the map nothing.
     func summary() throws -> WalkedSummary {
         if let cachedSummary { return cachedSummary }
-        let fresh = WalkedSummary(masks: try loadMasks(), grid: grid).reconciled(with: lastSummary)
+        let fresh = WalkedSummary(masks: try loadMasks(), grid: grid, region: region).reconciled(with: lastSummary)
         cachedSummary = fresh
         lastSummary = fresh
         return fresh
@@ -280,25 +306,8 @@ nonisolated final class WalkedBlockStore {
         try Self.clearCache(in: container)
         masks = [:]
         cachedSummary = nil
+        hasCopiedLegacyRows = true
         clearDays()
-    }
-
-    /// Deletes the masks, the day rows (#170) and the stamp in one save.
-    static func clearCache(in container: ModelContainer) throws {
-        let context = makeContext(container)
-        for block in try context.fetch(FetchDescriptor<WalkedBlock>()) {
-            context.delete(block)
-        }
-        for row in try context.fetch(FetchDescriptor<WalkedDayBlock>()) {
-            context.delete(row)
-        }
-        for day in try context.fetch(FetchDescriptor<WalkedDay>()) {
-            context.delete(day)
-        }
-        for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
-            context.delete(state)
-        }
-        try context.save()
     }
 
     // MARK: Helpers
@@ -315,9 +324,10 @@ nonisolated final class WalkedBlockStore {
 
     private func loadMasks() throws -> [UInt32: UInt16] {
         if let masks { return masks }
+        try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
         var loaded: [UInt32: UInt16] = [:]
-        let rows = try context.fetch(FetchDescriptor<WalkedBlock>())
+        let rows = try fetchBlocks(context)
         blockRowsFetched += rows.count
         for block in rows {
             loaded[block.physicalID] = block.mask

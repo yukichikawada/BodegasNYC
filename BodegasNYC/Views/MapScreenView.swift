@@ -239,7 +239,7 @@ struct MapScreenView: View {
             await streetsWalkedViewModel?.refreshWalkedBlocks()
         }
         .toolbar { topBarItems } // Your Walks and Settings, before Add (#213 PR 3)
-        .onChange(of: streetsWalkedViewModel?.boroughMask != nil) { maskDidArrive() }
+        .onChange(of: streetsWalkedViewModel?.areaMask != nil) { maskDidArrive() }
     }
 
     private func map(_ proxy: MapProxy) -> some View {

@@ -56,7 +56,7 @@ extension StreetsWalkedViewModel {
     /// once a count has run (eng E6).
     var rewindCard: WalkRewindCard? {
         guard rewind.isOpen, let day = rewind.selection, let range = rewind.range else { return nil }
-        return range.card(for: day, liveTotal: hasCounted ? boroughProgress.reduce(0) { $0 + $1.walked } : nil)
+        return range.card(for: day, liveTotal: hasCounted ? areaProgress.reduce(0) { $0 + $1.walked } : nil)
     }
 
     /// Opens on today and sends `rewind_opened` once per open. Does nothing
@@ -152,7 +152,7 @@ extension StreetsWalkedViewModel {
         recapHistoryLanded(readStart: start)
     }
 
-    private var rewindToday: WalkedDayKey { WalkedDayKey(date: rewind.clock()) }
+    private var rewindToday: WalkedDayKey { WalkedDayKey(date: rewind.clock(), in: region.timeZone) }
 
     /// Today draws the live layer as is when none of today's new blocks is
     /// in it (design DS1: the drawn set is the live set either way).

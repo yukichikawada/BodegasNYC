@@ -44,7 +44,7 @@ struct ShareWalkSheet: View {
     init(
         viewModel: StreetsWalkedViewModel,
         preset: WalkedDayKey,
-        today: WalkedDayKey = WalkedDayKey(date: AppClock.now()),
+        today: WalkedDayKey = WalkedDayKey(date: AppClock.now(), in: RegionCatalog.assumed.timeZone),
         onShared: @escaping () -> Void = {}
     ) {
         self.viewModel = viewModel
@@ -172,13 +172,16 @@ struct ShareWalkSheet: View {
         id: String,
         set: @escaping (WalkedDayKey) -> Void
     ) -> some View {
-        let selection = Binding<Date>(get: { day.noon }, set: { set(WalkedDayKey(calendarDate: $0)) })
-        let dates = range.lowerBound.noon ... range.upperBound.noon
+        let zone = RegionCatalog.assumed.timeZone
+        let selection = Binding<Date>(
+            get: { day.noon(in: zone) }, set: { set(WalkedDayKey(calendarDate: $0, in: zone)) }
+        )
+        let dates = range.lowerBound.noon(in: zone) ... range.upperBound.noon(in: zone)
         let picker = DatePicker(selection: selection, in: dates, displayedComponents: .date) {
             Text(label.copy.text)
         }
-        .environment(\.timeZone, WalkedDayKey.timeZone)
-        .environment(\.calendar, WalkedDayKey.calendar)
+        .environment(\.timeZone, zone)
+        .environment(\.calendar, WalkedDayKey.calendar(in: zone))
         .accessibilityIdentifier(id)
         Group {
             if dynamicTypeSize.isAccessibilitySize {

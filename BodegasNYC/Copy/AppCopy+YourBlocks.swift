@@ -85,28 +85,16 @@ nonisolated extension AppCopy {
             copy.text + "\u{2026}"
         }
 
-        /// A place's name in the sheet: the city (`nil`), then the boroughs.
-        static func place(_ borough: Borough?) -> YourBlocks {
-            switch borough {
-            case nil: .newYorkCity
-            case .manhattan: .manhattan
-            case .brooklyn: .brooklyn
-            case .queens: .queens
-            case .bronx: .bronx
-            case .statenIsland: .statenIsland
-            }
+        /// A place's name in the sheet: the region (`nil`), or one of its
+        /// areas. The catalog holds these strings' text (`RegionCatalog`).
+        static func place(_ area: Area?, in region: Region) -> String {
+            area?.name ?? region.name
         }
 
-        /// A scope's label on the map button: MN, BK, QN, BX, SI, or NYC (`nil`).
-        static func shortPlace(_ borough: Borough?) -> YourBlocks {
-            switch borough {
-            case nil: .newYorkCityShort
-            case .manhattan: .manhattanShort
-            case .brooklyn: .brooklynShort
-            case .queens: .queensShort
-            case .bronx: .bronxShort
-            case .statenIsland: .statenIslandShort
-            }
+        /// A scope's label on the map button: MN, BK, QN, BX, SI, or the
+        /// region's own (NYC) for `nil`.
+        static func shortPlace(_ area: Area?, in region: Region) -> String {
+            area?.shortName ?? region.shortName
         }
     }
 }
@@ -137,12 +125,12 @@ nonisolated extension AppCopy {
     /// A row's one VoiceOver element (design D11): "Manhattan, 412 of 9,300
     /// blocks, 4.4 percent.", "Queens, 3 of 37,882 blocks, less than 0.1
     /// percent.", or, while the first count runs, "Manhattan, counting.".
-    static func yourBlocksRowLabel(_ borough: Borough?, walked: Int?, total: Int?) -> CopyString {
-        let name = YourBlocks.place(borough).copy.text
+    static func yourBlocksRowLabel(_ area: Area?, in region: Region, walked: Int?, total: Int?) -> CopyString {
+        let name = YourBlocks.place(area, in: region)
         guard let walked, let total else {
             return CopyString(kind: .body, text: "\(name), \(countingSpoken).")
         }
-        let percent = spokenPercent(BoroughProgress.percent(walked: walked, total: total))
+        let percent = spokenPercent(AreaProgress.percent(walked: walked, total: total))
         return CopyString(kind: .body, text: "\(name), \(grouped(walked)) of \(grouped(total)) blocks, \(percent).")
     }
 
@@ -150,7 +138,7 @@ nonisolated extension AppCopy {
     /// one decimal under 10% ("3.2%"), a whole number from 10% ("10%"), all
     /// rounded down, with a fixed "." like the app's other figures. A numeral
     /// with its sign, not voice: the spoken form is `spokenPercent`.
-    static func percentText(_ percent: BoroughProgress.Percent) -> String {
+    static func percentText(_ percent: AreaProgress.Percent) -> String {
         switch percent {
         case .zero: "0%"
         case .lessThanTenth: "<0.1%"
@@ -161,7 +149,7 @@ nonisolated extension AppCopy {
 
     /// What VoiceOver hears for a percent: "0 percent", "less than 0.1
     /// percent", "3.2 percent", "10 percent".
-    static func spokenPercent(_ percent: BoroughProgress.Percent) -> String {
+    static func spokenPercent(_ percent: AreaProgress.Percent) -> String {
         switch percent {
         case .lessThanTenth: "less than 0.1 percent"
         default: String(percentText(percent).dropLast()) + " percent"
@@ -184,9 +172,9 @@ nonisolated extension AppCopy {
     /// paused. A spoken list, not a sentence or a short value, so a plain
     /// template: `AppCopyVoiceTests` holds it to the five global voice rules.
     static func streetsWalkedButtonValue(
-        _ borough: Borough?, percent: BoroughProgress.Percent?, isPaused: Bool
+        _ area: Area?, in region: Region, percent: AreaProgress.Percent?, isPaused: Bool
     ) -> String {
-        let place = YourBlocks.place(borough).copy.text
+        let place = YourBlocks.place(area, in: region)
         let amount = percent.map(spokenPercent) ?? countingSpoken
         let paused = YourBlocks.recordingPausedValue.copy.text
         return isPaused ? "\(place), \(amount), \(paused)" : "\(place), \(amount)"

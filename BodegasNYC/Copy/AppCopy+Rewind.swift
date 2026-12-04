@@ -42,11 +42,12 @@ nonisolated extension AppCopy {
     /// a year other than today's; "Today, Nov 30" on today.
     static func rewindDateLine(_ day: WalkedDayKey, today: WalkedDayKey) -> CopyString {
         if day == today {
-            let monthDay = day.noon.formatted(walkDateStyle.month(.abbreviated).day())
+            let monthDay = day.noon(in: walkZone).formatted(walkDateStyle.month(.abbreviated).day())
             return CopyString(kind: .value, text: "\(Rewind.today.copy.text), \(monthDay)")
         }
         let style = walkDateStyle.weekday(.abbreviated).month(.abbreviated).day()
-        return CopyString(kind: .value, text: day.noon.formatted(day.year == today.year ? style : style.year()))
+        let format = day.year == today.year ? style : style.year()
+        return CopyString(kind: .value, text: day.noon(in: walkZone).formatted(format))
     }
 
     /// The card's count line (DS3, DS4.1): "1,204 blocks · 9 new", "1 block",
@@ -70,7 +71,7 @@ nonisolated extension AppCopy {
         isEstimate: Bool
     ) -> CopyString {
         let style = walkDateStyle.weekday(.wide).month(.wide).day()
-        var parts = [day.noon.formatted(day.year == today.year ? style : style.year())]
+        var parts = [day.noon(in: walkZone).formatted(day.year == today.year ? style : style.year())]
         if day == today { parts.append("today") }
         parts += rewindCountParts(count: count, new: new, isEstimate: isEstimate)
         return CopyString(kind: .body, text: parts.joined(separator: ", ") + ".")

@@ -100,7 +100,7 @@ nonisolated extension AppCopy {
 
     /// A month header (DS2): "November 2026".
     static func walkMonthTitle(_ day: WalkedDayKey) -> CopyString {
-        CopyString(kind: .value, text: day.noon.formatted(walkDateStyle.month(.wide).year()))
+        CopyString(kind: .value, text: day.noon(in: walkZone).formatted(walkDateStyle.month(.wide).year()))
     }
 
     /// A month's walked days (DS2): "8 days", "1 day", "0 days".
@@ -134,12 +134,14 @@ nonisolated extension AppCopy {
 
     /// The day detail's title (DS8.4): "Nov 3, 2025".
     static func walkDayTitle(_ day: WalkedDayKey) -> CopyString {
-        CopyString(kind: .value, text: day.noon.formatted(walkDateStyle.month(.abbreviated).day().year()))
+        CopyString(kind: .value, text: day.noon(in: walkZone).formatted(walkDateStyle.month(.abbreviated).day().year()))
     }
 
     /// A day in the accessibility list and in VoiceOver: "Tuesday, November 3".
     static func walkDayDate(_ day: WalkedDayKey) -> CopyString {
-        CopyString(kind: .value, text: day.noon.formatted(walkDateStyle.weekday(.wide).month(.wide).day()))
+        CopyString(
+            kind: .value, text: day.noon(in: walkZone).formatted(walkDateStyle.weekday(.wide).month(.wide).day())
+        )
     }
 
     /// A walked day's one VoiceOver element (DS8.5, DS1, DS5): "Tuesday,
@@ -233,7 +235,7 @@ nonisolated extension AppCopy {
         case .all: ""
         }
         guard slice.range != .all else {
-            return "since " + slice.start.noon.formatted(walkDateStyle.month(.abbreviated).year())
+            return "since " + slice.start.noon(in: walkZone).formatted(walkDateStyle.month(.abbreviated).year())
         }
         return "in the past \(period)"
     }
@@ -252,14 +254,19 @@ nonisolated extension AppCopy {
         case .month: walkDateStyle.month(.abbreviated)
         case .year: walkDateStyle.year()
         }
-        return CopyString(kind: .value, text: day.noon.formatted(format))
+        return CopyString(kind: .value, text: day.noon(in: walkZone).formatted(format))
     }
+
+    /// The zone walk days are formatted in (#249 A13): the region's whose
+    /// days they are. `RegionCatalog.assumed` until PR 3 threads the active
+    /// region through.
+    static var walkZone: TimeZone { RegionCatalog.assumed.timeZone }
 
     static var walkDateStyle: Date.FormatStyle {
         Date.FormatStyle(
             locale: Locale(identifier: "en_US"),
-            calendar: WalkedDayKey.calendar,
-            timeZone: WalkedDayKey.timeZone
+            calendar: WalkedDayKey.calendar(in: walkZone),
+            timeZone: walkZone
         )
     }
 

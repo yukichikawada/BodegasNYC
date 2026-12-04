@@ -51,12 +51,17 @@ extension StreetsWalkedViewModel {
         scheduleRefresh(evenWithoutHistory: true)
     }
 
+    /// The region every screen shows (#249): the matcher's, which is the
+    /// catalog's only one until PR 3 picks an active region.
+    var region: Region { matcher.region }
+
     /// What the Your Blocks sheet shows (design D7, D8, D6).
     var yourBlocks: YourBlocksContent {
         YourBlocksContent(
             countState: countState,
             hasCounted: hasCounted,
-            progress: boroughProgress,
+            region: region,
+            progress: areaProgress,
             isRecording: recordingState == .recording,
             pausedProblem: recordingState.pausedProblem,
             motion: motionAuthorization

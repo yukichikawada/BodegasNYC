@@ -107,7 +107,9 @@ actor WalkHistoryTransfer {
             let parts = WalkHistoryFile.parts(of: fixes, maxFixCount: maxFixCount)
             var files: [URL] = []
             for (index, part) in parts.enumerated() {
-                let name = WalkHistoryFile.fileName(exportedAt: now, part: index + 1, of: parts.count)
+                let name = WalkHistoryFile.fileName(
+                    exportedAt: now, part: index + 1, of: parts.count, in: RegionCatalog.assumed.timeZone
+                )
                 let url = directory.appending(path: name, directoryHint: .notDirectory)
                 let data = try WalkHistoryFile.encode(part, exportedAt: now, appVersion: appVersion)
                 try data.write(to: url, options: .atomic)

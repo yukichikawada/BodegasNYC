@@ -52,11 +52,11 @@ nonisolated extension WalkedHistory {
 }
 
 nonisolated extension WalkedDayKey {
-    /// The key for the calendar date `date` shows in New York, whatever its
+    /// The key for the calendar date `date` shows in `timeZone`, whatever its
     /// hour: a date picker's value, which carries the time of day it was
     /// seeded with, not a walk's 4 a.m. boundary.
-    init(calendarDate date: Date) {
-        let parts = Self.calendar.dateComponents([.year, .month, .day], from: date)
+    init(calendarDate date: Date, in timeZone: TimeZone) {
+        let parts = Self.calendar(in: timeZone).dateComponents([.year, .month, .day], from: date)
         self.init(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
     }
 }

@@ -271,7 +271,7 @@ final class WalkRecapSession {
         source: RecapBodegaSource
     ) async -> [WalkRecapOwnBodega] {
         guard let userID = request.userID else { return [] }
-        let interval = month.month.interval
+        let interval = month.month.interval(in: RegionCatalog.assumed.timeZone)
         let fetch = source.fetch
         let rows = await RecapTimeout.first(within: pinTimeout) {
             try? await fetch(userID, interval)

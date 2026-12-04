@@ -40,18 +40,20 @@ actor BlockMatchingActor {
     }
 
     private let container: ModelContainer
-    private let loadGrid: @Sendable () throws -> StreetGrid
+    /// The region every pass matches (#249 PR 1: the catalog's only one).
+    nonisolated let region: Region
+    private let loadGrid: @Sendable (Region) throws -> StreetGrid
     private let onGridLoadFailure: @Sendable (Error) -> Void
     private let activityProvider: any MotionActivityProviding
     private let willCommit: @Sendable (CommitPoint) throws -> Void
     private let generationLock = Mutex(0)
     private var gridLoad: Result<StreetGrid, Error>?
     private var store: WalkedBlockStore?
-    /// Which boroughs have streets in each grid cell (#213 PR 2, eng R6),
+    /// Which areas have streets in each grid cell (#213 PR 2, eng R6),
     /// built once when the grid loads; `nil` until then and when it failed.
     /// Read without queueing behind a pass (`StreetsWalkedViewModel` asks
     /// after each one).
-    private(set) var boroughMask: BoroughCellMask?
+    private(set) var areaMask: AreaCellMask?
     /// The last queued job: each new one waits for it, so passes and clears
     /// run strictly in the order they were asked for.
     private var tail: Task<Void, Never>?
@@ -61,16 +63,21 @@ actor BlockMatchingActor {
     /// - Parameters:
     ///   - onGridLoadFailure: `assertionFailure` by default, so a broken
     ///     bundle stops a DEBUG run; Release carries on without blocks.
+    ///   - catalog: the regions to match; PR 1 matches its only one (#249:
+    ///     PR 2 runs a store per region).
     init(
         container: ModelContainer,
+        catalog: RegionCatalog = .shipped,
         activityProvider: any MotionActivityProviding = CoreMotionActivityProvider(),
         // The process's one parse, shared with the Shared Walk sheet (#177).
-        loadGrid: @escaping @Sendable () throws -> StreetGrid = { try StreetGridLoader.shared.grid() },
+        loadGrid: @escaping @Sendable (Region) throws -> StreetGrid = { try StreetGridLoader.shared.grid(for: $0.id) },
         onGridLoadFailure: @escaping @Sendable (Error) -> Void = { error in
-            assertionFailure("nyc-streets.bin did not load: \(error)")
+            assertionFailure("the street file did not load: \(error)")
         },
         willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in }
     ) {
+        precondition(catalog.regions.count == 1, "#249 PR 1 matches one region")
+        region = catalog.regions[0]
         self.willCommit = willCommit
         self.container = container
         self.activityProvider = activityProvider
@@ -100,6 +107,8 @@ actor BlockMatchingActor {
     var rebuildCount: Int { store?.rebuildCount ?? 0 }
     /// Day-row backfills saved so far (tests).
     var backfillCount: Int { store?.backfillCount ?? 0 }
+    /// One-time copies of legacy rows saved so far (tests, #249 A15).
+    var legacyCopyCount: Int { store?.legacyCopyCount ?? 0 }
 
     /// Matches whatever history is unmatched and returns the saved state.
     func catchUp() async -> Outcome {
@@ -244,14 +253,14 @@ actor BlockMatchingActor {
     private func prepareStore() -> WalkedBlockStore? {
         if let store { return store }
         if gridLoad == nil {
-            gridLoad = Result { try loadGrid() }
+            gridLoad = Result { try loadGrid(region) }
             if case .failure(let error) = gridLoad { onGridLoadFailure(error) }
         }
         guard case .success(let grid) = gridLoad else { return nil }
-        let store = WalkedBlockStore(container: container, grid: grid)
+        let store = WalkedBlockStore(container: container, grid: grid, region: region)
         self.store = store
         // Once, with the grid (#213 eng R6): the map button's scope lookup.
-        boroughMask = grid.boroughMask()
+        areaMask = grid.areaMask(areas: region.areas)
         return store
     }
 }

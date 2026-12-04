@@ -85,7 +85,7 @@ extension WalkHistoryTransfer {
         if request >= (pendingImport?.request ?? .min) {
             pendingImport = PendingImport(request: request, fixes: new)
         }
-        let days = Self.walkDays(validated.fixes)
+        let days = Self.walkDays(validated.fixes, in: RegionCatalog.assumed.timeZone)
         return ImportPreview(
             request: request,
             fileName: url.deletingPathExtension().lastPathComponent,
@@ -129,7 +129,13 @@ extension WalkHistoryTransfer {
             pendingImport = nil
             return .committed(inserted: 0, batch: batch)
         }
-        // Each row deleted on this context, so a rollback restores it.
+        // Each row deleted on this context, so a rollback restores it. Every
+        // region's state goes (region-scoped from #249 PR 2, A8), and a
+        // legacy state the one-time copy has not moved yet too, so the copy
+        // brings no stamp over and the next pass still rebuilds.
+        for state in try context.fetch(FetchDescriptor<RegionMatchState>()) {
+            context.delete(state)
+        }
         for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
             context.delete(state)
         }
@@ -192,14 +198,14 @@ extension WalkHistoryTransfer {
 
     /// The distinct walk days of `fixes`, in order. Sorted first, so the
     /// calendar is asked about once per day, not once per fix.
-    private static func walkDays(_ fixes: [WalkHistoryFile.Fix]) -> [WalkedDayKey] {
+    private static func walkDays(_ fixes: [WalkHistoryFile.Fix], in timeZone: TimeZone) -> [WalkedDayKey] {
         var days: [WalkedDayKey] = []
         var current: DateInterval?
         for time in fixes.map(\.recordedAt).sorted() {
             if let current, current.start <= time, time < current.end { continue }
-            let key = WalkedDayKey(date: time)
+            let key = WalkedDayKey(date: time, in: timeZone)
             days.append(key)
-            current = key.interval
+            current = key.interval(in: timeZone)
         }
         return days
     }

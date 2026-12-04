@@ -154,17 +154,22 @@ nonisolated enum WalkHistoryFile {
         }
     }
 
+    /// The `ride` values a file may carry (#249 E2): 0 to 3, plus automotive
+    /// 4 and cycling 5 from this release. Versions before it read 4 and 5 as
+    /// 0, their rule for a value outside 0 to 3.
+    static let rideValues = 0 ... 5
+
     /// How many files a history of `fixCount` fixes exports as.
     static func partCount(fixCount: Int, maxFixCount: Int = maxFixCount) -> Int {
         max(1, (fixCount + maxFixCount - 1) / maxFixCount)
     }
 
     /// "My Bodegas Walks 2026-11-19.mybodegas", the date being the export
-    /// day in New York time; "My Bodegas Walks 2026-11-19 part 1 of 2.mybodegas"
+    /// day in `timeZone`, the active region's (#249 A13); "My Bodegas Walks 2026-11-19 part 1 of 2.mybodegas"
     /// when the history comes as more than one file (design D12).
-    static func fileName(exportedAt: Date, part: Int, of count: Int) -> String {
+    static func fileName(exportedAt: Date, part: Int, of count: Int, in timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = WalkedDayKey.timeZone
+        calendar.timeZone = timeZone
         let parts = calendar.dateComponents([.year, .month, .day], from: exportedAt)
         let day = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
         let suffix = count > 1 ? " part \(part) of \(count)" : ""
@@ -192,7 +197,7 @@ nonisolated enum WalkHistoryFile {
     /// object, lacks `id`, `lat`, `lon` or `t`, has one of the wrong type,
     /// an unparseable `id` or `t`, a non-finite or out-of-range coordinate,
     /// or a `t` before 2020 or more than a day after `now` is skipped and
-    /// counted. A `ride` that is missing or not 0 to 3 reads as 0. An id
+    /// counted. A `ride` that is missing or not 0 to 5 reads as 0. An id
     /// seen twice keeps its first valid occurrence. Fixes outside New York
     /// are kept: they are raw history, and the matcher ignores them.
     static func validate(_ data: Data, now: Date, maxFixCount: Int = maxFixCount) throws -> Validated {
@@ -367,7 +372,7 @@ nonisolated enum WalkHistoryFile {
         /// The fix, or `nil` when the entry is not a readable one: an
         /// unparseable or missing field, a non-finite or out-of-range
         /// coordinate, or a time outside the bounds given. `ride` outside
-        /// 0 to 3, or missing, reads as 0 (unknown).
+        /// `WalkHistoryFile.rideValues`, or missing, reads as 0 (unknown).
         func fix(notBefore earliest: Date?, notAfter latest: Date?) -> Fix? {
             guard let id, let lat, let lon, let unixSeconds = t,
                   lat.isFinite, lon.isFinite, (-90.0 ... 90.0).contains(lat), (-180.0 ... 180.0).contains(lon),
@@ -375,7 +380,7 @@ nonisolated enum WalkHistoryFile {
             else { return nil }
             if let earliest, recordedAt < earliest { return nil }
             if let latest, recordedAt > latest { return nil }
-            let ride = ride.flatMap { (0 ... 3).contains($0) ? $0 : nil } ?? 0
+            let ride = ride.flatMap { WalkHistoryFile.rideValues.contains($0) ? $0 : nil } ?? 0
             return Fix(id: id, latitude: lat, longitude: lon, recordedAt: recordedAt, ride: ride)
         }
     }

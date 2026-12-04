@@ -33,8 +33,8 @@ final class StreetsWalkedViewModel {
     var isTrackingEnabled: Bool { recorder.isRecording }
     /// Blocks with at least 6 of 10 tenths walked, by `physicalid`.
     private(set) var walkedBlockIDs: Set<UInt32> = []
-    /// Walked and total blocks per borough, in `Borough.displayOrder`.
-    private(set) var boroughProgress: [BoroughProgress] = []
+    /// Walked and total blocks per area, in `region`'s area order.
+    private(set) var areaProgress: [AreaProgress] = []
     /// The walked blocks chained for drawing (eng R3), with their spatial
     /// index, built off the main actor.
     private(set) var walkedRunIndex = WalkedRunIndex.empty
@@ -52,7 +52,7 @@ final class StreetsWalkedViewModel {
     /// with no prior blocks).
     private(set) var hasCounted = false
     /// The map button's scope lookup (#213 eng R6, `+MapButton.swift`).
-    var boroughMask: BoroughCellMask?
+    var areaMask: AreaCellMask?
     /// Show on Map (eng R11): persisted, on by default, independent of
     /// recording and Clear History.
     var isOverlayVisible: Bool {
@@ -252,7 +252,7 @@ final class StreetsWalkedViewModel {
         walkedRunIndex = .empty
         walkedRunsVersion += 1
         appliedRunsVersion = nil
-        boroughProgress = boroughProgress.map { BoroughProgress(borough: $0.borough, walked: 0, total: $0.total) }
+        areaProgress = areaProgress.map { AreaProgress(area: $0.area, walked: 0, total: $0.total) }
         if case .updated(let summary, _) = outcome {
             apply(summary)
             hasCounted = true
@@ -339,7 +339,7 @@ final class StreetsWalkedViewModel {
             try? await Task.sleep(for: firstCountRetryDelay)
             if matcher.generation == generation { outcome = await matcher.catchUp() }
         }
-        await collectBoroughMask()
+        await collectAreaMask()
         // A Clear History that landed meanwhile owns the state now.
         guard matcher.generation == generation else {
             if countState == .counting { countState = hasCounted ? .ready : .idle }
@@ -372,7 +372,7 @@ final class StreetsWalkedViewModel {
         walkedBlockIDs = summary.walkedIDs
         walkedRunIndex = summary.runIndex
         walkedRunsVersion += 1
-        boroughProgress = summary.progress
+        areaProgress = summary.progress
     }
 
     private func storedPointCount() -> Int {

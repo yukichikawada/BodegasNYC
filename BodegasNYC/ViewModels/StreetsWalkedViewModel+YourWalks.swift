@@ -48,8 +48,10 @@ extension StreetsWalkedViewModel {
     /// run; `nil` before the first history read.
     func walkProgress(now: Date = AppClock.now()) -> WalkProgress? {
         guard let walksHistory else { return nil }
-        let citywide = hasCounted ? boroughProgress.reduce(0) { $0 + $1.walked } : nil
-        return WalkProgress(history: walksHistory, citywideWalked: citywide, today: WalkedDayKey(date: now))
+        let citywide = hasCounted ? areaProgress.reduce(0) { $0 + $1.walked } : nil
+        return WalkProgress(
+            history: walksHistory, citywideWalked: citywide, today: WalkedDayKey(date: now, in: region.timeZone)
+        )
     }
 
     /// What the Your Walks sheet shows (DS2, DS8.2).

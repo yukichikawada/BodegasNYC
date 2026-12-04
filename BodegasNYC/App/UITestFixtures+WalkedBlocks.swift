@@ -28,7 +28,7 @@ nonisolated extension UITestFixtures {
     /// nil if the bundled street data or the store fails.
     @MainActor
     static func makeWalkedBlocksContainer(now: Date = AppClock.now()) -> ModelContainer? {
-        guard let grid = try? StreetGridLoader.shared.grid(),
+        guard let grid = try? StreetGridLoader.shared.grid(for: RegionCatalog.legacyRegionID),
               let container = try? ModelContainer(
                   for: Schema(StreetsWalkedSchema.models),
                   configurations: ModelConfiguration(isStoredInMemoryOnly: true)
@@ -83,13 +83,14 @@ nonisolated extension UITestFixtures {
     static func walkedDaysFixture(grid: StreetGrid, now: Date) -> [WalkedPointSnapshot] {
         let blocks = fixtureBlocks(grid: grid, count: 5)
         guard blocks.count == 5 else { return [] }
-        let today = WalkedDayKey(date: now)
+        let zone = Region.newYorkCity.timeZone
+        let today = WalkedDayKey(date: now, in: zone)
         let plan: [(offset: Int, blocks: [Int])] = [
             (100, [blocks[4]]), (35, [blocks[0]]), (9, [blocks[1]]), (3, [blocks[1], blocks[2]]), (1, [blocks[3]])
         ]
         var fixes: [WalkedPointSnapshot] = []
         for day in plan {
-            var start = today.advanced(by: -day.offset).noon
+            var start = today.advanced(by: -day.offset, in: zone).noon(in: zone)
             for block in day.blocks {
                 let walk = centerlineWalk(grid: grid, segment: block)
                 fixes += walk.map { WalkedPointSnapshot(coordinate: $0.0, recordedAt: start.addingTimeInterval($0.1)) }
@@ -103,7 +104,7 @@ nonisolated extension UITestFixtures {
     /// The first `count` Manhattan segments between 80 and 200 m long.
     private static func fixtureBlocks(grid: StreetGrid, count: Int) -> [Int] {
         Array((0 ..< grid.segmentCount).lazy.filter {
-            grid.borough(for: $0) == .manhattan && (80 ... 200).contains(grid.length(of: $0))
+            grid.areaCode(for: $0) == Area.manhattan.code && (80 ... 200).contains(grid.length(of: $0))
         }.prefix(count))
     }
 

@@ -1,0 +1,140 @@
+import Foundation
+
+/// How a region travels (#249 E2): the `mode` column of the region-keyed
+/// tables. Stage 1 writes only `.walking`; nothing reads `.driving` yet.
+nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
+    case walking = 0
+    case driving = 1
+}
+
+/// How a region reads a short distance (#249 spec PR 1 item 1). Nothing
+/// reads it in PR 1; `BlockDistance` does from PR 3.
+nonisolated enum DistanceStyle: Sendable, Hashable {
+    case blocks
+    case miles
+}
+
+/// One area of a region (#249): a borough in New York City. `code` is the
+/// area code its street file writes on every segment (one bit of
+/// `AreaCellMask` each, so 1 to 8). Names are `AppCopy` strings.
+nonisolated struct Area: Sendable, Hashable, Identifiable {
+    let code: UInt8
+    let name: String
+    /// The map button's scope label (MN, BK, ...).
+    let shortName: String
+    let modes: Set<TravelMode>
+
+    var id: UInt8 { code }
+
+    /// Area codes run 1 to 8: one bit each in a `UInt8` cell mask.
+    static let maxCode: UInt8 = 8
+}
+
+/// A region's bounds (#249 spec item 1): the street file's bounding box
+/// grown by 0.01 degrees, written into the catalog as literals and checked
+/// against the file by `RegionCatalogTests`. Edges count as inside.
+nonisolated struct RegionBounds: Sendable, Hashable {
+    let minLatitude: Double
+    let maxLatitude: Double
+    let minLongitude: Double
+    let maxLongitude: Double
+
+    func contains(_ coordinate: Coordinate) -> Bool {
+        (minLatitude ... maxLatitude).contains(coordinate.latitude)
+            && (minLongitude ... maxLongitude).contains(coordinate.longitude)
+    }
+
+    func overlaps(_ other: RegionBounds) -> Bool {
+        minLatitude <= other.maxLatitude && other.minLatitude <= maxLatitude
+            && minLongitude <= other.maxLongitude && other.minLongitude <= maxLongitude
+    }
+}
+
+/// One region of the catalog (#249 spec PR 1 item 1). `id` is stored in
+/// every region-keyed row and written in a format 2 street file's header.
+nonisolated struct Region: Sendable, Hashable, Identifiable {
+    let id: Int
+    let name: String
+    let shortName: String
+    /// Walk days start at 4 a.m. in this zone (`WalkedDayKey`).
+    let timeZone: TimeZone
+    let bounds: RegionBounds
+    /// The fallback camera's centre and span, in degrees.
+    let center: Coordinate
+    let span: Double
+    let distanceStyle: DistanceStyle
+    /// The bundled street file's resource name (extension `bin`).
+    let streetFile: String
+    /// In display order (Your Blocks' rows).
+    let areas: [Area]
+
+    func area(code: UInt8) -> Area? {
+        areas.first { $0.code == code }
+    }
+}
+
+/// The regions the app knows (#249): a static catalog, no file and no
+/// download in this stage. Bounds never overlap, so a coordinate is in at
+/// most one region (`RegionCatalogTests`).
+nonisolated struct RegionCatalog: Sendable {
+    let regions: [Region]
+
+    /// The catalog this build ships: New York City only until PR 2.
+    static let shipped = RegionCatalog(regions: [.newYorkCity])
+
+    /// The region whose zone and names every screen reads until PR 3 picks
+    /// an active region by location (#249 spec PR 3 item 1). The one place
+    /// PR 3 replaces: grep for `RegionCatalog.assumed`.
+    static var assumed: Region { .newYorkCity }
+
+    /// Rows written before regions existed (the four old Streets Walked
+    /// models) are all New York City's (#249 E1).
+    static let legacyRegionID = 1
+
+    func region(id: Int) -> Region? {
+        regions.first { $0.id == id }
+    }
+
+    /// The region whose bounds hold `coordinate`, or `nil` outside every one.
+    func region(containing coordinate: Coordinate) -> Region? {
+        regions.first { $0.bounds.contains(coordinate) }
+    }
+}
+
+// MARK: - New York City
+
+nonisolated extension Area {
+    // Codes are the CSCL `boroughcode`s `nyc-streets.bin` writes on every
+    // segment (#249 A3): Manhattan 1, Bronx 2, Brooklyn 3, Queens 4,
+    // Staten Island 5.
+    static let manhattan = nyc(1, .manhattan, .manhattanShort)
+    static let bronx = nyc(2, .bronx, .bronxShort)
+    static let brooklyn = nyc(3, .brooklyn, .brooklynShort)
+    static let queens = nyc(4, .queens, .queensShort)
+    static let statenIsland = nyc(5, .statenIsland, .statenIslandShort)
+
+    private static func nyc(_ code: UInt8, _ name: AppCopy.YourBlocks, _ short: AppCopy.YourBlocks) -> Area {
+        Area(code: code, name: name.copy.text, shortName: short.copy.text, modes: [.walking])
+    }
+}
+
+nonisolated extension Region {
+    /// Region 1. Bounds: `nyc-streets.bin`'s vertices span longitude
+    /// -74.254959 to -73.700020 and latitude 40.498322 to 40.915112; grown
+    /// by 0.01 degrees and rounded outward to 4 places.
+    static let newYorkCity = Region(
+        id: 1,
+        name: AppCopy.YourBlocks.newYorkCity.copy.text,
+        shortName: AppCopy.YourBlocks.newYorkCityShort.copy.text,
+        timeZone: TimeZone(identifier: "America/New_York")!,
+        bounds: RegionBounds(
+            minLatitude: 40.4883, maxLatitude: 40.9252, minLongitude: -74.2650, maxLongitude: -73.6900
+        ),
+        center: Coordinate(latitude: 40.7128, longitude: -74.0060),
+        span: 0.2,
+        distanceStyle: .blocks,
+        streetFile: "nyc-streets",
+        // Today's display order (#249 A3), not code order.
+        areas: [.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
+    )
+}

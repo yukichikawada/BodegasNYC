@@ -1,7 +1,8 @@
 import Foundation
 
-/// Walked blocks out of a borough's total (#108 spec Implementation 5).
-nonisolated struct BoroughProgress: Sendable, Equatable, Identifiable {
+/// Walked blocks out of an area's total (#108 spec Implementation 5; areas
+/// since #249).
+nonisolated struct AreaProgress: Sendable, Equatable, Identifiable {
     /// How the percentage reads (#213, owner decision 2026-11-30): 0 walked
     /// is `zero`; a nonzero count under 0.1% is `lessThanTenth`; under 10%
     /// one decimal, rounded down, carried in tenths of a percent
@@ -15,11 +16,11 @@ nonisolated struct BoroughProgress: Sendable, Equatable, Identifiable {
         case whole(Int)
     }
 
-    let borough: Borough
+    let area: Area
     let walked: Int
     let total: Int
 
-    var id: Borough { borough }
+    var id: UInt8 { area.code }
 
     var percent: Percent {
         Self.percent(walked: walked, total: total)
@@ -37,14 +38,14 @@ nonisolated struct BoroughProgress: Sendable, Equatable, Identifiable {
 }
 
 /// What a saved match pass hands the view model: the walked blocks, their
-/// per-borough counts and the overlay's runs (with their spatial index), all
+/// per-area counts and the overlay's runs (with their spatial index), all
 /// from the same masks. `runsVersion` changes exactly when the runs do
 /// (`BlockMatchingActor` reconciles them off the main actor), so the view
 /// model compares an integer, never the run arrays.
 nonisolated struct WalkedSummary: Sendable, Equatable {
     var walkedIDs: Set<UInt32>
-    /// In `Borough.displayOrder`.
-    var progress: [BoroughProgress]
+    /// In the region's area order (`Region.areas`).
+    var progress: [AreaProgress]
     var runIndex: WalkedRunIndex
     var runsVersion: Int
 
@@ -52,12 +53,12 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
 
     static let empty = WalkedSummary(walkedIDs: [], progress: [], runs: [])
 
-    /// Citywide: every borough summed.
+    /// The whole region: every area summed.
     var citywide: (walked: Int, total: Int) {
         progress.reduce((0, 0)) { ($0.0 + $1.walked, $0.1 + $1.total) }
     }
 
-    init(walkedIDs: Set<UInt32>, progress: [BoroughProgress], runs: [WalkedRun], runsVersion: Int = 0) {
+    init(walkedIDs: Set<UInt32>, progress: [AreaProgress], runs: [WalkedRun], runsVersion: Int = 0) {
         self.walkedIDs = walkedIDs
         self.progress = progress
         runIndex = WalkedRunIndex(runs: runs)
@@ -65,19 +66,20 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
     }
 
     /// The summary of `masks` against `grid`: a block counts once
-    /// `BlockMatcher.isWalked`, and totals are the grid's header counts.
-    init(masks: [UInt32: UInt16], grid: StreetGrid) {
+    /// `BlockMatcher.isWalked`, and totals are the grid's header counts, one
+    /// row per area of `region`, in its display order.
+    init(masks: [UInt32: UInt16], grid: StreetGrid, region: Region) {
         var walked: Set<UInt32> = []
-        var perBorough: [Borough: Int] = [:]
+        var perArea: [UInt8: Int] = [:]
         for (physicalID, mask) in masks where BlockMatcher.isWalked(mask: mask) {
             guard let index = grid.index(ofPhysicalID: physicalID) else { continue }
             walked.insert(physicalID)
-            perBorough[grid.borough(for: index), default: 0] += 1
+            perArea[grid.areaCode(for: index), default: 0] += 1
         }
         self.init(
             walkedIDs: walked,
-            progress: Borough.displayOrder.map {
-                BoroughProgress(borough: $0, walked: perBorough[$0] ?? 0, total: grid.blockCounts[$0] ?? 0)
+            progress: region.areas.map {
+                AreaProgress(area: $0, walked: perArea[$0.code] ?? 0, total: grid.blockCounts[$0.code] ?? 0)
             },
             runs: WalkedOverlay.runs(walkedIDs: walked, grid: grid)
         )

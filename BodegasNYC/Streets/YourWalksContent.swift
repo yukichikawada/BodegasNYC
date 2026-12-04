@@ -72,7 +72,7 @@ struct WalkMonth: Equatable, Identifiable {
         today: WalkedDayKey,
         layout: Calendar
     ) -> WalkMonth {
-        let noon = first.noon
+        let noon = first.noon(in: layout.timeZone)
         let count = layout.range(of: .day, in: .month, for: noon)?.count ?? 30
         let weekday = layout.component(.weekday, from: noon)
         let blanks = (weekday - layout.firstWeekday + 7) % 7
@@ -158,7 +158,7 @@ struct YourWalksContent: Equatable {
             historyFailed: historyFailed
         )
         self.phase = phase
-        let today = WalkedDayKey(date: now)
+        let today = WalkedDayKey(date: now, in: RegionCatalog.assumed.timeZone)
         let walked = history?.walkedDays ?? []
         walkedDays = Set(walked.map(\.day))
         let start = switch phase {
@@ -192,7 +192,7 @@ struct YourWalksContent: Equatable {
     /// its first weekday as a default (#188 eng E5).
     nonisolated static var layoutCalendar: Calendar {
         var calendar = Calendar.current
-        calendar.timeZone = WalkedDayKey.timeZone
+        calendar.timeZone = RegionCatalog.assumed.timeZone
         return calendar
     }
 }

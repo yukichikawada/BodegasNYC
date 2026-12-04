@@ -93,7 +93,7 @@ extension MapScreenView {
         pinMotion.cameraDidSettle(camera: context.camera) // Show on Map's landing (#150), DS6
         // The floating button's scope, on the near field (#213 spec 3).
         floatingButtonScope.cameraDidSettle(
-            region: frame?.dataRegion ?? context.region, mask: streetsWalkedViewModel?.boroughMask
+            region: frame?.dataRegion ?? context.region, mask: streetsWalkedViewModel?.areaMask
         )
         if let frame { deliver(frame) }
         refreshPinLabels(proxy)

@@ -79,11 +79,11 @@ nonisolated extension WalkRecap {
     /// none.
     static func ownBodegas(_ bodegas: [Bodega], userID: UUID?, month: WalkRecapMonth) -> [WalkRecapOwnBodega] {
         guard let userID else { return [] }
-        let interval = month.month.interval
+        let interval = month.month.interval(in: RegionCatalog.assumed.timeZone)
         return bodegas.compactMap { bodega in
             guard let createdBy = bodega.createdBy, createdBy == userID, !bodega.isHidden,
                   bodega.createdAt >= interval.start, bodega.createdAt < interval.end else { return nil }
-            let day = WalkedDayKey(date: bodega.createdAt)
+            let day = WalkedDayKey(date: bodega.createdAt, in: RegionCatalog.assumed.timeZone)
             guard RecapMonth(day) == month.month, day <= month.lastDay else { return nil }
             return WalkRecapOwnBodega(
                 id: bodega.id,
