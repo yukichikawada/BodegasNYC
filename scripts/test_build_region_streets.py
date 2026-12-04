@@ -19,8 +19,19 @@ import hashlib
 import importlib.util
 import os
 import struct
+import subprocess
 import sys
 import unittest
+
+# Run in a child process: loads this file by path, prints hash("bodega") and
+# the recorded sample's built bytes as hex.
+CHILD_BUILD = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("sample_tests", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+print(hash("bodega"), module.build_sample()[0].hex())
+"""
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -263,8 +274,18 @@ class StampTests(unittest.TestCase):
         self.assertEqual({(s[1], s[2]) for s in segments}, {(1, 0)})
 
     def test_two_runs_write_the_same_bytes(self):
-        # protects=the build is deterministic; fails_when=dict or set order leaks into the output; no_claim=two runs in one process on the recorded sample; the bundled file's two-run check is in the PR report
-        self.assertEqual(build_sample()[0], build_sample()[0])
+        # protects=the build is deterministic across processes, whatever the string hash seed; fails_when=set or dict order keyed by hashed strings leaks into the output, so two runs of the script write different bytes; no_claim=two child processes on the recorded sample with seeds 1 and 2, not every seed; the bundled file's two-run check is in the PR report
+        outputs = []
+        for seed in ("1", "2"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            child = subprocess.run(
+                [sys.executable, "-c", CHILD_BUILD, os.path.abspath(__file__)],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            string_hash, data = child.stdout.split()
+            outputs.append((string_hash, data))
+        self.assertNotEqual(outputs[0][0], outputs[1][0], "the seeds did not change string hashing")
+        self.assertEqual(outputs[0][1], outputs[1][1])
         self.assertIsNotNone(SAMPLE_STAMP, "record the sample and pin its stamp")
         self.assertEqual(build_sample()[1], SAMPLE_STAMP)
 
@@ -286,6 +307,114 @@ class StampTests(unittest.TestCase):
         self.assertEqual([b.id for b in moved_blocks], [b.id for b in blocks])
         self.assertNotEqual(before, after)
         self.assertEqual(data[6:10], hashlib.sha256(data[parse(data)[0]["size"] :]).digest()[:4])
+
+
+class MidpointByLengthTests(unittest.TestCase):
+    Y = 0.005
+
+    def test_the_midpoint_is_by_length_not_the_vertex_average(self):
+        # protects=eng A7's midpoint is the point halfway along the polyline by length; fails_when=the vertex average (or any vertex-weighted point) decides, which moves toward wherever vertices cluster; no_claim=two synthetic straight polylines with clustered vertices across a square; curves are covered by the recorded-sample boundary test
+        y = self.Y
+        # Vertices bunched outside, most of the length inside: length-midpoint x = 0.001 (inside), vertex average x = -0.001925 (outside).
+        kept = edge(1, 10, 11, [(-0.004, y), (-0.0039, y), (-0.0038, y), (0.006, y)])
+        # Vertices bunched inside, most of the length outside: length-midpoint x = -0.0009 (outside), vertex average x = 0.002575 (inside).
+        dropped = edge(2, 20, 21, [(-0.008, y), (0.006, y), (0.0061, y), (0.0062, y)])
+        for e, expected_x in ((kept, 0.001), (dropped, -0.0009)):
+            mid = brs.midpoint_by_length(e.vertices)
+            self.assertAlmostEqual(mid[0], expected_x, places=9)
+            self.assertAlmostEqual(mid[1], y, places=12)
+        _, _, blocks, _ = brs.build([kept, dropped], {"Lancaster": SQUARE})
+        self.assertEqual([b.id for b in blocks], [1])
+
+
+class DocumentedFailureTests(unittest.TestCase):
+    def test_edges_that_disagree_on_a_nodes_position_fail(self):
+        # protects=geometry must agree with TNIDF/TNIDT: an edge stored against its node ids is caught when another edge touches the same node; fails_when=a reversed or misnumbered edge is merged anyway, producing a chain that jumps; no_claim=there is no separate node table, so a lone edge with no neighbour at its nodes cannot be checked and passes (asserted below)
+        a = edge(1, 1, 2, [(0.0, 0.0), (0.001, 0.0)])
+        b_reversed = edge(2, 2, 3, [(0.002, 0.0), (0.001, 0.0)])  # says 2 -> 3, drawn 3 -> 2
+        with self.assertRaises(brs.BuildError):
+            brs.check_node_positions([a, b_reversed])
+        with self.assertRaises(brs.BuildError):
+            brs.build([a, b_reversed], {"Lancaster": SQUARE})
+        brs.check_node_positions([b_reversed])  # the stated limit: nothing to compare against
+
+    def test_a_multi_part_kept_edge_fails(self):
+        # protects=a kept edge with more than one part stops the build instead of being joined blindly; fails_when=the parts are concatenated into one polyline that jumps between them; no_claim=a synthetic one-record shapefile built with this file's writers; parts of dropped classes (not decoded) are not checked
+        fields = [("TLID", "N", 10), ("MTFCC", "C", 5), ("FULLNAME", "C", 100), ("TNIDF", "N", 10), ("TNIDT", "N", 10)]
+        dbf = _dbf(fields, [[7, "S1400", "Split St", 1, 2]])
+        shp = _shp([[[(0.0, 0.0), (0.001, 0.0)], [(0.002, 0.0), (0.003, 0.0)]]], 3)
+        with self.assertRaises(brs.BuildError):
+            brs.edges_from(dbf, shp)
+        dbf_freeway = _dbf(fields, [[7, "S1100", "Split Fwy", 1, 2]])
+        self.assertEqual(brs.edges_from(dbf_freeway, shp), (1, []))
+
+    def test_a_loop_edge_is_its_own_block(self):
+        # protects=an edge whose TNIDF equals its TNIDT (a closed loop street) is written as one block as stored, and never merged, because its node is touched twice by the same edge; fails_when=the loop is dropped, written twice, changes shape, or is merged with a street meeting it at that node; no_claim=synthetic edges; removing the script's "two different edges" guard changes nothing observable (a lone loop still closes as a one-edge ring), so this test does not pin that guard
+        loop = edge(1, 5, 5, [(0.002, 0.002), (0.004, 0.002), (0.004, 0.004), (0.002, 0.002)])
+        _, _, blocks, _ = brs.build([loop], {"Lancaster": SQUARE})
+        self.assertEqual([(b.id, b.vertices) for b in blocks], [(1, loop.vertices)])
+        stem = edge(2, 5, 6, [(0.002, 0.002), (0.001, 0.001)])
+        chains = brs.merge_chains([loop, stem])
+        self.assertEqual(sorted([e.tlid for e in c.edges] for c in chains), [[1], [2]])
+
+    def test_two_edges_between_the_same_two_nodes_make_one_ring(self):
+        # protects=two same-named edges joining the same pair of nodes (a loop drawn as two halves) close into one block starting at the lowest TLID's TNIDF; fails_when=the walk does not stop, drops a half, or starts elsewhere; no_claim=synthetic edges
+        a = edge(8, 1, 2, [(0.002, 0.002), (0.004, 0.002), (0.004, 0.004)])
+        b = edge(6, 1, 2, [(0.002, 0.002), (0.002, 0.004), (0.004, 0.004)])
+        blocks = brs.merge_chains([a, b])
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0].id, 6)
+        self.assertEqual(
+            blocks[0].vertices,
+            [(0.002, 0.002), (0.002, 0.004), (0.004, 0.004), (0.004, 0.002), (0.002, 0.002)],
+        )
+
+    def test_a_block_over_65535_vertices_fails(self):
+        # protects=a block's vertex count fits the file's UInt16; fails_when=a count of 65,536 is written and wraps to 0; no_claim=one synthetic straight edge; Lancaster's largest block has 62 vertices
+        def straight(count):
+            return edge(1, 1, 2, [(0.001 + 0.008 * i / count, 0.005) for i in range(count)])
+
+        brs.build([straight(brs.MAX_VERTICES)], {"Lancaster": SQUARE})
+        with self.assertRaises(brs.BuildError):
+            brs.build([straight(brs.MAX_VERTICES + 1)], {"Lancaster": SQUARE})
+
+
+class RawTigerSliceTests(unittest.TestCase):
+    """tiger-raw-edges.shp/.dbf are five consecutive records copied byte for
+    byte from tl_2026_06037_edges (dbf records 112-116, 0-based; shp records
+    113-117, bytes 14292..<15068), with only the headers' record count, file
+    length and bounding box rewritten. The expected values below were read
+    off the full files with `dd` and `od`, not with the script's reader."""
+
+    def test_the_reader_decodes_real_tiger_bytes(self):
+        # protects=the .shp/.dbf readers decode Census's own bytes (field layout, numeric fields, blank names, little-endian doubles, part counts); fails_when=a reader bug that the test file's own writers mirror (offsets, byte order, padding) goes unseen; no_claim=five records from one county file; values checked are those listed, read with dd and od
+        dbf = read("tiger-raw-edges.dbf")
+        shp = read("tiger-raw-edges.shp")
+        rows = list(brs.read_dbf(dbf, ["TLID", "MTFCC", "FULLNAME", "TNIDF", "TNIDT"]))
+        self.assertEqual(
+            [(r["TLID"], r["MTFCC"], r["FULLNAME"], r["TNIDF"], r["TNIDT"]) for r in rows],
+            [
+                ("141641697", "S1400", "Laurel Dr", "24469700", "24469701"),
+                ("636336687", "S1400", "Pier Ave", "24456496", "24456648"),
+                ("636339190", "S1630", "", "24675072", "24424471"),
+                ("636339263", "S1630", "", "24424070", "24424030"),
+                ("637972546", "S1100", "I- 405", "424027956", "424027716"),
+            ],
+        )
+        shapes = dict(brs.read_shp(shp))
+        self.assertEqual([len(shapes[i]) for i in range(5)], [1, 1, 1, 1, 1])
+        self.assertEqual([len(shapes[i][0]) for i in range(5)], [2, 7, 11, 9, 2])
+        self.assertEqual(shapes[0][0], [(-118.110081, 34.04581), (-118.110082, 34.04515)])
+        self.assertEqual(shapes[1][0][0], (-118.4744, 34.003036))
+        self.assertEqual(shapes[1][0][3], (-118.473561, 34.003518))
+        self.assertEqual(shapes[1][0][-1], (-118.472558, 34.004129))
+
+        read_count, kept = brs.edges_from(dbf, shp)
+        self.assertEqual(read_count, 5)
+        self.assertEqual(
+            [(e.tlid, e.name, e.from_node, e.to_node, len(e.vertices)) for e in kept],
+            [(141641697, "Laurel Dr", 24469700, 24469701, 2), (636336687, "Pier Ave", 24456496, 24456648, 7)],
+        )
 
 
 # MARK: - Recording the sample

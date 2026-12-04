@@ -12,6 +12,13 @@ test reads these files.
 - `tiger-sample-places.shp` / `.dbf`: Lancaster (GEOID 0640130) and Quartz Hill from
   `tl_2026_06_place`, each polygon clipped to the two windows grown by 0.01 degrees.
 
+- `tiger-raw-edges.shp` / `.dbf`: five consecutive records copied byte for byte from
+  `tl_2026_06037_edges` (dbf records 112-116, 0-based; shp bytes 14292..<15068, records 113-117),
+  so the readers are tested on Census's own bytes and not only on this test file's writers. Only
+  the dbf record count, the shp file length and the shp bounding box were rewritten; everything else
+  in both headers is the original. Classes: S1400 2 (Laurel Dr, Pier Ave), S1630 2, S1100 1 (I- 405).
+  The expected values in `RawTigerSliceTests` were read off the full files with `dd` and `od`.
+
 Recorded on 2026-12-04 with `python3 scripts/test_build_region_streets.py --record` after one run
 of `scripts/build-region-streets.py` filled `build/region-streets-cache/`. Recording again rewrites
 these files and prints the sample's stamp, which `SAMPLE_STAMP` in the test file pins.
