@@ -147,12 +147,16 @@ attached; `docs/RELEASE.md` step 8):
 
 (#192 DS2: the one-time drop in past miles is announced here, not in the app.)
 
-**What's New for 1.3.0** (draft, #213; pasted when its build is attached,
+**What's New for 1.3.0** (#213, #220, #221; pasted when its build is attached,
 `docs/RELEASE.md` step 8):
 
+> Rewind: a new button in the map's corner takes your Streets Walked back day by day, so you can watch the map fill in.
+>
+> Recap: a new tab in Your Walks plays each month's walks back on the map and saves them as a video to share. When a month ends, a card on the map offers its recap.
+>
 > A simpler map. Search moved into Filters: type a name or an address and tap a result to fly to it. The list view is gone.
 >
-> Two buttons in the map's corner: Locate Me, and your Streets Walked progress for the borough in view. Tap it for Your Blocks, or to start recording.
+> Also in the map's corner: Locate Me, and your Streets Walked progress for the borough in view. Tap it for Your Blocks, or to start recording.
 >
 > Your Walks is one tap on the calendar in the top bar. Recording, Export and Import History, and your account are under Settings, the gear.
 >
@@ -169,7 +173,7 @@ attached; `docs/RELEASE.md` step 8):
 > Drop a pin or use your location to add a bodega. The app checks for duplicates before it saves. Sign in with Apple to add photos, write a review, or flag a listing that closed or changed. Photos are resized on your phone before upload, so no camera or location metadata leaves it.
 >
 > STREETS WALKED
-> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. Rides are filtered out with Motion & Fitness, so the cab home doesn't count. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
+> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. Rides are filtered out with Motion & Fitness, so the cab home doesn't count. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. Rewind takes the map back day by day, and Recap turns a month of walks into a video you can share. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
 >
 > MADE FOR NEW YORK
 > Search by name or address, pins that cluster when you zoom out and label themselves at block level, directions to the door, and a map that reads at night as well as it does at noon.
@@ -208,7 +212,7 @@ bodega,deli,new york,manhattan,brooklyn,queens,bronx,cat,hot food,beer,lotto,atm
 
 > Browsing the map works without signing in. Adding bodegas, photos, reviews and flags uses Sign in with Apple only, so no demo account is needed; your own Apple Account works.
 >
-> Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk or simulate a route (Features → Location → Freeway Drive on a simulator), then reopen the app. Motion & Fitness is used only to tell walking from riding.
+> Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. The monthly Recap video is made on the device and handed to the system share sheet the same way; the add-only Photos key is there only so the share sheet can offer Save Video and Save Image, and the app never reads the photo library. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk or simulate a route (Features → Location → Freeway Drive on a simulator), then reopen the app. Motion & Fitness is used only to tell walking from riding.
 >
 > User-generated content: every bodega, review and photo has a "Flag an Issue" action. Three flags hide the item automatically, and the owner reviews flags. The privacy policy (linked in the app's Settings menu, the gear, and in the listing) carries the contact email. Account deletion is in the app: Settings (the gear) → Your Account → Delete Account. It removes the account, its data and the Sign in with Apple grant.
 >
