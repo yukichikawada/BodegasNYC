@@ -259,6 +259,14 @@ buttons, the calendar and the gear). It is set to manual release: once Apple
 approves it, release it from App Store Connect (or switch the version to
 automatic release while it waits).
 
+1.3.0 (build 8, tag `v1.3.0-8`) was submitted on 2026-12-04 through the same
+API, set to release automatically on approval, with the 1.3.0 What's New
+text, the description and the App Review notes as they read above. Its
+screenshots are the six retaken frames from #219 (1206 x 2622, the
+`neon-awning-trail-1.3.0` set), replacing the 1.2.0 ones through the API
+(`appScreenshotSets` / `appScreenshots`). The Header and Search Results
+creative assets were not changed.
+
 ## How it was filled
 
 App Store Connect has no API for creating the app record, the App Privacy
