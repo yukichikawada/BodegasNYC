@@ -34,7 +34,7 @@ struct RideEvidenceTests {
     private static let walkingActivity = VehicleActivity(intervals: [], coverage: coverage)
 
     private func savedMasks(_ container: ModelContainer) throws -> [UInt32: UInt16] {
-        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) })
+        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<RegionBlock>()).map { ($0.physicalID, $0.mask) })
     }
 
     private func savedEvidence(_ container: ModelContainer) throws -> [UUID: RideEvidence] {
@@ -43,7 +43,7 @@ struct RideEvidenceTests {
 
     /// Saves the three walks one pass each, CoreMotion seeing the ride.
     private func matchInPasses(_ container: ModelContainer) throws -> [WalkedPassKind] {
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 1))
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 1), region: .newYorkCity)
         var kinds: [WalkedPassKind] = []
         for part in [Self.walk, Self.slowRide, Self.laterWalk] {
             try F.seed(part, in: container.mainContext)
@@ -56,7 +56,7 @@ struct RideEvidenceTests {
 
     /// A data refresh: a new stamp, so the next pass rebuilds everything.
     private func rebuild(_ container: ModelContainer, activity: VehicleActivity) throws {
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 2))
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 2), region: .newYorkCity)
         let plan = try #require(try store.plan())
         #expect(plan.kind == .rebuild)
         #expect(try store.apply(plan, activity: activity) { true })
@@ -120,7 +120,7 @@ struct RideEvidenceTests {
 
         let late = WalkedPointSnapshot(coordinate: F.coordinate(x: 45, y: 68), recordedAt: Self.at(615))
         try F.seed([late], in: container.mainContext)
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 1))
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(stamp: 1), region: .newYorkCity)
         let plan = try #require(try store.plan())
         #expect(plan.kind == .rebuild)
         #expect(try store.apply(plan, activity: Self.walkingActivity) { true })
@@ -143,7 +143,7 @@ struct RideEvidenceTests {
         let actor = BlockMatchingActor(
             container: container,
             activityProvider: motion,
-            loadGrid: { F.cornerGrid() },
+            loadGrid: { _ in F.cornerGrid() },
             onGridLoadFailure: { _ in }
         )
         try F.seed(Self.walk, in: container.mainContext)
@@ -178,7 +178,9 @@ struct RideEvidenceTests {
         let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>())
         #expect(points.count == 50)
         #expect(points.allSatisfy { $0.isMatched && $0.ride == .unknown && $0.storedRide == 0 })
-        #expect(try savedMasks(container) == [3: 1023, 5: 1023, 6: 1023, 14: 511, 23: 511, 24: 255])
+        // As written: the legacy rows, before any store copies them (#249).
+        let legacy = try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>())
+        #expect(Dictionary(uniqueKeysWithValues: legacy.map { ($0.physicalID, $0.mask) }) == [3: 1023, 5: 1023, 6: 1023, 14: 511, 23: 511, 24: 255])
         #expect(try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).map(\.datasetStamp) == [1_792_226_103])
     }
 

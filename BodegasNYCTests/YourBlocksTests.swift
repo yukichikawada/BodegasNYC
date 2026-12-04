@@ -18,18 +18,18 @@ import Testing
 @MainActor
 struct YourBlocksTests {
     /// The 2026-10 header counts, in display order.
-    private static let totals: [(Borough, Int)] = [
+    private static let totals: [(Area, Int)] = [
         (.manhattan, 9_300), (.brooklyn, 23_462), (.queens, 37_882), (.bronx, 13_987), (.statenIsland, 14_729)
     ]
 
-    private static func progress(_ walked: [Borough: Int] = [:]) -> [BoroughProgress] {
-        totals.map { BoroughProgress(borough: $0.0, walked: walked[$0.0] ?? 0, total: $0.1) }
+    private static func progress(_ walked: [Area: Int] = [:]) -> [AreaProgress] {
+        totals.map { AreaProgress(area: $0.0, walked: walked[$0.0] ?? 0, total: $0.1) }
     }
 
     private static func content(
         countState: StreetsWalkedViewModel.CountState = .ready,
         hasCounted: Bool = true,
-        progress: [BoroughProgress] = progress(),
+        progress: [AreaProgress] = progress(),
         isRecording: Bool = true,
         pausedProblem: RecorderProblem? = nil,
         motion: MotionAuthorization = .authorized
@@ -37,6 +37,7 @@ struct YourBlocksTests {
         YourBlocksContent(
             countState: countState,
             hasCounted: hasCounted,
+            region: .newYorkCity,
             progress: progress,
             isRecording: isRecording,
             pausedProblem: pausedProblem,
@@ -72,7 +73,7 @@ struct YourBlocksTests {
         ]
         for (walked, total, text) in cases {
             #expect(
-                AppCopy.percentText(BoroughProgress.percent(walked: walked, total: total)) == text,
+                AppCopy.percentText(AreaProgress.percent(walked: walked, total: total)) == text,
                 "\(walked) of \(total)"
             )
         }
@@ -115,7 +116,7 @@ struct YourBlocksTests {
     @Test func rowsAreInDisplayOrder() {
         let content = Self.content()
         #expect(content.citywide.name == "New York City")
-        #expect(content.boroughs.map(\.name) == ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"])
+        #expect(content.areas.map(\.name) == ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"])
     }
 
     // MARK: States (design D8)
@@ -133,19 +134,19 @@ struct YourBlocksTests {
         // First count, nothing saved yet: counting, values are "—".
         let first = Self.content(countState: .counting, hasCounted: false, progress: [])
         #expect(first.phase == .counting)
-        #expect(first.boroughs.allSatisfy { $0.walked == nil && $0.percentText == "\u{2014}" })
+        #expect(first.areas.allSatisfy { $0.walked == nil && $0.percentText == "\u{2014}" })
         #expect(first.citywide.walked == nil)
         // Not yet asked (the sheet's open schedules it): also counting.
         #expect(Self.content(countState: .idle, hasCounted: false, progress: []).phase == .counting)
         // Counted zero, and a recount over zero: zero, with real totals.
         let zero = Self.content(countState: .counting, hasCounted: true)
         #expect(zero.phase == .zero)
-        #expect(zero.boroughs.first?.total == 9_300)
+        #expect(zero.areas.first?.total == 9_300)
         #expect(Self.content(countState: .ready).phase == .zero)
         // A recount over counts keeps them.
         let recount = Self.content(countState: .counting, progress: Self.progress([.manhattan: 412]))
         #expect(recount.phase == .counted)
-        #expect(recount.boroughs.first?.walked == 412)
+        #expect(recount.areas.first?.walked == 412)
     }
 
     /// protects: the footer's Motion note appears exactly when it applies,
@@ -231,13 +232,13 @@ struct YourBlocksTests {
     /// `.accessibilityElement(children: .ignore)`; the UI test reads it).
     @Test func voiceOverLabels() {
         let counted = Self.content(progress: Self.progress([.manhattan: 412, .brooklyn: 3, .bronx: 1_400]))
-        #expect(counted.boroughs[0].accessibilityLabel == "Manhattan, 412 of 9,300 blocks, 4.4 percent.")
-        #expect(counted.boroughs[1].accessibilityLabel == "Brooklyn, 3 of 23,462 blocks, less than 0.1 percent.")
-        #expect(counted.boroughs[2].accessibilityLabel == "Queens, 0 of 37,882 blocks, 0 percent.")
-        #expect(counted.boroughs[3].accessibilityLabel == "Bronx, 1,400 of 13,987 blocks, 10 percent.")
+        #expect(counted.areas[0].accessibilityLabel == "Manhattan, 412 of 9,300 blocks, 4.4 percent.")
+        #expect(counted.areas[1].accessibilityLabel == "Brooklyn, 3 of 23,462 blocks, less than 0.1 percent.")
+        #expect(counted.areas[2].accessibilityLabel == "Queens, 0 of 37,882 blocks, 0 percent.")
+        #expect(counted.areas[3].accessibilityLabel == "Bronx, 1,400 of 13,987 blocks, 10 percent.")
         #expect(counted.citywide.accessibilityLabel == "New York City, 1,815 of 99,360 blocks, 1.8 percent.")
         let counting = Self.content(countState: .counting, hasCounted: false, progress: [])
-        #expect(counting.boroughs[4].accessibilityLabel == "Staten Island, counting.")
+        #expect(counting.areas[4].accessibilityLabel == "Staten Island, counting.")
         #expect(counting.citywide.accessibilityLabel == "New York City, counting.")
     }
 
@@ -251,13 +252,13 @@ struct YourBlocksTests {
     /// second block to 6 tenths.
     /// no_claim: the app's launch-time seeding (the UI test covers it).
     @Test func uiFixtureWalksOneManhattanBlock() throws {
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let fixes = UITestFixtures.walkedBlockFixture(grid: grid, now: Date(timeIntervalSince1970: 1_800_000_000))
         #expect(fixes.count >= 9)
         let masks = BlockMatcher.match(fixes, grid: grid)
         let walked = masks.filter { BlockMatcher.isWalked(mask: $0.value) }.map(\.key)
         #expect(walked.count == 1)
         let index = try #require(walked.first.flatMap { grid.index(ofPhysicalID: $0) })
-        #expect(grid.borough(for: index) == .manhattan)
+        #expect(grid.areaCode(for: index) == Area.manhattan.code)
     }
 }

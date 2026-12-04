@@ -45,13 +45,22 @@ final class WalkedPoint {
 
 /// Whether the leg ending at a fix was a ride, as CoreMotion answered while
 /// it still could (#170). `.unknown` falls back to the activity of the pass.
-nonisolated enum RideEvidence: Int, Sendable {
+nonisolated enum RideEvidence: Int, Sendable, CaseIterable {
     case unknown = 0
     case walking = 1
+    /// A ride, kind unknown: everything saved before #249, which merged
+    /// automotive and cycling. Still valid in history and export files.
     case ride = 2
     /// Imported from a file with no evidence (#180 eng E2): another phone
     /// recorded it, so this phone's CoreMotion is never asked about its leg
     /// (the speed rule alone judges it), no pass overwrites it, and its day
     /// is an estimate at any age.
     case imported = 3
+    /// CoreMotion saw driving (#249 E2), saved apart from cycling so stage
+    /// 2 can credit driving. Stage 1's matcher treats 2, 4 and 5 alike.
+    case automotive = 4
+    case cycling = 5
+
+    /// Any kind of ride: 2, 4 or 5.
+    var isRide: Bool { self == .ride || self == .automotive || self == .cycling }
 }

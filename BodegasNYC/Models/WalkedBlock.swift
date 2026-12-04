@@ -49,7 +49,15 @@ final class WalkedMatchState {
 /// Every model in the Streets Walked store, in one place for the
 /// containers that hold them.
 nonisolated enum StreetsWalkedSchema {
-    static let models: [any PersistentModel.Type] = [
+    static let models: [any PersistentModel.Type] = legacyModels + [
+        RegionBlock.self, RegionDayBlock.self, RegionDay.self, RegionMatchState.self
+    ]
+
+    /// The schema before #249: kept in `models`, unmodified and emptied by
+    /// the one-time copy (E1), until a later release removes the last four.
+    /// The rollback test opens a store written by this build with exactly
+    /// these.
+    static let legacyModels: [any PersistentModel.Type] = [
         WalkedPoint.self, WalkedBlock.self, WalkedMatchState.self, WalkedDayBlock.self, WalkedDay.self
     ]
 }

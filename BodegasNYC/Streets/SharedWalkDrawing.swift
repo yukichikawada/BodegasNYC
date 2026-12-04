@@ -22,7 +22,8 @@ nonisolated enum SharedWalkDrawing: Equatable, Sendable {
     /// Loads the grid through `loader` and draws `walk`, off the main actor.
     @concurrent
     static func load(_ walk: SharedWalk, loader: StreetGridLoader = .shared) async -> SharedWalkDrawing {
-        guard let grid = try? loader.grid() else { return .failed }
+        // Every link this version reads names no region: New York City.
+        guard let grid = try? loader.grid(for: RegionCatalog.legacyRegionID) else { return .failed }
         return make(ids: walk.blockIDs, grid: grid)
     }
 }

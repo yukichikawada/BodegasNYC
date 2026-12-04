@@ -58,7 +58,7 @@ nonisolated extension AppCopy {
         let last = bars.day(at: bar.endIndex)
         if bars.isWholePeriod(bar) {
             let format = bars.unit == .month ? walkDateStyle.month(.abbreviated).year() : walkDateStyle.year()
-            return CopyString(kind: .value, text: first.noon.formatted(format))
+            return CopyString(kind: .value, text: first.noon(in: walkZone).formatted(format))
         }
         let thisYear = bars.day(at: bars.dayCount - 1).year
         let short = { (day: WalkedDayKey, withYear: Bool) in monthDay(day, month: .abbreviated, withYear: withYear) }
@@ -111,7 +111,7 @@ nonisolated extension AppCopy {
         if bars.unit == .day { return walkDayDate(first).text }
         if bars.isWholePeriod(bar) {
             let format = bars.unit == .month ? walkDateStyle.month(.wide).year() : walkDateStyle.year()
-            return first.noon.formatted(format)
+            return first.noon(in: walkZone).formatted(format)
         }
         let thisYear = bars.day(at: bars.dayCount - 1).year
         let long = { (day: WalkedDayKey, withYear: Bool) in monthDay(day, month: .wide, withYear: withYear) }
@@ -124,7 +124,7 @@ nonisolated extension AppCopy {
     /// "Nov 3", "November 3", with ", 2025" when `withYear`.
     private static func monthDay(_ day: WalkedDayKey, month: Date.FormatStyle.Symbol.Month, withYear: Bool) -> String {
         let format = walkDateStyle.month(month).day()
-        return day.noon.formatted(withYear ? format.year() : format)
+        return day.noon(in: walkZone).formatted(withYear ? format.year() : format)
     }
 
     private static func unitName(_ unit: WalkDailyBars.Unit) -> String {

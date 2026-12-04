@@ -95,8 +95,8 @@ struct WalkHistoryImportTransferTests {
         #expect(preview.fileFixCount == 5)
         #expect(preview.newFixCount == 3)
         #expect(preview.skippedFixCount == 1)
-        #expect(preview.firstDay == WalkedDayKey(date: dayOne[0].recordedAt))
-        #expect(preview.lastDay == WalkedDayKey(date: dayTwo[1].recordedAt))
+        #expect(preview.firstDay == WalkedDayKey(date: dayOne[0].recordedAt, in: .newYork))
+        #expect(preview.lastDay == WalkedDayKey(date: dayTwo[1].recordedAt, in: .newYork))
         #expect(preview.dayCount == 2)
         #expect(preview.newFixesLackEvidence)
 
@@ -234,7 +234,7 @@ struct WalkHistoryImportTransferTests {
         let grid = F.cornerGrid()
         let walk = F.walk(from: (0, 12), to: (100, 12))
         try F.seed(walk, in: container.mainContext)
-        let store = WalkedBlockStore(container: container, grid: grid, now: { [now = Self.now] in now })
+        let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity, now: { [now = Self.now] in now })
         #expect(try store.apply(try #require(try store.plan()), activity: .unavailable) { true })
         #expect(try store.plan() == nil)
 
@@ -247,18 +247,18 @@ struct WalkHistoryImportTransferTests {
         let transfer = WalkHistoryTransfer(container: container)
         _ = try await transfer.inspect(try Self.write(imported, in: directory), request: 1, now: Self.now)
         #expect(try await transfer.commit(1) { true } != .stale)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<RegionMatchState>()).isEmpty)
 
         let plan = try #require(try store.plan())
         #expect(plan.kind == .rebuild)
         #expect(try store.apply(plan, activity: .unavailable) { true })
-        let state = try #require(try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).first)
-        #expect(state.estimatedThroughDay == WalkedDayKey(date: imported.last!.recordedAt).value)
+        let state = try #require(try ModelContext(container).fetch(FetchDescriptor<RegionMatchState>()).first)
+        #expect(state.estimatedThroughDay == WalkedDayKey(date: imported.last!.recordedAt, in: .newYork).value)
         #expect(BlockMatcher.isWalked(mask: try #require(try savedMask(300, container))))
     }
 
     private func savedMask(_ id: UInt32, _ container: ModelContainer) throws -> UInt16? {
-        try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>()).first { $0.physicalID == id }?.mask
+        try ModelContext(container).fetch(FetchDescriptor<RegionBlock>()).first { $0.physicalID == id }?.mask
     }
 
     /// protects=eng A7: when the generation moved after the confirm tap (a
@@ -270,13 +270,13 @@ struct WalkHistoryImportTransferTests {
         let container = try makeInMemoryModelContainer()
         let directory = try Self.makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        container.mainContext.insert(WalkedMatchState(datasetStamp: 1))
+        container.mainContext.insert(RegionMatchState(region: 1, datasetStamp: 1, dayIndexVersion: 0, estimatedThroughDay: nil))
         try container.mainContext.save()
         let transfer = WalkHistoryTransfer(container: container)
         _ = try await transfer.inspect(try Self.write(Self.fixes(3), in: directory), request: 1, now: Self.now)
         #expect(try await transfer.commit(1) { false } == .cleared)
         #expect(try Self.points(container).isEmpty)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).count == 1)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<RegionMatchState>()).count == 1)
         #expect(try await transfer.commit(1) { true } == .stale)
     }
 

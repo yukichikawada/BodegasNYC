@@ -22,18 +22,19 @@ struct StreetGridTests {
     /// shipped file).
     @Test func parsesTheBinaryLayout() throws {
         let segments = [
-            F.segment(11, [(0, 0), (100, 0)], borough: .manhattan),
-            F.segment(12, [(0, 0), (0, 50), (10, 80)], borough: .brooklyn),
-            F.segment(13, [(500, 500), (520, 500)], borough: .queens),
-            F.segment(14, [(900, 0), (900, 90)], borough: .statenIsland)
+            F.segment(11, [(0, 0), (100, 0)], area: .manhattan),
+            F.segment(12, [(0, 0), (0, 50), (10, 80)], area: .brooklyn),
+            F.segment(13, [(500, 500), (520, 500)], area: .queens),
+            F.segment(14, [(900, 0), (900, 90)], area: .statenIsland)
         ]
         let grid = try StreetGrid(data: F.binary(segments: segments, stamp: 1_792_226_103))
 
         #expect(grid.datasetStamp == 1_792_226_103)
         #expect(grid.segmentCount == 4)
         #expect(grid.physicalIDs == [11, 12, 13, 14])
-        #expect(grid.boroughs == [.manhattan, .brooklyn, .queens, .statenIsland])
-        #expect(grid.blockCounts == [.manhattan: 1, .bronx: 0, .brooklyn: 1, .queens: 1, .statenIsland: 1])
+        #expect(grid.areaCodes == [1, 3, 4, 5])
+        #expect(grid.regionID == 1 && grid.roadClasses == [0, 0, 0, 0])
+        #expect(grid.blockCounts == [1: 1, 2: 0, 3: 1, 4: 1, 5: 1])
         let parsed = grid.polyline(for: 1)
         #expect(parsed.count == 3)
         for (got, want) in zip(parsed, segments[1].coordinates) {
@@ -137,15 +138,15 @@ struct StreetGridTests {
     /// repeated physicalid, or its header counts disagree with its rows.
     /// no_claim: that the data matches the live CSCL dataset today.
     @Test func bundledStreetsAreSane() throws {
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         #expect(Set(grid.physicalIDs).count == grid.segmentCount)
         #expect(grid.totalBlockCount == grid.segmentCount)
-        var parsed: [Borough: Int] = [:]
-        for borough in grid.boroughs { parsed[borough, default: 0] += 1 }
+        var parsed: [UInt8: Int] = [:]
+        for code in grid.areaCodes { parsed[code, default: 0] += 1 }
         #expect(parsed == grid.blockCounts)
         // 99,360 as of the 2026-10 data (spec Street data).
         #expect(grid.segmentCount > 95_000 && grid.segmentCount < 105_000)
-        #expect(grid.blockCounts[.manhattan] == 9_300)
+        #expect(grid.blockCounts[Area.manhattan.code] == 9_300)
         #expect(zip(grid.physicalIDs, grid.physicalIDs.dropFirst()).allSatisfy { $0 < $1 })
         // Every block is in the city's bounding box.
         for index in stride(from: 0, to: grid.segmentCount, by: 997) {

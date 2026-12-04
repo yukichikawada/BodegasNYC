@@ -24,13 +24,13 @@ struct BlockMatchingActorTests {
         BlockMatchingActor(
             container: container,
             activityProvider: motion,
-            loadGrid: { F.cornerGrid(stamp: stamp) },
+            loadGrid: { _ in F.cornerGrid(stamp: stamp) },
             onGridLoadFailure: { _ in }
         )
     }
 
     private func savedMasks(_ context: ModelContext) throws -> [UInt32: UInt16] {
-        Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) })
+        Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<RegionBlock>()).map { ($0.physicalID, $0.mask) })
     }
 
     private func summary(_ outcome: BlockMatchingActor.Outcome) -> WalkedSummary? {
@@ -57,7 +57,7 @@ struct BlockMatchingActorTests {
         _ = await refreshed.catchUp()
         _ = await refreshed.catchUp()
         #expect(await refreshed.rebuildCount == 1)
-        #expect(try container.mainContext.fetch(FetchDescriptor<WalkedMatchState>()).map(\.datasetStamp) == [2])
+        #expect(try container.mainContext.fetch(FetchDescriptor<RegionMatchState>()).map(\.datasetStamp) == [2])
     }
 
     /// protects: an unmatched fix older than the newest matched one (a late
@@ -130,8 +130,8 @@ struct BlockMatchingActorTests {
             return
         }
         let context = ModelContext(container)
-        #expect(try context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
-        #expect(try context.fetchCount(FetchDescriptor<WalkedMatchState>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<RegionMatchState>()) == 0)
         #expect(try context.fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { $0.isMatched })) == 0)
     }
 
@@ -158,7 +158,7 @@ struct BlockMatchingActorTests {
         let actor = BlockMatchingActor(
             container: container,
             activityProvider: FakeMotionProvider(),
-            loadGrid: { F.cornerGrid() },
+            loadGrid: { _ in F.cornerGrid() },
             onGridLoadFailure: { _ in },
             willCommit: { try hook.fire($0) }
         )
@@ -191,15 +191,15 @@ struct BlockMatchingActorTests {
                 Issue.record("expected the pass to be cancelled, got \(outcome)")
                 return
             }
-            #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
-            #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedMatchState>()) == 0)
+            #expect(try ModelContext(container).fetchCount(FetchDescriptor<RegionBlock>()) == 0)
+            #expect(try ModelContext(container).fetchCount(FetchDescriptor<RegionMatchState>()) == 0)
         }
 
         _ = await actor.clearCache()
 
         let context = ModelContext(container)
-        #expect(try context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
-        #expect(try context.fetchCount(FetchDescriptor<WalkedMatchState>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<RegionMatchState>()) == 0)
         #expect(try context.fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { $0.recordedAt <= tapTime })) == 0)
         let remaining = try context.fetch(FetchDescriptor<WalkedPoint>())
         #expect(Set(remaining.map(\.id)) == Set(afterTap.map(\.id)))
@@ -218,28 +218,28 @@ struct BlockMatchingActorTests {
     /// no_claim: the sheet's copy (#108 PR 2).
     @Test func progressMath() {
         let grid = StreetGrid(segments: [
-            F.segment(1, [(0, 0), (100, 0)], borough: .manhattan),
-            F.segment(2, [(0, 100), (100, 100)], borough: .manhattan),
-            F.segment(3, [(0, 200), (100, 200)], borough: .queens)
+            F.segment(1, [(0, 0), (100, 0)], area: .manhattan),
+            F.segment(2, [(0, 100), (100, 100)], area: .manhattan),
+            F.segment(3, [(0, 200), (100, 200)], area: .queens)
         ])
-        let summary = WalkedSummary(masks: [1: 0b11_1111, 2: 0b1_1111, 3: 0x3FF, 99: 0x3FF], grid: grid)
+        let summary = WalkedSummary(masks: [1: 0b11_1111, 2: 0b1_1111, 3: 0x3FF, 99: 0x3FF], grid: grid, region: .newYorkCity)
         #expect(summary.walkedIDs == [1, 3])
-        #expect(summary.progress.map(\.borough) == Borough.displayOrder)
-        #expect(summary.progress.first { $0.borough == .manhattan } == BoroughProgress(borough: .manhattan, walked: 1, total: 2))
-        #expect(summary.progress.first { $0.borough == .queens }?.walked == 1)
+        #expect(summary.progress.map(\.area) == Region.newYorkCity.areas)
+        #expect(summary.progress.first { $0.area == .manhattan } == AreaProgress(area: .manhattan, walked: 1, total: 2))
+        #expect(summary.progress.first { $0.area == .queens }?.walked == 1)
         #expect(summary.citywide.walked == 2 && summary.citywide.total == 3)
 
         // #213: zero, under 0.1%, tenths under 10%, whole from 10%, all floored.
-        #expect(BoroughProgress.percent(walked: 0, total: 9_300) == .zero)
-        #expect(BoroughProgress.percent(walked: 1, total: 9_300) == .lessThanTenth)
-        #expect(BoroughProgress.percent(walked: 9, total: 9_300) == .lessThanTenth)
-        #expect(BoroughProgress.percent(walked: 10, total: 9_300) == .tenths(1))
-        #expect(BoroughProgress.percent(walked: 412, total: 9_300) == .tenths(44))
-        #expect(BoroughProgress.percent(walked: 929, total: 9_300) == .tenths(99))
-        #expect(BoroughProgress.percent(walked: 930, total: 9_300) == .whole(10))
-        #expect(BoroughProgress.percent(walked: 9_299, total: 9_300) == .whole(99))
-        #expect(BoroughProgress.percent(walked: 9_300, total: 9_300) == .whole(100))
-        #expect(BoroughProgress.percent(walked: 0, total: 0) == .zero)
+        #expect(AreaProgress.percent(walked: 0, total: 9_300) == .zero)
+        #expect(AreaProgress.percent(walked: 1, total: 9_300) == .lessThanTenth)
+        #expect(AreaProgress.percent(walked: 9, total: 9_300) == .lessThanTenth)
+        #expect(AreaProgress.percent(walked: 10, total: 9_300) == .tenths(1))
+        #expect(AreaProgress.percent(walked: 412, total: 9_300) == .tenths(44))
+        #expect(AreaProgress.percent(walked: 929, total: 9_300) == .tenths(99))
+        #expect(AreaProgress.percent(walked: 930, total: 9_300) == .whole(10))
+        #expect(AreaProgress.percent(walked: 9_299, total: 9_300) == .whole(99))
+        #expect(AreaProgress.percent(walked: 9_300, total: 9_300) == .whole(100))
+        #expect(AreaProgress.percent(walked: 0, total: 0) == .zero)
     }
 }
 

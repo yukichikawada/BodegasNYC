@@ -162,18 +162,18 @@ nonisolated extension AppCopy {
     }
 
     private static func shortMonth(_ day: WalkedDayKey) -> String {
-        day.noon.formatted(sharedWalkDateStyle.month(.abbreviated))
+        day.noon(in: walkZone).formatted(sharedWalkDateStyle.month(.abbreviated))
     }
 
     private static func longMonth(_ day: WalkedDayKey) -> String {
-        day.noon.formatted(sharedWalkDateStyle.month(.wide))
+        day.noon(in: walkZone).formatted(sharedWalkDateStyle.month(.wide))
     }
 
     private static var sharedWalkDateStyle: Date.FormatStyle {
         Date.FormatStyle(
             locale: Locale(identifier: "en_US"),
-            calendar: WalkedDayKey.calendar,
-            timeZone: WalkedDayKey.timeZone
+            calendar: WalkedDayKey.calendar(in: walkZone),
+            timeZone: walkZone
         )
     }
 }

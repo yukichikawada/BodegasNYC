@@ -58,7 +58,7 @@ struct WalkHistoryImportViewModelTests {
             ),
             userDefaults: defaults,
             motion: motion,
-            matcher: BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { F.cornerGrid() }),
+            matcher: BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { _ in F.cornerGrid() }),
             announce: { _ in },
             telemetry: Telemetry(sinks: [sink], userDefaults: defaults),
             historyTransfer: WalkHistoryTransfer(container: container, willSaveImport: willSaveImport)

@@ -271,7 +271,7 @@ struct WalkRecapTests {
 
     /// A New York wall-clock instant.
     static func newYork(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
-        WalkedDayKey.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+        WalkedDayKey.calendar(in: .newYork).date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
     }
 
     /// protects=AC 5 and E6: only bodegas whose unwrapped creator is the
@@ -314,8 +314,8 @@ struct WalkRecapTests {
     /// Nov 1, New York time, across the DST change; fails_when=the window is
     /// calendar midnight or UTC; no_claim=none beyond protects.
     @Test func aMonthsInstantsStartAtFourAM() {
-        #expect(Self.october.interval.start == Self.newYork(10, 1, 4))
-        #expect(Self.october.interval.end == Self.newYork(11, 1, 4))
+        #expect(Self.october.interval(in: .newYork).start == Self.newYork(10, 1, 4))
+        #expect(Self.october.interval(in: .newYork).end == Self.newYork(11, 1, 4))
         #expect(Self.october.dayCount == 31 && RecapMonth(year: 2028, month: 2).dayCount == 29)
         #expect(RecapMonth(year: 2026, month: 12).next == RecapMonth(year: 2027, month: 1))
         #expect(RecapMonth(year: 2027, month: 1).previous == RecapMonth(year: 2026, month: 12))

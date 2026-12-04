@@ -72,15 +72,18 @@ nonisolated extension WalkedBlockStore {
             plan.snapshots,
             found: evidence,
             now: now(),
-            window: WalkedEstimate.askableWindow(for: plan.kind)
+            window: WalkedEstimate.askableWindow(for: plan.kind),
+            in: region.timeZone
         )
     }
 
     /// Stages the match state: the bundle's stamp, and after a rebuild or
     /// backfill the day index version and the estimate (eng E2).
     func stageState(_ kind: WalkedPassKind, estimatedThroughDay: WalkedDayKey?, in context: ModelContext) throws {
-        let state = try context.fetch(FetchDescriptor<WalkedMatchState>()).first ?? {
-            let inserted = WalkedMatchState(datasetStamp: grid.datasetStamp)
+        let state = try fetchState(context) ?? {
+            let inserted = RegionMatchState(
+                region: region.id, datasetStamp: Int(grid.datasetStamp), dayIndexVersion: 0, estimatedThroughDay: nil
+            )
             context.insert(inserted)
             return inserted
         }()
@@ -97,7 +100,7 @@ nonisolated extension WalkedBlockStore {
         in context: ModelContext
     ) throws -> DayWrite {
         var remaining = days.mapValues(\.masks)
-        for row in try context.fetch(FetchDescriptor<WalkedDayBlock>()) {
+        for row in try fetchDayBlocks(context) {
             if let mask = remaining[row.dayKey]?.removeValue(forKey: row.physicalID) {
                 if row.mask != mask { row.mask = mask }
             } else {
@@ -106,11 +109,13 @@ nonisolated extension WalkedBlockStore {
         }
         for (day, masks) in remaining {
             for (physicalID, mask) in masks {
-                context.insert(WalkedDayBlock(day: day, physicalID: physicalID, mask: mask))
+                context.insert(
+                    RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: physicalID, mask: mask)
+                )
             }
         }
         var meters = days.mapValues(\.meters)
-        for row in try context.fetch(FetchDescriptor<WalkedDay>()) {
+        for row in try fetchDays(context) {
             if let value = meters.removeValue(forKey: row.dayKey) {
                 if row.meters != value { row.meters = value }
             } else {
@@ -118,7 +123,7 @@ nonisolated extension WalkedBlockStore {
             }
         }
         for (day, value) in meters {
-            context.insert(WalkedDay(day: day, meters: value))
+            context.insert(RegionDay(region: region.id, mode: mode, day: day, meters: value))
         }
         return .replaced(days)
     }
@@ -132,9 +137,7 @@ nonisolated extension WalkedBlockStore {
         guard !days.isEmpty else { return .merged([:]) }
         let touched = days.keys.map(\.value)
         var remaining = days.mapValues(\.masks)
-        let rows = try context.fetch(
-            FetchDescriptor<WalkedDayBlock>(predicate: #Predicate { touched.contains($0.day) })
-        )
+        let rows = try fetchDayBlocks(context, days: touched)
         for row in rows {
             guard let bits = remaining[row.dayKey]?.removeValue(forKey: row.physicalID) else { continue }
             let merged = row.mask | bits
@@ -142,15 +145,17 @@ nonisolated extension WalkedBlockStore {
         }
         for (day, masks) in remaining {
             for (physicalID, mask) in masks {
-                context.insert(WalkedDayBlock(day: day, physicalID: physicalID, mask: mask))
+                context.insert(
+                    RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: physicalID, mask: mask)
+                )
             }
         }
         var meters = days.mapValues(\.meters)
-        for row in try context.fetch(FetchDescriptor<WalkedDay>(predicate: #Predicate { touched.contains($0.day) })) {
+        for row in try fetchDays(context, days: touched) {
             if let added = meters.removeValue(forKey: row.dayKey) { row.meters += added }
         }
         for (day, value) in meters {
-            context.insert(WalkedDay(day: day, meters: value))
+            context.insert(RegionDay(region: region.id, mode: mode, day: day, meters: value))
         }
         return .merged(days)
     }
@@ -164,7 +169,7 @@ nonisolated extension WalkedBlockStore {
         in context: ModelContext
     ) throws -> [WalkedDayKey: BlockMatcher.DayDelta] {
         var saved: [UInt32: UInt16] = [:]
-        for block in try context.fetch(FetchDescriptor<WalkedBlock>()) {
+        for block in try fetchBlocks(context) {
             saved[block.physicalID] = block.mask
         }
         return days.mapValues { delta in
@@ -232,8 +237,9 @@ nonisolated extension WalkedBlockStore {
     }
 
     private func loadDays() throws -> WalkedDayRows? {
+        try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
-        guard let state = try context.fetch(FetchDescriptor<WalkedMatchState>()).first else {
+        guard let state = try fetchState(context) else {
             // Nothing matched yet, or just cleared: no rows to read.
             isDayIndexCurrent = true
             return WalkedDayRows()
@@ -244,10 +250,10 @@ nonisolated extension WalkedBlockStore {
         }
         isDayIndexCurrent = true
         var rows = WalkedDayRows(estimatedThroughDay: state.estimatedThroughDay.map(WalkedDayKey.init(value:)))
-        for row in try context.fetch(FetchDescriptor<WalkedDayBlock>()) {
+        for row in try fetchDayBlocks(context) {
             rows.masks[row.dayKey, default: [:]][row.physicalID] = row.mask
         }
-        for day in try context.fetch(FetchDescriptor<WalkedDay>()) {
+        for day in try fetchDays(context) {
             rows.meters[day.dayKey] = day.meters
         }
         return rows

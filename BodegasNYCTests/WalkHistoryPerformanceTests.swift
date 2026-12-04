@@ -52,7 +52,7 @@ final class WalkHistoryPerformanceTests: XCTestCase {
 
     func testExportOfOneHundredThousandFixesBudget() async throws {
         try skipUnlessMeasurable()
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let walk = WalkedBlocksPerformanceTests.manhattanWalk(fixes: 100_000, grid: grid)
         let container = try makeInMemoryModelContainer()
         try StreetFixtures.seed(walk, in: container.mainContext)
@@ -123,7 +123,7 @@ final class WalkHistoryPerformanceTests: XCTestCase {
     /// median under 5 s in Release (60 s opted-in Debug).
     func testImportOfOneHundredThousandFixesBudget() async throws {
         try skipUnlessMeasurable()
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let url = try Self.writeFile(Self.fileFixes(100_000, grid: grid))
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         var times: [Duration] = []
@@ -150,7 +150,7 @@ final class WalkHistoryPerformanceTests: XCTestCase {
     /// import.
     func testExportAndImportAtTheCap() async throws {
         try skipUnlessMeasurable()
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let sizes = ProcessInfo.processInfo.environment["BODEGAS_IMPORT_SIZES"]?
             .split(separator: ",").compactMap { Int($0) } ?? [WalkHistoryFile.maxFixCount]
         let clock = ContinuousClock()

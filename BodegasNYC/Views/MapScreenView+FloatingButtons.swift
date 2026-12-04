@@ -114,7 +114,7 @@ extension MapScreenView {
                 RewindMapButton(isSelected: streetsWalkedViewModel.isRewindOpen) { rewindCommands?.toggle() }
             }
             if placement.showsStreetsWalked, let streetsWalkedViewModel {
-                StreetsWalkedMapButton(face: streetsWalkedViewModel.mapButtonFace(scope: floatingButtonScope.borough)) {
+                StreetsWalkedMapButton(face: streetsWalkedViewModel.mapButtonFace(scope: floatingButtonScope.area)) {
                     streetsButtonTapped($0)
                 }
                 .accessibilityFocused($isStreetsWalkedButtonFocused)
@@ -144,7 +144,7 @@ extension MapScreenView {
     /// The mask arrived (eng R6): the scope is recomputed for the last
     /// settle unless the camera is moving.
     func maskDidArrive() {
-        guard let mask = streetsWalkedViewModel?.boroughMask else { return }
+        guard let mask = streetsWalkedViewModel?.areaMask else { return }
         floatingButtonScope.maskDidArrive(mask, isCameraMoving: isCameraMoving)
     }
 }

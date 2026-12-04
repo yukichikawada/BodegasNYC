@@ -141,12 +141,12 @@ struct BlockMatcherTests {
     @Test func rideIntervalsSpanUntilTheNextEntry() {
         let t0 = F.baseDate
         let samples = [
-            CoreMotionActivityProvider.Sample(startDate: t0, isRide: false),
-            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(60), isRide: true),
-            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(300), isRide: false),
-            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(400), isRide: true)
+            CoreMotionActivityProvider.Sample(startDate: t0, ride: nil),
+            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(60), ride: .automotive),
+            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(300), ride: nil),
+            CoreMotionActivityProvider.Sample(startDate: t0.addingTimeInterval(400), ride: .automotive)
         ]
-        let intervals = CoreMotionActivityProvider.rideIntervals(samples, until: t0.addingTimeInterval(500))
+        let intervals = CoreMotionActivityProvider.rides(samples, until: t0.addingTimeInterval(500)).map(\.interval)
         #expect(intervals == [
             DateInterval(start: t0.addingTimeInterval(60), end: t0.addingTimeInterval(300)),
             DateInterval(start: t0.addingTimeInterval(400), end: t0.addingTimeInterval(500))

@@ -35,7 +35,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
 
     private static func seededHistory() throws -> (container: ModelContainer, grid: StreetGrid, walk: [WalkedPointSnapshot]) {
         if let seeded { return seeded }
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let walk = manhattanWalk(fixes: 100_000, grid: grid)
         let container = try makeInMemoryModelContainer()
         try StreetFixtures.seed(walk, in: container.mainContext)
@@ -52,7 +52,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
         var index = 0
         while walk.count < fixes {
             defer { index = (index + 1) % grid.segmentCount }
-            guard grid.borough(for: index) == .manhattan else { continue }
+            guard grid.areaCode(for: index) == Area.manhattan.code else { continue }
             let line = grid.polyline(for: index)
             for (start, end) in zip(line, line.dropFirst()) {
                 let meters = BlockMatcher.distance(start, end)
@@ -111,7 +111,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
         let clock = ContinuousClock()
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
             let start = clock.now
-            let grid = try? StreetGrid.loadBundled()
+            let grid = try? StreetGrid.load(.newYorkCity)
             times.append(clock.now - start)
             XCTAssertNotNil(grid)
         }
@@ -122,13 +122,13 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     func testFullRebuildOfOneHundredThousandFixesBudget() throws {
         try skipUnlessMeasurable()
         let (container, grid, _) = try Self.seededHistory()
-        let store = WalkedBlockStore(container: container, grid: grid)
+        let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
         var times: [Duration] = []
         let clock = ContinuousClock()
         measure(metrics: [XCTClockMetric()], options: manualOptions) {
             // A new dataset stamp: drop the saved one so the next pass rebuilds.
             let context = ModelContext(container)
-            for state in (try? context.fetch(FetchDescriptor<WalkedMatchState>())) ?? [] {
+            for state in (try? context.fetch(FetchDescriptor<RegionMatchState>())) ?? [] {
                 context.delete(state)
             }
             try? context.save()
@@ -161,7 +161,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     func testHistoryLoadBudget() throws {
         try skipUnlessMeasurable()
         let (container, grid, _) = try Self.seededHistory()
-        let warm = WalkedBlockStore(container: container, grid: grid)
+        let warm = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
         if let plan = try warm.plan() {
             try warm.apply(plan, activity: .unavailable) { true }
         }
@@ -170,7 +170,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
         var dayCount = 0
         let clock = ContinuousClock()
         measure(metrics: [XCTClockMetric()], options: manualOptions) {
-            let store = WalkedBlockStore(container: container, grid: grid)
+            let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
             startMeasuring()
             var start = clock.now
             let history = try? store.history()
@@ -233,13 +233,13 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     /// redraw of the new runs; building the prefix, once per history version.
     func testRewindDayChangeBudget() throws {
         try skipUnlessMeasurable()
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let history = Self.rewindHistory(grid: grid, days: 365, blocks: 5_000)
         XCTAssertEqual(history.cumulative.last?.count, 5_000)
         let prefix = WalkRewindPrefix(history: history)
-        let today = try XCTUnwrap(history.days.last?.day).advanced(by: 1)
+        let today = try XCTUnwrap(history.days.last?.day).advanced(by: 1, in: .newYork)
         let range = try XCTUnwrap(WalkRewind(history: history, today: today))
-        let yesterday = today.advanced(by: -1)
+        let yesterday = today.advanced(by: -1, in: .newYork)
         var times: [Duration] = []
         var layer = WalkRewindLayer.empty(yesterday)
         let clock = ContinuousClock()
@@ -265,7 +265,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     static func rewindHistory(grid: StreetGrid, days: Int, blocks: Int) -> WalkedHistory {
         var ids: [UInt32] = []
         var seen: Set<UInt32> = []
-        for index in 0 ..< grid.segmentCount where ids.count < blocks && grid.borough(for: index) == .manhattan {
+        for index in 0 ..< grid.segmentCount where ids.count < blocks && grid.areaCode(for: index) == Area.manhattan.code {
             let id = grid.physicalIDs[index]
             if seen.insert(id).inserted { ids.append(id) }
         }
@@ -289,7 +289,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
     /// pass and the plan alone.
     private func measureIncrementalPasses(freshStoreEachPass: Bool) throws -> (passes: [Duration], plans: [Duration]) {
         let (container, grid, _) = try Self.seededHistory()
-        var store = WalkedBlockStore(container: container, grid: grid)
+        var store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
         if let plan = try store.plan() {
             try store.apply(plan, activity: .unavailable) { true }
         }
@@ -310,7 +310,7 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
                 )
             }
             try? StreetFixtures.seed(fixes, in: container.mainContext)
-            if freshStoreEachPass { store = WalkedBlockStore(container: container, grid: grid) }
+            if freshStoreEachPass { store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity) }
             startMeasuring()
             let start = clock.now
             do {

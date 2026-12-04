@@ -46,7 +46,7 @@ nonisolated extension WalkedBlockStore {
     /// mark every day up to the newest unknown fix an estimate, including
     /// recent days CoreMotion could still answer for (#192 eng E4). Only a
     /// store that never had day rows (version 0) uses that rule.
-    func backfillPlan(_ context: ModelContext, state: WalkedMatchState) throws -> Plan {
+    func backfillPlan(_ context: ModelContext, state: RegionMatchState) throws -> Plan {
         let matched = Self.ordered(try fetchPaged(context, predicate: #Predicate { $0.isMatched == true }))
         return Plan(
             kind: .backfill,

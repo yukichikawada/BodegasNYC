@@ -93,7 +93,7 @@ struct WalkHistoryTransferTests {
         let exportedAt = Self.base.addingTimeInterval(200)
         let export = try await transfer.export(through: tapTime, now: exportedAt)
 
-        let name = WalkHistoryFile.fileName(exportedAt: exportedAt, part: 1, of: 1)
+        let name = WalkHistoryFile.fileName(exportedAt: exportedAt, part: 1, of: 1, in: .newYork)
         #expect(export.files.map(\.lastPathComponent) == [name])
         #expect(export.fixCount == expected.count)
         #expect(try Self.read(export) == expected)
@@ -116,7 +116,7 @@ struct WalkHistoryTransferTests {
 
         let export = try await transfer.export(through: tapTime, now: Self.base)
         #expect(export.files.map(\.lastPathComponent) == (1 ... 3).map {
-            WalkHistoryFile.fileName(exportedAt: Self.base, part: $0, of: 3)
+            WalkHistoryFile.fileName(exportedAt: Self.base, part: $0, of: 3, in: .newYork)
         })
         let parts = try export.files.map { try WalkHistoryFile.decode(Data(contentsOf: $0)).fixes }
         #expect(parts.map(\.count) == [3, 3, 1])

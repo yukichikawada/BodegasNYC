@@ -31,10 +31,10 @@ nonisolated struct RecapMonth: Hashable, Comparable, Sendable, CustomStringConve
     var dayCount: Int { next.first.dayNumber - first.dayNumber }
     var last: WalkedDayKey { first.advancedNumerically(by: dayCount - 1) }
 
-    /// 4 a.m. on the 1st to 4 a.m. on the next month's 1st, New York time
+    /// 4 a.m. on the 1st to 4 a.m. on the next month's 1st, in `timeZone`
     /// (eng E6: the window a bodega's `created_at` is judged in).
-    var interval: DateInterval {
-        DateInterval(start: first.interval.start, end: next.first.interval.start)
+    func interval(in timeZone: TimeZone) -> DateInterval {
+        DateInterval(start: first.interval(in: timeZone).start, end: next.first.interval(in: timeZone).start)
     }
 
     /// `yyyy-MM`.

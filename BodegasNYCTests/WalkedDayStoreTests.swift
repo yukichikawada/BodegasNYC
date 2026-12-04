@@ -47,7 +47,7 @@ struct WalkedDayStoreTests {
     }
 
     private func savedMasks(_ container: ModelContainer) throws -> [UInt32: UInt16] {
-        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) })
+        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<RegionBlock>()).map { ($0.physicalID, $0.mask) })
     }
 
     private struct DayRow: Hashable {
@@ -57,11 +57,11 @@ struct WalkedDayStoreTests {
     }
 
     private func dayRows(_ container: ModelContainer) throws -> Set<DayRow> {
-        Set(try ModelContext(container).fetch(FetchDescriptor<WalkedDayBlock>()).map { DayRow(day: $0.day, id: $0.physicalID, mask: $0.mask) })
+        Set(try ModelContext(container).fetch(FetchDescriptor<RegionDayBlock>()).map { DayRow(day: $0.day, id: $0.physicalID, mask: $0.mask) })
     }
 
     private func dayMeters(_ container: ModelContainer) throws -> [Int: Double] {
-        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedDay>()).map { ($0.day, $0.meters) })
+        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<RegionDay>()).map { ($0.day, $0.meters) })
     }
 
     private struct StateValues: Equatable {
@@ -70,12 +70,32 @@ struct WalkedDayStoreTests {
     }
 
     private func state(_ container: ModelContainer) throws -> StateValues? {
-        try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).first.map {
+        try ModelContext(container).fetch(FetchDescriptor<RegionMatchState>()).first.map {
             StateValues(dayIndexVersion: $0.dayIndexVersion, estimatedThroughDay: $0.estimatedThroughDay)
         }
     }
 
     private func setMask(_ mask: UInt16, of physicalID: UInt32, in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let block = try #require(try context.fetch(FetchDescriptor<RegionBlock>()).first { $0.physicalID == physicalID })
+        block.mask = mask
+        try context.save()
+    }
+
+    // A fixture store as it was written: its legacy rows, which the store
+    // copies into the region-keyed tables before its first read (#249 E1).
+
+    private func legacyMasks(_ container: ModelContainer) throws -> [UInt32: UInt16] {
+        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) })
+    }
+
+    private func legacyState(_ container: ModelContainer) throws -> StateValues? {
+        try ModelContext(container).fetch(FetchDescriptor<WalkedMatchState>()).first.map {
+            StateValues(dayIndexVersion: $0.dayIndexVersion, estimatedThroughDay: $0.estimatedThroughDay)
+        }
+    }
+
+    private func setLegacyMask(_ mask: UInt16, of physicalID: UInt32, in container: ModelContainer) throws {
         let context = ModelContext(container)
         let block = try #require(try context.fetch(FetchDescriptor<WalkedBlock>()).first { $0.physicalID == physicalID })
         block.mask = mask
@@ -112,9 +132,9 @@ struct WalkedDayStoreTests {
     /// day index version 0.
     private func rewindToBeforeDays(_ container: ModelContainer) throws {
         let context = ModelContext(container)
-        for row in try context.fetch(FetchDescriptor<WalkedDayBlock>()) { context.delete(row) }
-        for day in try context.fetch(FetchDescriptor<WalkedDay>()) { context.delete(day) }
-        for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
+        for row in try context.fetch(FetchDescriptor<RegionDayBlock>()) { context.delete(row) }
+        for day in try context.fetch(FetchDescriptor<RegionDay>()) { context.delete(day) }
+        for state in try context.fetch(FetchDescriptor<RegionMatchState>()) {
             state.dayIndexVersion = 0
             state.estimatedThroughDay = nil
         }
@@ -140,10 +160,10 @@ struct WalkedDayStoreTests {
         let history = Self.dwellHistory
         let whole = try makeInMemoryModelContainer()
         try F.seed(history, in: whole.mainContext)
-        #expect(try pass(WalkedBlockStore(container: whole, grid: F.cornerGrid())) == .rebuild)
+        #expect(try pass(WalkedBlockStore(container: whole, grid: F.cornerGrid(), region: .newYorkCity)) == .rebuild)
 
         let batched = try makeInMemoryModelContainer()
-        let store = WalkedBlockStore(container: batched, grid: F.cornerGrid())
+        let store = WalkedBlockStore(container: batched, grid: F.cornerGrid(), region: .newYorkCity)
         var start = 0
         while start < history.count {
             let end = min(start + batchSize, history.count)
@@ -164,7 +184,7 @@ struct WalkedDayStoreTests {
         try expectTotalsAreTheOROfTheDaysWhenSavedIsASubsetOfARematch(whole, "rebuild")
 
         // A data refresh rebuilds the batched store: same rows again.
-        _ = try pass(WalkedBlockStore(container: batched, grid: F.cornerGrid(stamp: 2)))
+        _ = try pass(WalkedBlockStore(container: batched, grid: F.cornerGrid(stamp: 2), region: .newYorkCity))
         #expect(try dayRows(batched) == dayRows(whole))
         try expectTotalsAreTheOROfTheDaysWhenSavedIsASubsetOfARematch(batched, "rebuild after batches")
         #expect(try state(batched)?.dayIndexVersion == WalkedBlockStore.dayIndexVersion)
@@ -180,7 +200,7 @@ struct WalkedDayStoreTests {
     /// no_claim: the meters that follow (the batch test above).
     @Test func anIncrementalPlanLeadsWithFiveMinutesOfMatchedFixes() throws {
         let container = try makeInMemoryModelContainer()
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid())
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity)
         func fix(_ seconds: TimeInterval, x: Double = 50) -> WalkedPointSnapshot {
             WalkedPointSnapshot(coordinate: F.coordinate(x: x, y: 0), recordedAt: Self.monday.addingTimeInterval(seconds))
         }
@@ -240,10 +260,10 @@ struct WalkedDayStoreTests {
     func aVersionOneStoreBackfillsOnceAndKeepsItsEstimate(saved: Int?) throws {
         let container = try makeInMemoryModelContainer()
         try F.seed(Self.history, in: container.mainContext)
-        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid()))
+        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity))
         let context = ModelContext(container)
-        for day in try context.fetch(FetchDescriptor<WalkedDay>()) { day.meters = 12_345 }
-        for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
+        for day in try context.fetch(FetchDescriptor<RegionDay>()) { day.meters = 12_345 }
+        for state in try context.fetch(FetchDescriptor<RegionMatchState>()) {
             state.dayIndexVersion = 1
             state.estimatedThroughDay = saved
         }
@@ -252,13 +272,13 @@ struct WalkedDayStoreTests {
         let rows = try dayRows(container)
 
         let dayAfter = Self.thursday.addingTimeInterval(86_400)
-        #expect(WalkedEstimate.throughDay(Self.history, found: [:], now: dayAfter, window: 0) == WalkedDayKey(value: 20270121))
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { dayAfter })
+        #expect(WalkedEstimate.throughDay(Self.history, found: [:], now: dayAfter, window: 0, in: .newYork) == WalkedDayKey(value: 20270121))
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { dayAfter })
         #expect(try pass(store) == .backfill)
         #expect(store.backfillCount == 1 && store.rebuildCount == 0)
         #expect(try savedMasks(container) == masks)
         #expect(try dayRows(container) == rows)
-        let fresh = BlockMatcher.matchByDay(Self.history, grid: F.cornerGrid()).days
+        let fresh = BlockMatcher.matchByDay(Self.history, grid: F.cornerGrid(), timeZone: .newYork).days
         let meters = try dayMeters(container)
         #expect(Set(meters.keys) == Set(fresh.keys.map(\.value)))
         for (day, delta) in fresh {
@@ -267,7 +287,7 @@ struct WalkedDayStoreTests {
         #expect(try state(container) == StateValues(dayIndexVersion: WalkedBlockStore.dayIndexVersion, estimatedThroughDay: saved))
         #expect(store.days?.estimatedThroughDay == saved.map(WalkedDayKey.init(value:)))
         #expect(try pass(store) == nil)
-        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { dayAfter }).plan() == nil)
+        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { dayAfter }).plan() == nil)
     }
 
     /// protects: #192 AC 8 and 9 on a real version 1 file
@@ -288,27 +308,27 @@ struct WalkedDayStoreTests {
         try FileManager.default.copyItem(at: bundled, to: copy)
 
         let container = try ModelContainer(for: Schema(StreetsWalkedSchema.models), configurations: ModelConfiguration(url: copy))
-        #expect(try state(container) == StateValues(dayIndexVersion: 1, estimatedThroughDay: nil))
-        let masks = try savedMasks(container)
+        #expect(try legacyState(container) == StateValues(dayIndexVersion: 1, estimatedThroughDay: nil))
+        let masks = try legacyMasks(container)
         #expect(masks == [100: 510, 200: 2, 201: 510])
         let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>())
             .map(WalkedBlockStore.snapshot).sorted(by: WalkedPointSnapshot.sortsBefore)
         let later = F.baseDate.addingTimeInterval(86_400 * 30)
-        #expect(WalkedEstimate.throughDay(points, found: [:], now: later, window: 0) != nil)
+        #expect(WalkedEstimate.throughDay(points, found: [:], now: later, window: 0, in: .newYork) != nil)
 
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { later })
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { later })
         #expect(try pass(store) == .backfill)
         #expect(try pass(store) == nil)
         #expect(store.backfillCount == 1 && store.rebuildCount == 0)
         #expect(try savedMasks(container) == masks)
         #expect(try state(container) == StateValues(dayIndexVersion: WalkedBlockStore.dayIndexVersion, estimatedThroughDay: nil))
-        let fresh = BlockMatcher.matchByDay(points, grid: F.cornerGrid()).days
+        let fresh = BlockMatcher.matchByDay(points, grid: F.cornerGrid(), timeZone: .newYork).days
         let meters = try dayMeters(container)
         #expect(Set(meters.keys) == Set(fresh.keys.map(\.value)))
         for (day, delta) in fresh {
             #expect(abs((meters[day.value] ?? -1) - delta.meters) < 0.001, "day \(day.value)")
         }
-        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { later }).plan() == nil)
+        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { later }).plan() == nil)
     }
 
     // MARK: Backfill (AC 1, eng A1)
@@ -324,7 +344,7 @@ struct WalkedDayStoreTests {
     @Test func aBackfillLeavesEveryMaskAsSavedAndClampsTheDays() throws {
         let container = try makeInMemoryModelContainer()
         try F.seed(Self.history, in: container.mainContext)
-        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid()))
+        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity))
         try rewindToBeforeDays(container)
         // A saved mask smaller than a fresh match (tenths 1 to 9; tenth 0
         // snaps to cross street 200): 6 of block 100's tenths.
@@ -334,7 +354,7 @@ struct WalkedDayStoreTests {
         // A day after the last walk: under 7 days, but the backfill asks no
         // CoreMotion, so its newest unknown day is still an estimate.
         let dayAfter = Self.thursday.addingTimeInterval(86_400)
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { dayAfter })
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { dayAfter })
         #expect(try pass(store) == .backfill)
         #expect(store.rebuildCount == 0 && store.backfillCount == 1)
         #expect(try state(container)?.estimatedThroughDay == 20270121)
@@ -347,7 +367,7 @@ struct WalkedDayStoreTests {
         try expectTotalsAreTheOROfTheDaysWhenSavedIsASubsetOfARematch(container, "backfill")
         #expect(try state(container)?.dayIndexVersion == WalkedBlockStore.dayIndexVersion)
         #expect(try store.plan() == nil)
-        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid()).plan() == nil)
+        #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity).plan() == nil)
     }
 
     /// protects: the backfill's honest outcome when a saved mask holds a
@@ -363,7 +383,7 @@ struct WalkedDayStoreTests {
     @Test func aSavedBitNoRematchGivesStaysInTheTotalsOnly() throws {
         let container = try makeInMemoryModelContainer()
         try F.seed(Self.history, in: container.mainContext)
-        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid()))
+        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity))
         // Block 100's tenth 0 always snaps to cross street 200, so no
         // re-match gives it; a saved mask with it set is a leftover.
         let rematch = try #require(try savedMasks(container)[100])
@@ -372,7 +392,7 @@ struct WalkedDayStoreTests {
         try setMask(rematch | 1, of: 100, in: container)
         let before = try savedMasks(container)
 
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid())
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity)
         #expect(try pass(store) == .backfill)
         #expect(try savedMasks(container) == before)
         let union = try dayUnion(container)
@@ -394,18 +414,18 @@ struct WalkedDayStoreTests {
         let container = try makeInMemoryModelContainer()
         // Monday's two walks are 11 + 8 fixes.
         let monday = Array(Self.history.prefix(19))
-        #expect(monday.allSatisfy { WalkedDayKey(date: $0.recordedAt) == WalkedDayKey(value: 20270118) })
+        #expect(monday.allSatisfy { WalkedDayKey(date: $0.recordedAt, in: .newYork) == WalkedDayKey(value: 20270118) })
         try F.seed(monday, in: container.mainContext)
-        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid()))
+        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity))
         try rewindToBeforeDays(container)
         try F.seed(Array(Self.history.dropFirst(19)), in: container.mainContext)
 
-        let probe = WalkedBlockStore(container: container, grid: F.cornerGrid())
+        let probe = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity)
         let plan = try #require(try probe.plan())
         #expect(plan.kind == .backfill)
         #expect(plan.snapshots.count == monday.count && plan.unmatched.isEmpty)
 
-        let actor = BlockMatchingActor(container: container, activityProvider: FakeMotionProvider(), loadGrid: { F.cornerGrid() }, onGridLoadFailure: { _ in })
+        let actor = BlockMatchingActor(container: container, activityProvider: FakeMotionProvider(), loadGrid: { _ in F.cornerGrid() }, onGridLoadFailure: { _ in })
         guard case .updated(let summary, _) = await actor.catchUp() else {
             Issue.record("the pass did not save")
             return
@@ -418,7 +438,7 @@ struct WalkedDayStoreTests {
 
         // Both stale: one rebuild, no backfill.
         try rewindToBeforeDays(container)
-        let refreshed = BlockMatchingActor(container: container, activityProvider: FakeMotionProvider(), loadGrid: { F.cornerGrid(stamp: 2) }, onGridLoadFailure: { _ in })
+        let refreshed = BlockMatchingActor(container: container, activityProvider: FakeMotionProvider(), loadGrid: { _ in F.cornerGrid(stamp: 2) }, onGridLoadFailure: { _ in })
         _ = await refreshed.catchUp()
         #expect(await refreshed.rebuildCount == 1)
         #expect(await refreshed.backfillCount == 0)
@@ -435,13 +455,13 @@ struct WalkedDayStoreTests {
     @Test func aFailedBackfillStillCountsAndRetries() async throws {
         let container = try makeInMemoryModelContainer()
         try F.seed(Self.history, in: container.mainContext)
-        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid()))
+        _ = try pass(WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity))
         try rewindToBeforeDays(container)
         let commits = FailingCommits(failures: 1, at: .beforeCheck)
         let actor = BlockMatchingActor(
             container: container,
             activityProvider: FakeMotionProvider(),
-            loadGrid: { F.cornerGrid() },
+            loadGrid: { _ in F.cornerGrid() },
             onGridLoadFailure: { _ in },
             willCommit: { try commits.attempt($0) }
         )
@@ -484,16 +504,16 @@ struct WalkedDayStoreTests {
         try FileManager.default.copyItem(at: bundled, to: copy)
 
         let container = try ModelContainer(for: Schema(StreetsWalkedSchema.models), configurations: ModelConfiguration(url: copy))
-        #expect(try state(container) == StateValues(dayIndexVersion: 0, estimatedThroughDay: nil))
+        #expect(try legacyState(container) == StateValues(dayIndexVersion: 0, estimatedThroughDay: nil))
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedDayBlock>()) == 0)
-        try setMask(0b11_1111_0000, of: 3, in: container)
-        let before = try savedMasks(container)
+        try setLegacyMask(0b11_1111_0000, of: 3, in: container)
+        let before = try legacyMasks(container)
         #expect(before == [3: 0b11_1111_0000, 5: 1023, 6: 1023, 14: 511, 23: 511, 24: 255])
 
         // Months after the fixture's 2027 walk, so all of it is past 7 days.
         let later = K.newYork(2027, 6, 1, 12)
-        let grid = try StreetGrid.loadBundled()
-        let store = WalkedBlockStore(container: container, grid: grid, now: { later })
+        let grid = try StreetGrid.load(.newYorkCity)
+        let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity, now: { later })
         #expect(try pass(store) == .backfill)
         #expect(try pass(store) == nil)
         #expect(store.rebuildCount == 0 && store.backfillCount == 1)
@@ -502,11 +522,11 @@ struct WalkedDayStoreTests {
         let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>(sortBy: [SortDescriptor(\.recordedAt)]))
         let newest = try #require(points.last)
         #expect(try state(container)?.dayIndexVersion == WalkedBlockStore.dayIndexVersion)
-        #expect(try state(container)?.estimatedThroughDay == WalkedDayKey(date: newest.recordedAt).value)
+        #expect(try state(container)?.estimatedThroughDay == WalkedDayKey(date: newest.recordedAt, in: .newYork).value)
         let history = try #require(try store.history())
-        #expect(history.cumulative.last?.count == WalkedSummary(masks: before, grid: grid).citywide.walked)
+        #expect(history.cumulative.last?.count == WalkedSummary(masks: before, grid: grid, region: .newYorkCity).citywide.walked)
 
-        #expect(try WalkedBlockStore(container: container, grid: grid, now: { later }).plan() == nil)
+        #expect(try WalkedBlockStore(container: container, grid: grid, region: .newYorkCity, now: { later }).plan() == nil)
     }
 
     // MARK: Clear (AC 5)
@@ -529,7 +549,7 @@ struct WalkedDayStoreTests {
         let actor = BlockMatchingActor(
             container: container,
             activityProvider: FakeMotionProvider(),
-            loadGrid: { F.cornerGrid() },
+            loadGrid: { _ in F.cornerGrid() },
             onGridLoadFailure: { _ in },
             willCommit: { try hook.fire($0) }
         )
@@ -546,8 +566,8 @@ struct WalkedDayStoreTests {
         _ = await actor.catchUp()
         _ = await actor.clearCache()
 
-        #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedDayBlock>()) == 0)
-        #expect(try ModelContext(container).fetchCount(FetchDescriptor<WalkedDay>()) == 0)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<RegionDayBlock>()) == 0)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<RegionDay>()) == 0)
         guard case .ready(let cleared) = await actor.history() else {
             Issue.record("history after a clear should be ready and empty")
             return
@@ -574,14 +594,14 @@ struct WalkedDayStoreTests {
     /// no_claim: performance (WalkedBlocksPerformanceTests).
     @Test func historyKeptInMemoryEqualsAFreshLoad() throws {
         let container = try makeInMemoryModelContainer()
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid())
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity)
         try F.seed(Array(Self.history.prefix(11)), in: container.mainContext)
         _ = try pass(store)
         var version = try #require(try store.history()).version
 
         func expectFresh(_ note: Comment) throws -> WalkedHistory {
             let kept = try #require(try store.history())
-            let fresh = try #require(try WalkedBlockStore(container: container, grid: F.cornerGrid()).history())
+            let fresh = try #require(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity).history())
             #expect(kept.days == fresh.days, note)
             #expect(kept.cumulative == fresh.cumulative, note)
             return kept

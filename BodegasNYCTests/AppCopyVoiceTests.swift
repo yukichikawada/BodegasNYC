@@ -145,8 +145,8 @@ struct AppCopyVoiceTests {
                 AppCopy.citywideBlockCount(walked: walked, total: total)
             ] + yourBlocksPlaces.flatMap { borough in
                 [
-                    AppCopy.yourBlocksRowLabel(borough, walked: walked, total: total),
-                    AppCopy.yourBlocksRowLabel(borough, walked: nil, total: nil)
+                    AppCopy.yourBlocksRowLabel(borough, in: .newYorkCity, walked: walked, total: total),
+                    AppCopy.yourBlocksRowLabel(borough, in: .newYorkCity, walked: nil, total: nil)
                 ]
             }
         }
@@ -208,8 +208,8 @@ struct AppCopyVoiceTests {
     static let walkProgressCopy: [CopyString] = {
         let today = WalkedDayKey(value: 20261117)
         let points = [
-            WalkedHistory.CumulativePoint(day: today.advanced(by: -40), count: 1),
-            WalkedHistory.CumulativePoint(day: today.advanced(by: -2), count: 1_204)
+            WalkedHistory.CumulativePoint(day: today.advanced(by: -40, in: .newYork), count: 1),
+            WalkedHistory.CumulativePoint(day: today.advanced(by: -2, in: .newYork), count: 1_204)
         ]
         let history = WalkedHistory(days: [], cumulative: points, estimatedThroughDay: nil, version: 1)
         let progress = WalkProgress(history: history, citywideWalked: 1_204, today: today)
@@ -330,7 +330,7 @@ struct AppCopyVoiceTests {
     ]
 
     /// The city (`nil`), then every borough.
-    static let yourBlocksPlaces: [Borough?] = [nil, .manhattan, .brooklyn, .queens, .bronx, .statenIsland]
+    static let yourBlocksPlaces: [Area?] = [nil, .manhattan, .brooklyn, .queens, .bronx, .statenIsland]
 
     /// Counts in the upload sheet (#107 PR 2): one, a few, the 10-photo cap.
     static let uploadCountFixtures = [1, 2, 9, 10]
@@ -613,19 +613,19 @@ struct AppCopyVoiceTests {
     /// own pronunciation.
     @Test func streetsWalkedButtonValueKeepsTheGlobalRules() {
         let global: [VoiceRule] = [.noExclamation, .noEmoji, .noFirstPersonPlural, .noAppName, .noEmDash]
-        let percents: [BoroughProgress.Percent?] = [nil, .zero, .lessThanTenth, .tenths(32), .whole(10)]
+        let percents: [AreaProgress.Percent?] = [nil, .zero, .lessThanTenth, .tenths(32), .whole(10)]
         for place in Self.yourBlocksPlaces {
             for percent in percents {
                 for isPaused in [false, true] {
-                    let text = AppCopy.streetsWalkedButtonValue(place, percent: percent, isPaused: isPaused)
+                    let text = AppCopy.streetsWalkedButtonValue(place, in: .newYorkCity, percent: percent, isPaused: isPaused)
                     let copy = CopyString(kind: .body, text: text)
                     #expect(global.allSatisfy { $0.passes(copy) }, "\(text)")
                 }
             }
         }
-        #expect(AppCopy.streetsWalkedButtonValue(.brooklyn, percent: .tenths(32), isPaused: false)
+        #expect(AppCopy.streetsWalkedButtonValue(.brooklyn, in: .newYorkCity, percent: .tenths(32), isPaused: false)
             == "Brooklyn, 3.2 percent")
-        #expect(AppCopy.streetsWalkedButtonValue(nil, percent: nil, isPaused: true)
+        #expect(AppCopy.streetsWalkedButtonValue(nil, in: .newYorkCity, percent: nil, isPaused: true)
             == "New York City, counting, Recording paused")
         #expect(AppCopy.MapButtons.locateMe.copy == CopyString(kind: .label, text: "Locate Me"))
         // #213 PR 3: the gear's label, the toggle's new name (DS6), the status line.

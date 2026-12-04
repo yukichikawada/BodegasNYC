@@ -268,7 +268,7 @@ struct BodegaServiceTests {
         MockURLProtocol.stub(body: Data("[\(Self.bodegaJSON)]".utf8)) { captured.set($0) }
         let service = BodegaService(postgrest: makeTestPostgrestClient())
         let user = try #require(UUID(uuidString: "3fa85f64-5717-4562-b3fc-2c963f66afa6"))
-        let october = RecapMonth(year: 2026, month: 10).interval
+        let october = RecapMonth(year: 2026, month: 10).interval(in: .newYork)
 
         let rows = try await service.fetchCreated(by: user, from: october.start, to: october.end)
 

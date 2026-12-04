@@ -1,0 +1,109 @@
+//
+//  RegionCatalogTests.swift
+//  BodegasNYCTests
+//
+//  The region catalog (#249 spec PR 1 item 1, eng A3): New York City's
+//  bounds, areas and codes against the bundled file, lookup by coordinate,
+//  and the rule that no two regions overlap.
+//
+
+import Foundation
+import Testing
+
+@testable import BodegasNYC
+
+struct RegionCatalogTests {
+    /// protects=the catalog's NYC bounds are the street file's vertex box grown by 0.01 degrees, written as
+    /// literals rounded outward by at most 0.0001; fails_when=a literal drifts from the file, is rounded inward
+    /// (a street vertex would fall outside its own region), or the margin is not applied; no_claim=that 0.01
+    /// degrees is the right margin for GPS at the city's edge (spec choice).
+    @Test func newYorkCityBoundsAreTheFileBoxGrownByATenthOfADegree() throws {
+        let file = try StreetGrid.load(.newYorkCity).vertexBounds
+        let bounds = Region.newYorkCity.bounds
+        let tolerance = 0.000_1
+        #expect(bounds.minLatitude <= file.minLatitude - 0.01 && bounds.minLatitude >= file.minLatitude - 0.01 - tolerance)
+        #expect(bounds.maxLatitude >= file.maxLatitude + 0.01 && bounds.maxLatitude <= file.maxLatitude + 0.01 + tolerance)
+        #expect(bounds.minLongitude <= file.minLongitude - 0.01 && bounds.minLongitude >= file.minLongitude - 0.01 - tolerance)
+        #expect(bounds.maxLongitude >= file.maxLongitude + 0.01 && bounds.maxLongitude <= file.maxLongitude + 0.01 + tolerance)
+    }
+
+    /// protects=eng A3: NYC's areas are listed in today's display order with the codes the file writes
+    /// (Manhattan 1, Bronx 2, Brooklyn 3, Queens 4, Staten Island 5), and each named borough's bundled count
+    /// is 9,300 / 23,462 / 37,882 / 13,987 / 14,729; fails_when=a code points at another borough's blocks (a
+    /// borough would show another's total), the order follows the codes, or a header count and the segments
+    /// disagree; no_claim=that the 2026-10 CSCL counts are current.
+    @Test func newYorkCityAreasCarryTheFileCodesAndBoroughCounts() throws {
+        let region = Region.newYorkCity
+        #expect(region.areas.map(\.name) == ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"])
+        #expect(region.areas.map(\.code) == [1, 3, 4, 2, 5])
+        #expect(region.areas.map(\.shortName) == ["MN", "BK", "QN", "BX", "SI"])
+        #expect(region.areas.allSatisfy { $0.modes == [.walking] })
+        let grid = try StreetGrid.load(region)
+        let byName = Dictionary(uniqueKeysWithValues: region.areas.map { ($0.name, grid.blockCounts[$0.code]) })
+        #expect(byName == [
+            "Manhattan": 9_300, "Brooklyn": 23_462, "Queens": 37_882, "Bronx": 13_987, "Staten Island": 14_729
+        ])
+        var segments: [UInt8: Int] = [:]
+        for code in grid.areaCodes { segments[code, default: 0] += 1 }
+        #expect(segments == grid.blockCounts)
+        #expect(grid.regionID == region.id && grid.roadClasses.allSatisfy { $0 == 0 })
+    }
+
+    /// protects=the rest of NYC's entry: id 1, "NYC", New York's zone, blocks, today's fallback camera and its
+    /// street file; fails_when=a field that saved rows, day keys or the map read changes; no_claim=that any
+    /// screen reads `center`, `span` or `distanceStyle` yet (PR 3).
+    @Test func newYorkCityEntry() {
+        let region = Region.newYorkCity
+        #expect(region.id == 1 && region.id == RegionCatalog.legacyRegionID)
+        #expect(region.name == "New York City" && region.shortName == "NYC")
+        #expect(region.timeZone.identifier == "America/New_York")
+        #expect(region.center == Coordinate(latitude: 40.7128, longitude: -74.0060) && region.span == 0.2)
+        #expect(region.distanceStyle == .blocks && region.streetFile == "nyc-streets")
+        #expect(RegionCatalog.shipped.regions.map(\.id) == [1])
+        #expect(RegionCatalog.assumed == region)
+    }
+
+    /// protects=`region(containing:)`: a Midtown fix is in New York City, a fix in Lancaster or the Atlantic is
+    /// in no region, and an edge counts as inside; fails_when=lookup ignores the bounds or treats an edge as
+    /// outside; no_claim=whether a fix inside the box has streets near it (PR 2's cell mask rule, A7).
+    @Test func regionContainingACoordinate() {
+        let catalog = RegionCatalog.shipped
+        #expect(catalog.region(containing: Coordinate(latitude: 40.7549, longitude: -73.9840))?.id == 1)
+        #expect(catalog.region(containing: Coordinate(latitude: 34.6868, longitude: -118.1542)) == nil)
+        #expect(catalog.region(containing: Coordinate(latitude: 40.3, longitude: -73.5)) == nil)
+        let bounds = Region.newYorkCity.bounds
+        #expect(catalog.region(containing: Coordinate(latitude: bounds.minLatitude, longitude: bounds.maxLongitude))?.id == 1)
+        #expect(catalog.region(id: 1) == .newYorkCity && catalog.region(id: 2) == nil)
+    }
+
+    /// protects=spec item 1: no two regions of the shipped catalog overlap, so a coordinate is in one region at
+    /// most; and the overlap check itself tells touching, overlapping and apart boxes apart; fails_when=a new
+    /// entry's bounds reach into another's, or the check is vacuous; no_claim=with one region the catalog half
+    /// passes trivially until PR 2 adds Lancaster.
+    @Test func regionBoundsNeverOverlap() {
+        let regions = RegionCatalog.shipped.regions
+        for (index, region) in regions.enumerated() {
+            for other in regions.dropFirst(index + 1) {
+                #expect(!region.bounds.overlaps(other.bounds), "\(region.id) overlaps \(other.id)")
+            }
+        }
+        let unit = RegionBounds(minLatitude: 0, maxLatitude: 1, minLongitude: 0, maxLongitude: 1)
+        #expect(unit.overlaps(RegionBounds(minLatitude: 0.5, maxLatitude: 2, minLongitude: 0.5, maxLongitude: 2)))
+        #expect(unit.overlaps(RegionBounds(minLatitude: 1, maxLatitude: 2, minLongitude: 0, maxLongitude: 1)))
+        #expect(!unit.overlaps(RegionBounds(minLatitude: 1.01, maxLatitude: 2, minLongitude: 0, maxLongitude: 1)))
+        #expect(!unit.overlaps(.newYorkCityBounds))
+    }
+
+    /// protects=PR 0's Lancaster file is bundled but not in this PR's catalog, so the app cannot load it:
+    /// the shared loader's bundled path refuses region 2; fails_when=region 2 slips into the shipped catalog
+    /// before PR 2; no_claim=PR 2's lazy loading rule (AC 11).
+    @Test func lancasterIsNotInTheCatalogYet() throws {
+        #expect(Bundle(for: StreetGrid.self).url(forResource: "la-county-streets", withExtension: "bin") != nil)
+        #expect(RegionCatalog.shipped.region(id: 2) == nil)
+        #expect(throws: StreetGridLoader.LoaderError.unknownRegion(2)) { try StreetGridLoader.bundled(2) }
+    }
+}
+
+private extension RegionBounds {
+    static let newYorkCityBounds = Region.newYorkCity.bounds
+}

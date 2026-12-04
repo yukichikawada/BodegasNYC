@@ -27,32 +27,33 @@ struct YourBlocksContent: Equatable {
         case openSettings
     }
 
-    /// One row: the city (`borough == nil`) or a borough. `walked` and
+    /// One row: the whole region (`area == nil`) or one area. `walked` and
     /// `total` are nil while counting.
     struct Row: Equatable, Identifiable {
-        var borough: Borough?
+        var area: Area?
+        var region: Region
         var walked: Int?
         var total: Int?
 
-        var id: Int { borough?.rawValue ?? 0 }
+        var id: Int { Int(area?.code ?? 0) }
 
-        var name: String { AppCopy.YourBlocks.place(borough).copy.text }
+        var name: String { AppCopy.YourBlocks.place(area, in: region) }
 
         /// "4.4%", "<0.1%", "10%", or "—" while counting (#213 format).
         var percentText: String {
             guard let walked, let total else { return AppCopy.countingPlaceholder }
-            return AppCopy.percentText(BoroughProgress.percent(walked: walked, total: total))
+            return AppCopy.percentText(AreaProgress.percent(walked: walked, total: total))
         }
 
         var accessibilityLabel: String {
-            AppCopy.yourBlocksRowLabel(borough, walked: walked, total: total).text
+            AppCopy.yourBlocksRowLabel(area, in: region, walked: walked, total: total).text
         }
     }
 
     var phase: Phase
     var citywide: Row
-    /// In `Borough.displayOrder`.
-    var boroughs: [Row]
+    /// In the region's area order (`Region.areas`).
+    var areas: [Row]
     var motionRow: MotionRow
     /// What pauses recording, if anything (#123 design DS3); the status
     /// section reads it (`status`), and it drops the zero line.
@@ -67,26 +68,28 @@ struct YourBlocksContent: Equatable {
     init(
         countState: StreetsWalkedViewModel.CountState,
         hasCounted: Bool,
-        progress: [BoroughProgress],
+        region: Region,
+        progress: [AreaProgress],
         isRecording: Bool,
         pausedProblem: RecorderProblem? = nil,
         motion: MotionAuthorization
     ) {
         let phase = Self.phase(countState: countState, hasCounted: hasCounted, progress: progress)
         self.phase = phase
-        let byBorough = Dictionary(progress.map { ($0.borough, $0) }, uniquingKeysWith: { first, _ in first })
+        let byArea = Dictionary(progress.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
         let showsValues = phase == .zero || phase == .counted
-        boroughs = Borough.displayOrder.map { borough in
-            let entry = showsValues ? byBorough[borough] : nil
-            return Row(borough: borough, walked: entry?.walked, total: entry?.total)
+        areas = region.areas.map { area in
+            let entry = showsValues ? byArea[area] : nil
+            return Row(area: area, region: region, walked: entry?.walked, total: entry?.total)
         }
         citywide = showsValues
             ? Row(
-                borough: nil,
+                area: nil,
+                region: region,
                 walked: progress.reduce(0) { $0 + $1.walked },
                 total: progress.reduce(0) { $0 + $1.total }
             )
-            : Row(borough: nil)
+            : Row(area: nil, region: region)
         motionRow = Self.motionRow(authorization: motion, isRecording: isRecording)
         self.pausedProblem = pausedProblem
         isMotionDenied = motion == .denied
@@ -100,7 +103,7 @@ struct YourBlocksContent: Equatable {
     static func phase(
         countState: StreetsWalkedViewModel.CountState,
         hasCounted: Bool,
-        progress: [BoroughProgress]
+        progress: [AreaProgress]
     ) -> Phase {
         if countState == .unavailable { return .unavailable }
         if countState == .failed, !hasCounted { return .countFailed }

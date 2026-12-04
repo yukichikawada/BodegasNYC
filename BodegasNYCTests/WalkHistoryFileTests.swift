@@ -158,10 +158,10 @@ struct WalkHistoryFileTests {
     @Test func fileNamesUseTheNewYorkDay() throws {
         let lateEvening = try #require(ISO8601DateFormatter().date(from: "2026-11-20T03:00:00Z"))
         #expect(
-            WalkHistoryFile.fileName(exportedAt: lateEvening, part: 1, of: 1) == "My Bodegas Walks 2026-11-19.mybodegas"
+            WalkHistoryFile.fileName(exportedAt: lateEvening, part: 1, of: 1, in: .newYork) == "My Bodegas Walks 2026-11-19.mybodegas"
         )
         #expect(
-            WalkHistoryFile.fileName(exportedAt: lateEvening, part: 2, of: 2)
+            WalkHistoryFile.fileName(exportedAt: lateEvening, part: 2, of: 2, in: .newYork)
                 == "My Bodegas Walks 2026-11-19 part 2 of 2.mybodegas"
         )
     }

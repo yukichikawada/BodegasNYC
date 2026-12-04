@@ -3,22 +3,49 @@ import Foundation
 /// Periods CoreMotion classed as a ride (#108 eng R6): automotive or cycling
 /// at medium confidence or better. `coverage` is the span CoreMotion could
 /// answer for (its 7-day window); a leg outside it, or no coverage at all
-/// (denied, unavailable), falls back to the speed rule alone.
+/// (denied, unavailable), falls back to the speed rule alone. Each ride
+/// keeps its kind (#249 E2): `.automotive` or `.cycling` from CoreMotion,
+/// `.ride` when the kind is unknown.
 nonisolated struct VehicleActivity: Sendable, Equatable {
-    var intervals: [DateInterval]
+    nonisolated struct Ride: Sendable, Equatable {
+        var interval: DateInterval
+        var kind: RideEvidence
+    }
+
+    var rides: [Ride]
     var coverage: DateInterval?
 
-    static let unavailable = VehicleActivity(intervals: [], coverage: nil)
+    static let unavailable = VehicleActivity(rides: [], coverage: nil)
+
+    init(rides: [Ride], coverage: DateInterval?) {
+        self.rides = rides
+        self.coverage = coverage
+    }
+
+    /// Rides of unknown kind (`.ride`).
+    init(intervals: [DateInterval], coverage: DateInterval?) {
+        self.init(rides: intervals.map { Ride(interval: $0, kind: .ride) }, coverage: coverage)
+    }
+
+    var intervals: [DateInterval] { rides.map(\.interval) }
 
     /// Whether the leg `start...end` overlaps a ride. Only legs that start
     /// inside the coverage are judged; the rest are the speed rule's.
     func isRide(from start: Date, to end: Date) -> Bool {
-        guard let coverage, coverage.contains(start) else { return false }
-        return intervals.contains { interval in
+        rideKind(from: start, to: end) != nil
+    }
+
+    /// The kind of ride the leg `start...end` overlaps, or `nil` when it
+    /// overlaps none or starts outside the coverage. Overlapping both,
+    /// automotive wins over cycling, and either over a ride of unknown kind.
+    func rideKind(from start: Date, to end: Date) -> RideEvidence? {
+        guard let coverage, coverage.contains(start) else { return nil }
+        let kinds = Set(rides.lazy.filter { ride in
             start == end
-                ? interval.start <= start && start <= interval.end
-                : interval.start < end && start < interval.end
-        }
+                ? ride.interval.start <= start && start <= ride.interval.end
+                : ride.interval.start < end && start < ride.interval.end
+        }.map(\.kind))
+        return [RideEvidence.automotive, .cycling, .ride].first { kinds.contains($0) }
     }
 }
 
@@ -43,13 +70,15 @@ nonisolated enum BlockMatcher {
     static let walkedBinThreshold = 6
 
     /// Bin masks for `points`, which must be in history order
-    /// (`WalkedPointSnapshot.sortsBefore`). Keys are `physicalid`s.
+    /// (`WalkedPointSnapshot.sortsBefore`). Keys are `physicalid`s. The
+    /// masks are the OR over every day, so the zone days are keyed in
+    /// cannot change them; the days themselves are discarded here.
     static func match(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
         activity: VehicleActivity = .unavailable
     ) -> [UInt32: UInt16] {
-        matchByDay(points, grid: grid, activity: activity).masks
+        matchByDay(points, grid: grid, activity: activity, timeZone: .gmt).masks
     }
 
     /// One walk day's share of a match (#170 spec rule 2).
@@ -77,12 +106,14 @@ nonisolated enum BlockMatcher {
     /// (eng A7). Legs are formed only for end indexes from `firstLegEnd`;
     /// the fixes before it are context an incremental pass loaded for the
     /// standing-still look-back (#192 eng E3), so the same history gives
-    /// the same meters in any batching. Each fix is snapped once.
+    /// the same meters in any batching. Each fix is snapped once. Days are
+    /// keyed in `timeZone`, the grid's region's (#249 A13).
     static func matchByDay(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
         activity: VehicleActivity = .unavailable,
-        firstLegEnd: Int = 1
+        firstLegEnd: Int = 1,
+        timeZone: TimeZone
     ) -> MatchResult {
         var result = MatchResult()
         let firstEnd = max(1, firstLegEnd)
@@ -107,8 +138,8 @@ nonisolated enum BlockMatcher {
                 // Same day: keep accumulating.
             } else {
                 flush()
-                let key = WalkedDayKey(date: time)
-                current = (key, key.interval)
+                let key = WalkedDayKey(date: time, in: timeZone)
+                current = (key, key.interval(in: timeZone))
             }
             delta.meters += streetMeters(points, endingAt: index, from: startSnapped, to: endSnapped)
             creditLeg(from: start.coordinate, to: end.coordinate, grid: grid, into: &delta.masks)
@@ -200,7 +231,8 @@ nonisolated enum BlockMatcher {
             return false
         }
         switch end.ride {
-        case .ride: return false
+        // Every kind alike in stage 1 (#249 E2).
+        case .ride, .automotive, .cycling: return false
         // Imported with no evidence (#180 eng E2): the speed rule above
         // alone, never this phone's CoreMotion.
         case .walking, .imported: return true
@@ -220,7 +252,8 @@ nonisolated enum BlockMatcher {
             let start = points[index - 1]
             let end = points[index]
             guard end.ride == .unknown, coverage.contains(start.recordedAt) else { continue }
-            result[end.id] = activity.isRide(from: start.recordedAt, to: end.recordedAt) ? .ride : .walking
+            // Each kind apart (#249 E2): automotive 4, cycling 5.
+            result[end.id] = activity.rideKind(from: start.recordedAt, to: end.recordedAt) ?? .walking
         }
         return result
     }

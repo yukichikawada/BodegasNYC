@@ -31,7 +31,7 @@ struct WalkDailyBarsTests {
         var days: [WalkedDaySummary] = []
         var cumulative: [WalkedHistory.CumulativePoint] = []
         for row in rows.sorted(by: { $0.back > $1.back }) {
-            let key = today.advanced(by: -row.back)
+            let key = today.advanced(by: -row.back, in: .newYork)
             running += row.new
             days.append(WalkedDaySummary(day: key, walkedIDs: Set(0 ..< UInt32(row.walked)), newCount: row.new, meters: 100))
             cumulative.append(WalkedHistory.CumulativePoint(day: key, count: running))
@@ -84,7 +84,7 @@ struct WalkDailyBarsTests {
         #expect(week.bars.walkedDayCount == 3, "the distance-only day is not a walked day")
 
         let late = WalkProgress(history: Self.history([(-1, 3, 1)]), citywideWalked: nil, today: Self.today)
-        #expect(late.today == Self.today.advanced(by: 1), "a row after today extends the series")
+        #expect(late.today == Self.today.advanced(by: 1, in: .newYork), "a row after today extends the series")
         #expect(late.walked.last == 3 && late.new.last == 1)
         #expect(late.walked.count == late.counts.count)
     }

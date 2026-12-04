@@ -176,11 +176,13 @@ struct WalkHistoryImportFileTests {
 
     /// protects=AC 7, rows "ride not 0, 1 or 2" and "a missing ride": read
     /// as 0 (the transfer then stores `.imported`, eng E2), while 1, 2 and 3
-    /// are kept as written; fails_when=an odd ride skips the fix, or a known
-    /// ride is mapped; no_claim=the stored value (transfer tests).
+    /// are kept as written, and since #249 E2 so are automotive 4 and
+    /// cycling 5; fails_when=an odd ride skips the fix, or a known ride is
+    /// mapped; no_claim=the stored value (transfer tests).
     @Test func rideValuesOutsideTheEnumReadAsUnknown() throws {
         let rides: [(String?, Int)] = [
-            (nil, 0), ("0", 0), ("1", 1), ("2", 2), ("3", 3), ("4", 0), ("-1", 0), (#""2""#, 0), ("1.5", 0)
+            (nil, 0), ("0", 0), ("1", 1), ("2", 2), ("3", 3), ("4", 4), ("5", 5), ("6", 0), ("-1", 0), (#""2""#, 0),
+            ("1.5", 0)
         ]
         let entries = rides.map { Self.entry(id: "\"\(UUID())\"", ride: $0.0) }
         let read = try Self.validate(Self.file(fixes: "[" + entries.joined(separator: ",") + "]"))

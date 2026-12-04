@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Recap videos a completed share left behind (#221 eng E11).
         Task.detached { WalkRecapVideoFiles.sweep() }
         setUpStreetsWalked(
-            container: Self.makeStreetsWalkedContainer(),
+            container: Self.makeStreetsWalkedContainer(telemetry: telemetry),
             backend: Self.makeWalkLocationBackend(),
             isBackgroundLaunch: application.applicationState == .background
         )
@@ -112,12 +112,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// `-UITestFixtures -UITestWalkedBlocks` (or `-UITestWalkedDays`), where
     /// it is an in-memory store holding the fixture walk (#108 PR 2), or with
     /// `-UITestImportFixture`, an empty in-memory one (#180 PR 2).
-    private static func makeStreetsWalkedContainer() -> ModelContainer? {
+    private static func makeStreetsWalkedContainer(telemetry: Telemetry) -> ModelContainer? {
         #if DEBUG
         if UITestFixtures.seedsWalkedBlocks || UITestFixtures.seedsWalkedDays || UITestFixtures.importsFixtureFile {
             return UITestFixtures.makeWalkedBlocksContainer()
         }
         #endif
-        return try? ModelContainer(for: Schema(StreetsWalkedSchema.models))
+        return openStreetsWalkedContainer(telemetry: telemetry) {
+            try ModelContainer(for: Schema(StreetsWalkedSchema.models))
+        }
+    }
+
+    /// The store `open` returns, or `nil` when it throws (#249 E1): Streets
+    /// Walked then degrades as it always has, and the failure goes to the
+    /// sinks as a sanitized report (type and code only, no user data,
+    /// #147), not dropped by `try?`.
+    static func openStreetsWalkedContainer(
+        telemetry: Telemetry,
+        open: () throws -> ModelContainer
+    ) -> ModelContainer? {
+        do {
+            return try open()
+        } catch {
+            telemetry.record(error, context: "streets_walked.container")
+            return nil
+        }
     }
 }

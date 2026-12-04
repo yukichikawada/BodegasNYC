@@ -165,7 +165,7 @@ nonisolated enum SharedWalkLink {
               flags & ~estimateFlag == 0, (1 ... UInt32(maxBlocks)).contains(count),
               newCount <= count, meters <= UInt32(maxMeters)
         else { return nil }
-        let lastDay = firstDay.advanced(by: Int(offset))
+        let lastDay = firstDay.advanced(by: Int(offset), in: dayZone)
         guard isInDayRange(lastDay) else { return nil }
         var ids = Set<UInt32>(minimumCapacity: Int(count))
         var previous: UInt32 = 0
@@ -247,9 +247,14 @@ nonisolated enum SharedWalkLink {
 
     // MARK: Pieces
 
+    /// The zone a version 1 link's days are in: it names no region, so it
+    /// is New York City's (#249 A5).
+    static let dayZone = Region.newYorkCity.timeZone
+
     /// Calendar days from `first` to `last` in New York, or `nil`.
     static func dayOffset(from first: WalkedDayKey, to last: WalkedDayKey) -> Int? {
-        WalkedDayKey.calendar.dateComponents([.day], from: first.noon, to: last.noon).day
+        WalkedDayKey.calendar(in: dayZone)
+            .dateComponents([.day], from: first.noon(in: dayZone), to: last.noon(in: dayZone)).day
     }
 
     /// The key for `value` when it names a real Gregorian date.
@@ -259,8 +264,9 @@ nonisolated enum SharedWalkLink {
             return nil
         }
         let parts = DateComponents(year: key.year, month: key.month, day: key.day, hour: 12)
-        guard let date = WalkedDayKey.calendar.date(from: parts) else { return nil }
-        let back = WalkedDayKey.calendar.dateComponents([.year, .month, .day], from: date)
+        let calendar = WalkedDayKey.calendar(in: dayZone)
+        guard let date = calendar.date(from: parts) else { return nil }
+        let back = calendar.dateComponents([.year, .month, .day], from: date)
         guard back.year == key.year, back.month == key.month, back.day == key.day else { return nil }
         return key
     }

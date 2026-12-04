@@ -21,7 +21,8 @@ nonisolated extension UITestFixtures {
     /// `inbox`.
     @MainActor
     static func openImportFixture(in inbox: SharedWalkInbox, now: Date = Date()) {
-        guard importsFixtureFile, let grid = try? StreetGridLoader.shared.grid() else { return }
+        guard importsFixtureFile,
+              let grid = try? StreetGridLoader.shared.grid(for: RegionCatalog.legacyRegionID) else { return }
         let fixes = walkedBlockFixture(grid: grid, now: now).map { snapshot in
             WalkHistoryFile.Fix(
                 id: snapshot.id,
@@ -35,7 +36,8 @@ nonisolated extension UITestFixtures {
             path: "UITestImport-\(UUID().uuidString)",
             directoryHint: .isDirectory
         )
-        let url = directory.appending(path: WalkHistoryFile.fileName(exportedAt: now, part: 1, of: 1))
+        let name = WalkHistoryFile.fileName(exportedAt: now, part: 1, of: 1, in: RegionCatalog.assumed.timeZone)
+        let url = directory.appending(path: name)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try WalkHistoryFile.encode(fixes, exportedAt: now, appVersion: "UI test").write(to: url, options: .atomic)

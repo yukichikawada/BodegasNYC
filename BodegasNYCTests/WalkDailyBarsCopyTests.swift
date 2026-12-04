@@ -27,7 +27,7 @@ struct WalkDailyBarsCopyTests {
         var days: [WalkedDaySummary] = []
         var cumulative: [WalkedHistory.CumulativePoint] = []
         for row in rows.sorted(by: { $0.back > $1.back }) {
-            let key = today.advanced(by: -row.back)
+            let key = today.advanced(by: -row.back, in: .newYork)
             running += row.new
             days.append(WalkedDaySummary(day: key, walkedIDs: Set(0 ..< UInt32(row.walked)), newCount: row.new, meters: 100))
             cumulative.append(WalkedHistory.CumulativePoint(day: key, count: running))

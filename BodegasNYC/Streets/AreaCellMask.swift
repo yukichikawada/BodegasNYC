@@ -1,19 +1,22 @@
 import Foundation
 import MapKit
 
-/// Which boroughs have streets in each `StreetGridCells` cell (#213 PR 2, eng
-/// R6): one `UInt8` per cell, bit `rawValue - 1` set for each borough with
-/// at least one street edge in the cell. Built once by `BlockMatchingActor`
-/// when the grid loads and handed to `StreetsWalkedViewModel`, so the map's
-/// settle callback reads it synchronously on the main actor.
+/// Which areas of a region have streets in each `StreetGridCells` cell (#213
+/// PR 2, eng R6; areas since #249): one `UInt8` per cell, bit `code - 1` set
+/// for each area with at least one street edge in the cell, so a region has
+/// at most 8 areas. Built once by `BlockMatchingActor` when the grid loads
+/// and handed to `StreetsWalkedViewModel`, so the map's settle callback
+/// reads it synchronously on the main actor.
 ///
 /// Cell precision (about 133 m by 135 m) is accepted: a region that only
-/// grazes a cell holding another borough's streets counts that borough.
-nonisolated struct BoroughCellMask: Sendable, Equatable {
+/// grazes a cell holding another area's streets counts that area.
+nonisolated struct AreaCellMask: Sendable, Equatable {
     let originLatitude: Double
     let originLongitude: Double
     let rows: Int
     let columns: Int
+    /// The region's areas, in display order; a bit names one by its code.
+    let areas: [Area]
     /// Row-major, `rows * columns` long.
     let cells: [UInt8]
     /// Each row's cells OR'd in runs of `chunkWidth` (the last run may be
@@ -23,11 +26,12 @@ nonisolated struct BoroughCellMask: Sendable, Equatable {
     let chunksPerRow: Int
     static let chunkWidth = 16
 
-    init(originLatitude: Double, originLongitude: Double, rows: Int, columns: Int, cells: [UInt8]) {
+    init(originLatitude: Double, originLongitude: Double, rows: Int, columns: Int, areas: [Area], cells: [UInt8]) {
         self.originLatitude = originLatitude
         self.originLongitude = originLongitude
         self.rows = rows
         self.columns = columns
+        self.areas = areas
         self.cells = cells
         let perRow = (columns + Self.chunkWidth - 1) / Self.chunkWidth
         var chunks = [UInt8](repeating: 0, count: rows * perRow)
@@ -40,14 +44,16 @@ nonisolated struct BoroughCellMask: Sendable, Equatable {
         chunksPerRow = perRow
     }
 
-    static func bit(for borough: Borough) -> UInt8 {
-        1 << UInt8(borough.rawValue - 1)
+    /// The area code's bit; 0 for a code outside 1 to 8.
+    static func bit(for code: UInt8) -> UInt8 {
+        guard (1 ... Area.maxCode).contains(code) else { return 0 }
+        return 1 << (code - 1)
     }
 
-    /// The boroughs with streets in the cells `region` covers, edges
+    /// The areas with streets in the cells `region` covers, edges
     /// included. Scanning stops once two are found: the map button only
-    /// tells one borough from not one. Empty when the region misses the grid.
-    func boroughs(in region: MKCoordinateRegion) -> Set<Borough> {
+    /// tells one area from not one. Empty when the region misses the grid.
+    func areas(in region: MKCoordinateRegion) -> Set<Area> {
         let halfLatitude = abs(region.span.latitudeDelta) / 2
         let halfLongitude = abs(region.span.longitudeDelta) / 2
         let south = row(region.center.latitude - halfLatitude)
@@ -61,11 +67,11 @@ nonisolated struct BoroughCellMask: Sendable, Equatable {
             from: max(0, west),
             through: min(columns - 1, east)
         )
-        return Set(Borough.allCases.filter { found & Self.bit(for: $0) != 0 })
+        return Set(areas.filter { found & Self.bit(for: $0.code) != 0 })
     }
 
     /// The OR of the cells in `rows` x `first ... last`, a whole chunk at a
-    /// time where one fits, stopping once two boroughs are in.
+    /// time where one fits, stopping once two areas are in.
     private func scan(rows rowRange: ClosedRange<Int>, from first: Int, through last: Int) -> UInt8 {
         let width = Self.chunkWidth
         var found: UInt8 = 0
@@ -93,9 +99,9 @@ nonisolated struct BoroughCellMask: Sendable, Equatable {
     }
 
     /// The scope the map button shows for `region` (#213 spec 3): exactly one
-    /// borough gives that borough; none, or more than one, the city (`nil`).
-    func scope(for region: MKCoordinateRegion) -> Borough? {
-        let found = boroughs(in: region)
+    /// area gives that area; none, or more than one, the whole region (`nil`).
+    func scope(for region: MKCoordinateRegion) -> Area? {
+        let found = areas(in: region)
         return found.count == 1 ? found.first : nil
     }
 
@@ -110,23 +116,25 @@ nonisolated struct BoroughCellMask: Sendable, Equatable {
 }
 
 nonisolated extension StreetGridCells {
-    /// The mask over these cells, given each record's borough (`boroughOf`
+    /// The mask over these cells, given each record's area code (`codeOf`
     /// takes an edge record's first vertex).
-    func boroughMask(boroughOf: (Int) -> Borough) -> BoroughCellMask {
+    func areaMask(areas: [Area], codeOf: (Int) -> UInt8) -> AreaCellMask {
+        let all = areas.reduce(UInt8(0)) { $0 | AreaCellMask.bit(for: $1.code) }
         var mask = [UInt8](repeating: 0, count: rows * columns)
         for cell in 0 ..< (rows * columns) {
             var bits: UInt8 = 0
             for slot in Int(starts[cell]) ..< Int(starts[cell + 1]) {
-                bits |= BoroughCellMask.bit(for: boroughOf(Int(records[Int(edges[slot])].vertex)))
-                if bits.nonzeroBitCount == Borough.allCases.count { break }
+                bits |= AreaCellMask.bit(for: codeOf(Int(records[Int(edges[slot])].vertex)))
+                if bits == all { break }
             }
             mask[cell] = bits
         }
-        return BoroughCellMask(
+        return AreaCellMask(
             originLatitude: originLatitude,
             originLongitude: originLongitude,
             rows: rows,
             columns: columns,
+            areas: areas,
             cells: mask
         )
     }

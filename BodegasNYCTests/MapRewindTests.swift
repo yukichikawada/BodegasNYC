@@ -243,7 +243,7 @@ struct MapRewindTests {
             matcher: BlockMatchingActor(
                 container: container,
                 activityProvider: motion,
-                loadGrid: { F.cornerGrid() },
+                loadGrid: { _ in F.cornerGrid() },
                 onGridLoadFailure: { _ in }
             ),
             firstCountRetryDelay: .zero

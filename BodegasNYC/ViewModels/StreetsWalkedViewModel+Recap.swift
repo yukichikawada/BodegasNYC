@@ -8,7 +8,7 @@ extension StreetsWalkedViewModel {
     /// states show instead).
     func walkRecap(now: Date = AppClock.now()) -> WalkRecap? {
         guard let walksHistory else { return nil }
-        return WalkRecap(history: walksHistory, today: WalkedDayKey(date: now))
+        return WalkRecap(history: walksHistory, today: WalkedDayKey(date: now, in: region.timeZone))
     }
 
     /// `month`'s layers, built from `history`.

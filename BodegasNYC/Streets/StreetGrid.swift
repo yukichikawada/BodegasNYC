@@ -1,20 +1,10 @@
 import Foundation
 
-/// The five boroughs by their CSCL `boroughcode` (#108).
-nonisolated enum Borough: Int, CaseIterable, Sendable, Hashable {
-    case manhattan = 1
-    case bronx = 2
-    case brooklyn = 3
-    case queens = 4
-    case statenIsland = 5
-
-    /// The order Your Blocks lists them in (spec Implementation 7).
-    static let displayOrder: [Borough] = [.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
-}
-
-/// Every NYC street block (`BodegasNYC/Resources/nyc-streets.bin`, built by
-/// `scripts/build-street-segments.py` from the CSCL centerline, #108) plus a
-/// uniform grid of about 100 m cells for nearest-segment lookups.
+/// Every street block of one region (#108, #249) plus a uniform grid of about
+/// 100 m cells for nearest-segment lookups. New York City's is
+/// `BodegasNYC/Resources/nyc-streets.bin` (format 1, built by
+/// `scripts/build-street-segments.py` from the CSCL centerline); a new
+/// region's file is format 2 (`scripts/build-region-streets.py`).
 ///
 /// Immutable once built, so one instance is shared between the matching actor
 /// and the map overlay. Loaded off the main actor, once, on first use: only
@@ -25,19 +15,28 @@ nonisolated enum Borough: Int, CaseIterable, Sendable, Hashable {
 /// (x = Δlon · cos(lat) · 111,320 m, y = Δlat · 110,540 m), under 0.1% off at
 /// NYC scale.
 nonisolated final class StreetGrid: Sendable {
+    /// Each way a file fails to load, distinct (#249 AC 5).
     nonisolated enum LoadError: Error, Equatable {
         case missingResource
         case badMagic
         case unsupportedVersion(UInt16)
         case truncated
-        case badBorough(UInt8)
+        /// More areas than `AreaCellMask` has bits (format 2).
+        case tooManyAreas(UInt8)
+        /// An area code outside 1 to 8, listed twice, or on a segment but
+        /// not in the header.
+        case badArea(UInt8)
         case countMismatch
+        /// The file's region id is not the region it was loaded for.
+        case regionMismatch(Int)
     }
 
     /// One block as the tests and the binary parser describe it.
     nonisolated struct Segment: Sendable, Equatable {
         var physicalID: UInt32
-        var borough: Borough
+        var areaCode: UInt8
+        /// 0 = street; 1 = freeway, reserved for stage 2 (#249).
+        var roadClass: UInt8 = 0
         var coordinates: [Coordinate]
     }
 
@@ -52,7 +51,6 @@ nonisolated final class StreetGrid: Sendable {
         var coordinate: Coordinate
     }
 
-    static let formatVersion: UInt16 = 1
     static let metersPerDegreeLatitude = 110_540.0
     static let metersPerDegreeLongitudeAtEquator = 111_320.0
     /// About 133 m x 135 m at NYC's latitude: larger than the 30 m match
@@ -63,13 +61,15 @@ nonisolated final class StreetGrid: Sendable {
     /// Two distances within this are a tie, which goes to the lower
     /// `physicalid` (spec Implementation 3).
     static let tieMeters = 0.01
-    fileprivate static let headerSize = 4 + 2 + 4 + 4 + 5 * 4
 
     let datasetStamp: UInt32
-    /// Blocks per borough, from the file's header.
-    let blockCounts: [Borough: Int]
+    /// The catalog region the file is for: 1 for every format 1 file.
+    let regionID: Int
+    /// Blocks per area code, from the file's header.
+    let blockCounts: [UInt8: Int]
     let physicalIDs: [UInt32]
-    let boroughs: [Borough]
+    let areaCodes: [UInt8]
+    let roadClasses: [UInt8]
     /// `vertexStarts[i] ..< vertexStarts[i + 1]` are segment `i`'s vertices.
     fileprivate let vertexStarts: [Int32]
     fileprivate let latitudes: [Double]
@@ -86,15 +86,18 @@ nonisolated final class StreetGrid: Sendable {
 
     // MARK: Loading
 
-    /// The bundled file. Throws `missingResource` if it is not in the app.
-    static func loadBundled(bundle: Bundle = Bundle(for: StreetGrid.self)) throws -> StreetGrid {
-        guard let url = bundle.url(forResource: "nyc-streets", withExtension: "bin") else {
+    /// `region`'s bundled street file. Throws `missingResource` if it is not
+    /// in the app, `regionMismatch` if the file names another region.
+    static func load(_ region: Region, bundle: Bundle = Bundle(for: StreetGrid.self)) throws -> StreetGrid {
+        guard let url = bundle.url(forResource: region.streetFile, withExtension: "bin") else {
             throw LoadError.missingResource
         }
-        return try StreetGrid(data: Data(contentsOf: url, options: .mappedIfSafe))
+        let grid = try StreetGrid(data: Data(contentsOf: url, options: .mappedIfSafe))
+        guard grid.regionID == region.id else { throw LoadError.regionMismatch(grid.regionID) }
+        return grid
     }
 
-    /// Parses the `nyc-streets.bin` layout (see the script's docstring).
+    /// Parses either street file layout (see the scripts' docstrings).
     convenience init(data: Data) throws {
         let parsed = try data.withUnsafeBytes { raw -> ParsedStreets in
             try ParsedStreets(raw)
@@ -103,21 +106,23 @@ nonisolated final class StreetGrid: Sendable {
     }
 
     /// Builds a grid from explicit segments (tests, fixtures). Header counts
-    /// are the segments' own per-borough counts.
-    convenience init(datasetStamp: UInt32 = 1, segments: [Segment]) {
-        var parsed = ParsedStreets(datasetStamp: datasetStamp)
+    /// are the segments' own per-area counts.
+    convenience init(datasetStamp: UInt32 = 1, regionID: Int = 1, segments: [Segment]) {
+        var parsed = ParsedStreets(datasetStamp: datasetStamp, regionID: regionID)
         for segment in segments.sorted(by: { $0.physicalID < $1.physicalID }) {
             parsed.append(segment)
-            parsed.blockCounts[segment.borough, default: 0] += 1
+            parsed.blockCounts[segment.areaCode, default: 0] += 1
         }
         self.init(parsed: parsed)
     }
 
     fileprivate init(parsed: ParsedStreets) {
         datasetStamp = parsed.datasetStamp
+        regionID = parsed.regionID
         blockCounts = parsed.blockCounts
         physicalIDs = parsed.physicalIDs
-        boroughs = parsed.boroughs
+        areaCodes = parsed.areaCodes
+        roadClasses = parsed.roadClasses
         vertexStarts = parsed.vertexStarts
         latitudes = parsed.latitudes
         longitudes = parsed.longitudes
@@ -160,13 +165,28 @@ nonisolated extension StreetGrid {
         indexByPhysicalID[physicalID].map(Int.init)
     }
 
-    func borough(for index: Int) -> Borough { boroughs[index] }
+    /// The area code of the block at `index`.
+    func areaCode(for index: Int) -> UInt8 { areaCodes[index] }
 
-    /// Which boroughs have streets in each lookup cell (#213 PR 2, eng R6),
-    /// over the same cells `nearestSegment` uses. A full pass over the
+    /// The road class of the block at `index`: 0 for every format 1 block.
+    func roadClass(for index: Int) -> UInt8 { roadClasses[index] }
+
+    /// Which of `areas` have streets in each lookup cell (#213 PR 2, eng
+    /// R6), over the same cells `nearestSegment` uses. A full pass over the
     /// cells: built once, by `BlockMatchingActor`, off the main actor.
-    func boroughMask() -> BoroughCellMask {
-        cells.boroughMask { vertex in boroughs[Int(vertexSegment[vertex])] }
+    func areaMask(areas: [Area]) -> AreaCellMask {
+        cells.areaMask(areas: areas) { vertex in areaCodes[Int(vertexSegment[vertex])] }
+    }
+
+    /// The vertices' bounding box: `(minLatitude, maxLatitude, minLongitude,
+    /// maxLongitude)`; zeros for an empty grid.
+    var vertexBounds: RegionBounds {
+        RegionBounds(
+            minLatitude: latitudes.min() ?? 0,
+            maxLatitude: latitudes.max() ?? 0,
+            minLongitude: longitudes.min() ?? 0,
+            maxLongitude: longitudes.max() ?? 0
+        )
     }
 
     func polyline(for index: Int) -> [Coordinate] {
@@ -207,20 +227,24 @@ nonisolated extension StreetGrid {
 /// The file's contents as flat arrays, before the derived indexes.
 nonisolated private struct ParsedStreets {
     var datasetStamp: UInt32
-    var blockCounts: [Borough: Int] = [:]
+    var regionID: Int
+    var blockCounts: [UInt8: Int] = [:]
     var physicalIDs: [UInt32] = []
-    var boroughs: [Borough] = []
+    var areaCodes: [UInt8] = []
+    var roadClasses: [UInt8] = []
     var vertexStarts: [Int32] = [0]
     var latitudes: [Double] = []
     var longitudes: [Double] = []
 
-    init(datasetStamp: UInt32) {
+    init(datasetStamp: UInt32, regionID: Int) {
         self.datasetStamp = datasetStamp
+        self.regionID = regionID
     }
 
     mutating func append(_ segment: StreetGrid.Segment) {
         physicalIDs.append(segment.physicalID)
-        boroughs.append(segment.borough)
+        areaCodes.append(segment.areaCode)
+        roadClasses.append(segment.roadClass)
         for coordinate in segment.coordinates {
             latitudes.append(coordinate.latitude)
             longitudes.append(coordinate.longitude)
@@ -228,31 +252,54 @@ nonisolated private struct ParsedStreets {
         vertexStarts.append(Int32(latitudes.count))
     }
 
-    /// Reads the layout `scripts/build-street-segments.py` writes.
+    /// Format 1 (`NYCS`): New York City, five fixed borough counts, segments
+    /// with no road class. Format 2 (`MBRS`): a region id and a counted area
+    /// list, segments with a road class byte.
     init(_ raw: UnsafeRawBufferPointer) throws {
         typealias LoadError = StreetGrid.LoadError
-        guard raw.count >= StreetGrid.headerSize else { throw LoadError.truncated }
-        guard Array(raw[0 ..< 4]) == Array("NYCS".utf8) else { throw LoadError.badMagic }
+        guard raw.count >= 6 else { throw LoadError.truncated }
+        let magic = Array(raw[0 ..< 4])
         let version = Self.uint16(raw, 4)
-        guard version == StreetGrid.formatVersion else { throw LoadError.unsupportedVersion(version) }
-        self.init(datasetStamp: Self.uint32(raw, 6))
-        let count = Int(Self.uint32(raw, 10))
-        for (index, borough) in Borough.allCases.enumerated() {
-            blockCounts[borough] = Int(Self.uint32(raw, 14 + index * 4))
+        let format: StreetFileFormat
+        if magic == Array("NYCS".utf8) {
+            guard version == 1 else { throw LoadError.unsupportedVersion(version) }
+            format = .one
+        } else if magic == Array("MBRS".utf8) {
+            guard version == 2 else { throw LoadError.unsupportedVersion(version) }
+            format = .two
+        } else {
+            throw LoadError.badMagic
         }
+        let header = try StreetFileHeader(raw, format: format)
+        self.init(datasetStamp: header.stamp, regionID: header.regionID)
+        blockCounts = header.blockCounts
+        try readSegments(raw, from: header.size, count: header.segmentCount, format: format)
+    }
+
+    private mutating func readSegments(
+        _ raw: UnsafeRawBufferPointer,
+        from start: Int,
+        count: Int,
+        format: StreetFileFormat
+    ) throws {
+        typealias LoadError = StreetGrid.LoadError
+        let fixed = format == .one ? 7 : 8
         physicalIDs.reserveCapacity(count)
-        boroughs.reserveCapacity(count)
+        areaCodes.reserveCapacity(count)
+        roadClasses.reserveCapacity(count)
         vertexStarts.reserveCapacity(count + 1)
-        var offset = StreetGrid.headerSize
+        var offset = start
         for _ in 0 ..< count {
-            guard offset + 7 <= raw.count else { throw LoadError.truncated }
+            guard offset + fixed <= raw.count else { throw LoadError.truncated }
             let code = raw[offset + 4]
-            guard let borough = Borough(rawValue: Int(code)) else { throw LoadError.badBorough(code) }
-            let vertexCount = Int(Self.uint16(raw, offset + 5))
-            guard vertexCount >= 2, offset + 7 + vertexCount * 8 <= raw.count else { throw LoadError.truncated }
+            guard blockCounts[code] != nil else { throw LoadError.badArea(code) }
+            let roadClass: UInt8 = format == .one ? 0 : raw[offset + 5]
+            let vertexCount = Int(Self.uint16(raw, offset + fixed - 2))
+            guard vertexCount >= 2, offset + fixed + vertexCount * 8 <= raw.count else { throw LoadError.truncated }
             physicalIDs.append(Self.uint32(raw, offset))
-            boroughs.append(borough)
-            offset += 7
+            areaCodes.append(code)
+            roadClasses.append(roadClass)
+            offset += fixed
             for vertex in 0 ..< vertexCount {
                 longitudes.append(Double(Float(bitPattern: Self.uint32(raw, offset + vertex * 8))))
                 latitudes.append(Double(Float(bitPattern: Self.uint32(raw, offset + vertex * 8 + 4))))
@@ -263,11 +310,62 @@ nonisolated private struct ParsedStreets {
         guard offset == raw.count else { throw LoadError.countMismatch }
     }
 
-    private static func uint16(_ raw: UnsafeRawBufferPointer, _ offset: Int) -> UInt16 {
+    static func uint16(_ raw: UnsafeRawBufferPointer, _ offset: Int) -> UInt16 {
         UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
     }
 
-    private static func uint32(_ raw: UnsafeRawBufferPointer, _ offset: Int) -> UInt32 {
+    static func uint32(_ raw: UnsafeRawBufferPointer, _ offset: Int) -> UInt32 {
         UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+    }
+}
+
+nonisolated private enum StreetFileFormat {
+    case one, two
+}
+
+/// A street file's header, either format.
+nonisolated private struct StreetFileHeader {
+    var stamp: UInt32
+    var regionID: Int
+    var segmentCount: Int
+    var blockCounts: [UInt8: Int] = [:]
+    /// Where the first segment starts.
+    var size: Int
+
+    /// Format 1's five counts are in code order (CSCL `boroughcode` 1 to 5).
+    static let formatOneSize = 4 + 2 + 4 + 4 + 5 * 4
+    /// Magic, version, stamp, region id, segment count, area count.
+    static let formatTwoFixedSize = 4 + 2 + 4 + 2 + 4 + 1
+
+    init(_ raw: UnsafeRawBufferPointer, format: StreetFileFormat) throws {
+        typealias LoadError = StreetGrid.LoadError
+        switch format {
+        case .one:
+            guard raw.count >= Self.formatOneSize else { throw LoadError.truncated }
+            stamp = ParsedStreets.uint32(raw, 6)
+            regionID = RegionCatalog.legacyRegionID
+            segmentCount = Int(ParsedStreets.uint32(raw, 10))
+            for code in UInt8(1) ... 5 {
+                blockCounts[code] = Int(ParsedStreets.uint32(raw, 14 + Int(code - 1) * 4))
+            }
+            size = Self.formatOneSize
+        case .two:
+            guard raw.count >= Self.formatTwoFixedSize else { throw LoadError.truncated }
+            stamp = ParsedStreets.uint32(raw, 6)
+            regionID = Int(ParsedStreets.uint16(raw, 10))
+            segmentCount = Int(ParsedStreets.uint32(raw, 12))
+            let areaCount = raw[16]
+            guard areaCount <= Area.maxCode else { throw LoadError.tooManyAreas(areaCount) }
+            size = Self.formatTwoFixedSize + Int(areaCount) * 5
+            guard raw.count >= size else { throw LoadError.truncated }
+            for index in 0 ..< Int(areaCount) {
+                let offset = Self.formatTwoFixedSize + index * 5
+                let code = raw[offset]
+                guard (1 ... Area.maxCode).contains(code), blockCounts[code] == nil else {
+                    throw LoadError.badArea(code)
+                }
+                blockCounts[code] = Int(ParsedStreets.uint32(raw, offset + 1))
+            }
+        }
     }
 }

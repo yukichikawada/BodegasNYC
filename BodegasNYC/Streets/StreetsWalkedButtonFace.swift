@@ -28,8 +28,8 @@ struct StreetsWalkedButtonFace: Equatable {
 
     /// The text face's top line.
     enum Top: Equatable, Sendable {
-        /// MN, BK, QN, BX, SI, or NYC (`nil`).
-        case scope(Borough?)
+        /// MN, BK, QN, BX, SI, or the region's own, NYC (`nil`).
+        case scope(Area?)
         /// While paused (design DS2): the problem's own symbol.
         case problem(RecorderProblem)
     }
@@ -39,7 +39,7 @@ struct StreetsWalkedButtonFace: Equatable {
         case symbol(String)
         /// A 52 pt fixed-width glass capsule: `top` over the percentage,
         /// `nil` while counting ("—").
-        case progress(top: Top, percent: BoroughProgress.Percent?)
+        case progress(top: Top, percent: AreaProgress.Percent?)
     }
 
     /// The count as the button reads it (`YourBlocksContent.Phase` folded).
@@ -62,17 +62,21 @@ struct StreetsWalkedButtonFace: Equatable {
 
     let face: Face
     let tap: Tap
-    let scope: Borough?
+    let scope: Area?
+    /// The region the scope is in (#249: its names and labels).
+    let region: Region
     let pausedProblem: RecorderProblem?
 
     init(
         hasHistory: Bool,
         recordingState: StreetsWalkedViewModel.RecordingState,
         count: Count,
-        scope: Borough?,
-        progress: [BoroughProgress]
+        scope: Area?,
+        region: Region,
+        progress: [AreaProgress]
     ) {
         self.scope = scope
+        self.region = region
         let paused = recordingState.pausedProblem
         pausedProblem = paused
         guard hasHistory || recordingState == .recording else {
@@ -94,14 +98,14 @@ struct StreetsWalkedButtonFace: Equatable {
         }
     }
 
-    /// The scope's percent: the borough's own, or citywide for `nil`.
-    static func percent(of scope: Borough?, in progress: [BoroughProgress]) -> BoroughProgress.Percent {
+    /// The scope's percent: the area's own, or the whole region's for `nil`.
+    static func percent(of scope: Area?, in progress: [AreaProgress]) -> AreaProgress.Percent {
         if let scope {
-            let entry = progress.first { $0.borough == scope }
-            return BoroughProgress.percent(walked: entry?.walked ?? 0, total: entry?.total ?? 0)
+            let entry = progress.first { $0.area == scope }
+            return AreaProgress.percent(walked: entry?.walked ?? 0, total: entry?.total ?? 0)
         }
         let city = progress.reduce((walked: 0, total: 0)) { ($0.walked + $1.walked, $0.total + $1.total) }
-        return BoroughProgress.percent(walked: city.walked, total: city.total)
+        return AreaProgress.percent(walked: city.walked, total: city.total)
     }
 
     // MARK: Text
@@ -109,7 +113,7 @@ struct StreetsWalkedButtonFace: Equatable {
     /// The top line's text when it is a label (MN … NYC), else `nil`.
     var scopeLabel: String? {
         guard case .progress(.scope(let scope), _) = face else { return nil }
-        return AppCopy.YourBlocks.shortPlace(scope).copy.text
+        return AppCopy.YourBlocks.shortPlace(scope, in: region)
     }
 
     /// "3.2%", or "—" while counting; `nil` on a symbol face.
@@ -142,7 +146,7 @@ struct StreetsWalkedButtonFace: Equatable {
         guard case .progress(_, let percent) = face else {
             return pausedProblem == nil ? "" : AppCopy.YourBlocks.recordingPausedValue.copy.text
         }
-        return AppCopy.streetsWalkedButtonValue(scope, percent: percent, isPaused: pausedProblem != nil)
+        return AppCopy.streetsWalkedButtonValue(scope, in: region, percent: percent, isPaused: pausedProblem != nil)
     }
 }
 
@@ -151,20 +155,20 @@ struct StreetsWalkedButtonFace: Equatable {
 /// arrives late, for the last settled region unless the camera is moving.
 /// One per map (each window has its own camera).
 struct MapButtonScope {
-    private(set) var borough: Borough?
+    private(set) var area: Area?
     private var lastRegion: MKCoordinateRegion?
 
     /// The camera came to rest over `region`.
-    mutating func cameraDidSettle(region: MKCoordinateRegion, mask: BoroughCellMask?) {
+    mutating func cameraDidSettle(region: MKCoordinateRegion, mask: AreaCellMask?) {
         lastRegion = region
-        borough = mask?.scope(for: region)
+        area = mask?.scope(for: region)
     }
 
     /// The mask arrived after the camera settled (eng R6). While the camera
     /// moves the next settle recomputes instead, so the label never changes
     /// mid-gesture (AC 8).
-    mutating func maskDidArrive(_ mask: BoroughCellMask, isCameraMoving: Bool) {
+    mutating func maskDidArrive(_ mask: AreaCellMask, isCameraMoving: Bool) {
         guard !isCameraMoving, let lastRegion else { return }
-        borough = mask.scope(for: lastRegion)
+        area = mask.scope(for: lastRegion)
     }
 }

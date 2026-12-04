@@ -78,7 +78,7 @@ struct ImportedEvidenceTests {
         }
         try container.mainContext.save()
         let now = Self.at(3_600)
-        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), now: { now })
+        let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { now })
         let plan = try #require(try store.plan())
         #expect(plan.kind == .rebuild)
         #expect(try store.apply(plan, activity: Self.rideActivity) { true })
@@ -97,10 +97,10 @@ struct ImportedEvidenceTests {
         var walk = F.walk(from: (0, 12), to: (100, 12))
         walk[3].ride = .imported
         for index in 4 ..< walk.count { walk[index].ride = .walking }
-        #expect(WalkedEstimate.throughDay(walk, found: [:], now: now) == WalkedDayKey(date: walk[3].recordedAt))
+        #expect(WalkedEstimate.throughDay(walk, found: [:], now: now, in: .newYork) == WalkedDayKey(date: walk[3].recordedAt, in: .newYork))
 
         let recentUnknown = F.walk(from: (0, 12), to: (100, 12))
-        #expect(WalkedEstimate.throughDay(recentUnknown, found: [:], now: now) == nil)
+        #expect(WalkedEstimate.throughDay(recentUnknown, found: [:], now: now, in: .newYork) == nil)
         #expect(RideEvidence(rawValue: 3) == .imported)
     }
 

@@ -73,7 +73,7 @@ struct YourWalksTests {
         #expect(history.summary(for: Self.day3)?.meters == 800)
         #expect(history.summary(for: WalkedDayKey(value: 20261104)) == nil)
         let totals: [UInt32: UInt16] = [100: 0b111, 999: 0x3FF, 300: 0x3FF]
-        #expect(history.cumulative.last?.count == WalkedSummary(masks: totals, grid: Self.grid).citywide.walked)
+        #expect(history.cumulative.last?.count == WalkedSummary(masks: totals, grid: Self.grid, region: .newYorkCity).citywide.walked)
         #expect(Self.build([:]).days.isEmpty && Self.build([:]).cumulative.isEmpty)
     }
 
@@ -92,7 +92,7 @@ struct YourWalksTests {
     /// Sunday first, New York, as the grid lays out an en_US phone.
     private static var sundayFirst: Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = WalkedDayKey.timeZone
+        calendar.timeZone = TimeZone.newYork
         calendar.firstWeekday = 1
         return calendar
     }
@@ -271,7 +271,7 @@ struct YourWalksTests {
         let container = try makeInMemoryModelContainer()
         let defaults = try #require(UserDefaults(suiteName: "YourWalksTests.\(UUID().uuidString)"))
         let motion = FakeMotionProvider()
-        let matcher = BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { F.cornerGrid() }, onGridLoadFailure: { _ in })
+        let matcher = BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { _ in F.cornerGrid() }, onGridLoadFailure: { _ in })
         let recorder = WalkRecorder(
             modelContainer: container,
             userDefaults: defaults,
@@ -314,11 +314,11 @@ struct YourWalksTests {
     /// repeat counts as new.
     /// no_claim: the app's launch-time seeding (the UI test covers it).
     @Test func uiFixtureWalksFiveDays() throws {
-        let grid = try StreetGrid.loadBundled()
+        let grid = try StreetGrid.load(.newYorkCity)
         let now = WalkedDayKeyTests.newYork(2026, 11, 18, 2)
         let fixes = UITestFixtures.walkedDaysFixture(grid: grid, now: now)
-        let result = BlockMatcher.matchByDay(fixes, grid: grid)
-        let today = WalkedDayKey(date: now)
+        let result = BlockMatcher.matchByDay(fixes, grid: grid, timeZone: .newYork)
+        let today = WalkedDayKey(date: now, in: .newYork)
         #expect(today == WalkedDayKey(value: 20261117))
         let history = WalkedHistory.build(
             dayMasks: result.days.mapValues(\.masks),
@@ -327,7 +327,7 @@ struct YourWalksTests {
             estimatedThroughDay: nil,
             version: 1
         )
-        #expect(history.walkedDays.map(\.day) == UITestFixtures.walkedDayOffsets.map { today.advanced(by: -$0) })
+        #expect(history.walkedDays.map(\.day) == UITestFixtures.walkedDayOffsets.map { today.advanced(by: -$0, in: .newYork) })
         #expect(history.walkedDays.map(\.walkedIDs.count) == [1, 1, 1, 2, 1])
         #expect(history.walkedDays.map(\.newCount) == [1, 1, 1, 1, 1])
     }
