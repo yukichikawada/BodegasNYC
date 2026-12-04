@@ -264,8 +264,16 @@ API, set to release automatically on approval, with the 1.3.0 What's New
 text, the description and the App Review notes as they read above. Its
 screenshots are the six retaken frames from #219 (1206 x 2622, the
 `neon-awning-trail-1.3.0` set), replacing the 1.2.0 ones through the API
-(`appScreenshotSets` / `appScreenshots`). The Header and Search Results
-creative assets were not changed.
+(`appScreenshotSets` / `appScreenshots`). That submission left the Header
+and Search Results creative assets as they were, so both still showed the
+Map/List switch and the old top bar. The same day (17:46 UTC) the submission
+was cancelled, both were replaced with the `neon-awning-trail-1.3.0` files
+(`creative-assets/header-21x9-3840x1646.png`,
+`creative-assets/search-results-3x2-3840x2560.png`), and 1.3.0 was
+resubmitted at 17:47 UTC with the same build, text, screenshots and
+automatic release. App Store Connect refuses a placement change while a
+version waits for review, so the cancel was required (`docs/RELEASE.md`
+step 8 has the calls).
 
 ## How it was filled
 

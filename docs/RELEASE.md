@@ -268,6 +268,22 @@ Status as of 2026-11-03 is in brackets.
    `POST /v1/reviewSubmissionItems` and `PATCH` the submission with
    `submitted: true`. The age rating answers are editable the same way
    (`/v1/ageRatingDeclarations/<id>`); the app record and App Privacy are not.
+   The Header and Search Results images (and the screenshots) are placements
+   from the app's asset library, and they are checked on every release that
+   changes the map's look: `GET /v1/appStoreVersionLocalizations/<id>/placements?include=image`
+   shows each one's file and upload date. To replace one: `POST
+   /v1/appAssetLibraryImages` (`fileName`, `fileSize`, `category`
+   `CREATIVE_ASSETS`, relationship `assetLibrary` = the app id), `PUT` the
+   bytes to the returned upload URL, `PATCH` the image with `uploaded: true`,
+   `DELETE /v1/appAssetLibraryPlacements/<old id>` (a group holds one
+   `PRODUCT_PAGE_HEADER_ASSET` and one `APP_STORE_SEARCH_RESULTS_ASSET`), then
+   `POST /v1/appAssetLibraryPlacements` with the image and the version's
+   localization. Do this before submitting: while a version waits for review
+   a placement change answers 409 `STATE_ERROR.INVALID_STATE`, and the only
+   way through is to cancel the submission (`PATCH /v1/reviewSubmissions/<id>`
+   with `canceled: true`; the version becomes `DEVELOPER_REJECTED` within
+   seconds and is editable), make the change, and submit a new one, which
+   restarts the review queue (done for 1.3.0 on 2026-12-04).
 9. **TestFlight first** if the change touched location, sign-in or photo
    upload: install the processed build via TestFlight on your own phone
    before submitting. It is the same binary App Review will see.
