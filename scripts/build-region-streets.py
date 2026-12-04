@@ -67,6 +67,7 @@ that region's walked-block cache once. The Census vintage is recorded here
 only, not in the file.
 """
 
+import argparse
 import hashlib
 import math
 import os
@@ -498,13 +499,12 @@ def write_details(path, blocks):
 
 
 def main(argv):
-    args = list(argv)
-    details = None
-    if "--details" in args:
-        at = args.index("--details")
-        details = args[at + 1]
-        del args[at : at + 2]
-    output = os.path.abspath(args[0] if args else DEFAULT_OUTPUT)
+    parser = argparse.ArgumentParser(description="Build a region's street file from TIGER/Line.")
+    parser.add_argument("output", nargs="?", default=DEFAULT_OUTPUT, help="where to write the street file")
+    parser.add_argument("--details", help="also write one TSV row per block to this path")
+    options = parser.parse_args(argv)
+    details = options.details
+    output = os.path.abspath(options.output)
 
     edges_zip = cached(EDGES_URL, f"{EDGES_NAME}.zip")
     places_zip = cached(PLACES_URL, f"{PLACES_NAME}.zip")
