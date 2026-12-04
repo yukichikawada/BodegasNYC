@@ -12,12 +12,42 @@ nonisolated struct LocateRequest: Equatable, Sendable {
     let id = UUID()
     /// `MapScreenView.cameraTakeoverCount` at the tap.
     let takeoverCount: Int
+    /// `MapScreenView.cameraSettleCount` at the tap (#246).
+    let settleCount: Int
+    /// Whether the camera was moving at the tap (`isCameraMoving`), say
+    /// decelerating from a flick (#246).
+    let cameraWasMoving: Bool
+
+    init(takeoverCount: Int, settleCount: Int = 0, cameraWasMoving: Bool = false) {
+        self.takeoverCount = takeoverCount
+        self.settleCount = settleCount
+        self.cameraWasMoving = cameraWasMoving
+    }
+
+    /// Whether the settle numbered `settleNumber` (the settle count with it
+    /// included) ends the motion that was under way at the tap (#246). That
+    /// settle belongs to the gesture before the tap, so it is not a takeover:
+    /// counting it dropped a slow fix for a tap made mid-deceleration, and
+    /// the tap did nothing. Only the first settle after a moving tap is
+    /// owned; any later one is motion begun after the tap and still drops
+    /// the result (eng R1).
+    ///
+    /// Edge: the user grabs the map again while the flick from before the
+    /// tap is still decelerating. If MapKit settles at the grab, that settle
+    /// is owned and the new pan's settle drops the result, as it should. If
+    /// it reports one settle for both, that settle is owned and the result
+    /// lands over the second pan. That is the rule's one miss, kept for its
+    /// simplicity: the common case (flick, tap, wait) is what #246 fixes.
+    func ownsSettle(_ settleNumber: Int) -> Bool {
+        cameraWasMoving && settleNumber == settleCount + 1
+    }
 
     /// Whether this request's result may still move the camera: it is still
     /// the current request (not replaced or cancelled) and no settle has
     /// moved the camera's centre since the tap (a pan or another camera move
-    /// took over). Otherwise the result is dropped: no camera move and no
-    /// fallback.
+    /// took over), the settle this request owns aside (#246, `ownsSettle`:
+    /// `countLocateTakeover` skips it). Otherwise the result is dropped: no
+    /// camera move and no fallback.
     func shouldApply(current: LocateRequest?, takeoverCountNow: Int) -> Bool {
         current == self && takeoverCountNow == takeoverCount
     }
@@ -67,7 +97,9 @@ extension MapScreenView {
             dropState: addCompletion?.dropState ?? .none,
             hasFirstAddCard: addCompletion?.firstAddCard != nil
         ) else { return }
-        let request = LocateRequest(takeoverCount: cameraTakeoverCount)
+        let request = LocateRequest(
+            takeoverCount: cameraTakeoverCount, settleCount: cameraSettleCount, cameraWasMoving: isCameraMoving
+        )
         isLocating = false
         locateRequest = request
         let status = await locationPermissionClient.requestWhenInUseAuthorization()
@@ -76,7 +108,9 @@ extension MapScreenView {
             locateRequest = nil
             return
         }
-        if let kept = userLocation?.latestFix, Self.landsAtOnce(on: kept, now: Date()) {
+        // The kept fix, else CoreLocation's last known location (#246), when
+        // it passes design D1's rule.
+        if let kept = userLocation?.immediateFix(accepting: { Self.landsAtOnce(on: $0, now: $1) }) {
             locateRequest = nil
             // The dot obstacle and the distances' fix stay fresh on every tap.
             userLocation?.requestRefresh()
@@ -138,9 +172,13 @@ extension MapScreenView {
             }
     }
 
-    /// Called at every settle, before `lastSettledCamera` moves on.
+    /// Called at every settle, before `lastSettledCamera` moves on. The
+    /// settle that ends motion from before the pending tap is not counted
+    /// (#246, `LocateRequest.ownsSettle`).
     func countLocateTakeover(settledAt camera: MapCamera) {
-        guard let previous = lastSettledCamera,
+        cameraSettleCount += 1
+        guard locateRequest?.ownsSettle(cameraSettleCount) != true,
+              let previous = lastSettledCamera,
               Self.isCameraTakeover(
                 from: Coordinate(previous.centerCoordinate),
                 to: Coordinate(camera.centerCoordinate),

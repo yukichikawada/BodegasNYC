@@ -209,6 +209,15 @@ final class LocationPermissionClient: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// CoreLocation's last known location (`CLLocationManager.location`), no
+    /// round trip (#246). It can be hours old: callers apply their own age
+    /// and accuracy rules (eng R3). `nil` unless When-In-Use or Always is
+    /// granted.
+    var lastKnownLocation: CLLocation? {
+        guard Self.canRequestCurrentLocation(authorizationStatus: authorizationStatus) else { return nil }
+        return manager.location
+    }
+
     private func resumePendingLocation(id: UUID, location: CLLocation?) {
         guard let continuation = pendingLocationContinuations.removeValue(forKey: id) else { return }
         continuation.resume(returning: location)

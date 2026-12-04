@@ -63,43 +63,81 @@ final class UserLocationProvider {
     @ObservationIgnored private let checkFullAccuracy: @MainActor () -> Bool
     @ObservationIgnored private let requestFix: @MainActor () async -> CLLocation?
     @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let lastKnownFix: @MainActor () -> CLLocation?
+    /// `immediateFix` always answers `nil`: every Locate Me waits for a new
+    /// fix (the DEBUG fix delay, #246).
+    @ObservationIgnored private let waitsForEveryFix: Bool
     /// The refresh started by `requestRefresh()`, while it runs.
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
+    /// - Parameters:
+    ///   - lastKnownFix: CoreLocation's last known location, read without a
+    ///     round trip (#246); `nil` in tests that do not exercise it.
+    ///   - waitsForEveryFix: `immediateFix` never answers (#246, DEBUG).
     init(
         isAuthorized: @escaping @MainActor () -> Bool,
         isFullAccuracy: @escaping @MainActor () -> Bool = { true },
         requestFix: @escaping @MainActor () async -> CLLocation?,
+        lastKnownFix: @escaping @MainActor () -> CLLocation? = { nil },
+        waitsForEveryFix: Bool = false,
         now: @escaping @MainActor () -> Date = { Date() }
     ) {
         checkAuthorized = isAuthorized
         checkFullAccuracy = isFullAccuracy
         self.requestFix = requestFix
+        self.lastKnownFix = lastKnownFix
+        self.waitsForEveryFix = waitsForEveryFix
         self.now = now
     }
 
-    /// Production wiring: authorization, accuracy and the one-shot fix all
-    /// come from the app's single `LocationPermissionClient`. Reading its
-    /// observable properties through these closures keeps SwiftUI tracking them.
+    /// Production wiring: authorization, accuracy, the one-shot fix and the
+    /// last known location all come from the app's single
+    /// `LocationPermissionClient`. Reading its observable properties through
+    /// these closures keeps SwiftUI tracking them.
     convenience init(client: LocationPermissionClient) {
+        #if DEBUG
+        let fixDelay = Self.debugFixDelay
+        #else
+        let fixDelay: Double? = nil
+        #endif
         self.init(
             isAuthorized: {
                 LocationPermissionClient.canRequestCurrentLocation(authorizationStatus: client.authorizationStatus)
             },
             isFullAccuracy: { client.accuracyAuthorization == .fullAccuracy },
             requestFix: {
-                let fix = await client.requestCurrentFix()
-                #if DEBUG
-                if let accuracy = Self.debugAccuracyOverride, let fix {
-                    return Self.location(fix, accuracy: accuracy)
-                }
-                #endif
-                return fix
-            }
+                if let fixDelay { try? await Task.sleep(for: .seconds(fixDelay)) }
+                return Self.debugAdjusted(await client.requestCurrentFix())
+            },
+            lastKnownFix: { Self.debugAdjusted(client.lastKnownLocation) },
+            waitsForEveryFix: fixDelay != nil
         )
     }
 
+    /// `fix` with the DEBUG accuracy override applied, if one is set.
+    private static func debugAdjusted(_ fix: CLLocation?) -> CLLocation? {
+        #if DEBUG
+        if let accuracy = debugAccuracyOverride, let fix {
+            return location(fix, accuracy: accuracy)
+        }
+        #endif
+        return fix
+    }
+
     #if DEBUG
+    /// `-UITestLocationFixDelay <seconds>` (DEBUG only, #246): every fix the
+    /// app requests arrives this much later, the way a phone's
+    /// `requestLocation()` takes seconds where the simulator answers at once.
+    /// It also turns `immediateFix` off (`waitsForEveryFix`), so every Locate
+    /// Me takes the slow path: no kept fix and no last known location lands
+    /// at once, otherwise a test's first landing would leave a fresh kept fix
+    /// and the next tap would never wait.
+    static let debugFixDelayArgument = "UITestLocationFixDelay"
+    static var debugFixDelay: Double? {
+        guard UserDefaults.standard.object(forKey: debugFixDelayArgument) != nil else { return nil }
+        return UserDefaults.standard.double(forKey: debugFixDelayArgument)
+    }
+
     /// `-UITestLocationAccuracy <metres>` (DEBUG only): every fix the app
     /// receives reports this accuracy, so Locate Me's coarse-fix path (1500)
     /// and invalid-fix path (-1) can be driven on the simulator, whose
@@ -130,6 +168,32 @@ final class UserLocationProvider {
             await refresh()
             refreshTask = nil
         }
+    }
+
+    /// The fix Locate Me can land on without waiting (#246): the kept fix
+    /// when `accepts` takes it (with the provider's clock), else
+    /// CoreLocation's last known location when `accepts` takes it, which is
+    /// then kept as `latestFix`. Locate Me's rule (design D1: precise, at
+    /// most 60 s old) is stricter than this provider's storage rule, which
+    /// is checked as well, so an old cached fix is never adopted (eng R3).
+    /// `nil` when neither passes, when unauthorized, and always under
+    /// `waitsForEveryFix`.
+    func immediateFix(accepting accepts: (UserFix, Date) -> Bool) -> UserFix? {
+        guard !waitsForEveryFix else { return nil }
+        let date = now()
+        if let latestFix, accepts(latestFix, date) { return latestFix }
+        guard checkAuthorized(), let location = lastKnownFix() else { return nil }
+        let fix = UserFix(
+            coordinate: Coordinate(location.coordinate),
+            horizontalAccuracy: location.horizontalAccuracy,
+            timestamp: location.timestamp
+        )
+        guard Self.isPrecise(fix.horizontalAccuracy),
+              date.timeIntervalSince(fix.timestamp) <= Self.maxFixAge,
+              accepts(fix, date)
+        else { return nil }
+        latestFix = fix
+        return fix
     }
 
     /// Fetches one fix. Unauthorized before or after the await clears the fix

@@ -24,6 +24,10 @@ struct UserLocationProviderTests {
         var isAuthorized = true
         var now = Date(timeIntervalSince1970: 1_000_000)
         var nextFix: CLLocation?
+        /// CoreLocation's last known location (#246).
+        var lastKnown: CLLocation?
+        /// Read once, when `provider` is first used.
+        var waitsForEveryFix = false
         var requestCount = 0
         /// Runs during the await, before the fix is returned.
         var duringRequest: (() -> Void)?
@@ -35,6 +39,8 @@ struct UserLocationProviderTests {
                 duringRequest?()
                 return nextFix
             },
+            lastKnownFix: { [unowned self] in lastKnown },
+            waitsForEveryFix: waitsForEveryFix,
             now: { [unowned self] in now }
         )
 
@@ -233,5 +239,84 @@ struct UserLocationProviderTests {
         await harness.provider.refresh()
         #expect(harness.requestCount == 0)
         #expect(harness.provider.latestFix == nil)
+    }
+
+    // MARK: immediateFix (#246)
+
+    /// Locate Me's own rule (design D1), as the view passes it.
+    private static func landsAtOnce(_ fix: UserFix, _ now: Date) -> Bool {
+        MapScreenView.landsAtOnce(on: fix, now: now)
+    }
+
+    /// protects: a precise last known location at most 60 s old lands at
+    /// once and becomes the kept fix, with no round trip (#246 item 2).
+    /// fails_when: it is not returned, not kept, or a fix is requested.
+    @Test func freshPreciseLastKnownLandsAtOnceAndIsKept() {
+        let harness = Harness()
+        harness.lastKnown = harness.location(at: harness.now - 30)
+        let fix = harness.provider.immediateFix(accepting: Self.landsAtOnce)
+        #expect(fix?.coordinate.latitude == 40.7291)
+        #expect(harness.provider.latestFix == fix)
+        #expect(harness.requestCount == 0)
+    }
+
+    /// protects: an older (61 s), coarse (150 m) or invalid last known
+    /// location never lands at once and is never kept (eng R3: no old
+    /// cached fix), so Locate Me waits as before.
+    /// fails_when: any of them is returned or stored.
+    @Test func staleOrCoarseLastKnownWaits() {
+        let harness = Harness()
+        for location in [
+            harness.location(at: harness.now - 61),
+            harness.location(at: harness.now - 3 * 3600),
+            harness.location(accuracy: 150),
+            harness.location(accuracy: -1)
+        ] {
+            harness.lastKnown = location
+            #expect(harness.provider.immediateFix(accepting: Self.landsAtOnce) == nil)
+            #expect(harness.provider.latestFix == nil)
+        }
+    }
+
+    /// protects: a kept fix that passes the rule is used before the last
+    /// known location, and a kept fix too old for it gives way to a fresher
+    /// last known one.
+    /// fails_when: the last known location replaces a passing kept fix, or a
+    /// 2-minute-old kept fix is used when a 10 s old last known one exists.
+    @Test func passingKeptFixFirstElseLastKnown() async {
+        let harness = Harness()
+        harness.nextFix = harness.location(latitude: 40.70)
+        await harness.provider.refresh()
+        harness.lastKnown = harness.location(latitude: 40.75)
+        #expect(harness.provider.immediateFix(accepting: Self.landsAtOnce)?.coordinate.latitude == 40.70)
+
+        harness.now += 120
+        harness.lastKnown = harness.location(latitude: 40.75, at: harness.now - 10)
+        #expect(harness.provider.immediateFix(accepting: Self.landsAtOnce)?.coordinate.latitude == 40.75)
+        #expect(harness.provider.latestFix?.coordinate.latitude == 40.75)
+    }
+
+    /// protects: unauthorized, the last known location is never read into
+    /// the kept fix.
+    /// fails_when: a fresh precise last known location is returned or kept.
+    @Test func unauthorizedNeverAdoptsTheLastKnownLocation() {
+        let harness = Harness()
+        harness.isAuthorized = false
+        harness.lastKnown = harness.location()
+        #expect(harness.provider.immediateFix(accepting: Self.landsAtOnce) == nil)
+        #expect(harness.provider.latestFix == nil)
+    }
+
+    /// protects: under the DEBUG fix delay (`waitsForEveryFix`) nothing
+    /// lands at once, so the slow path can be driven on the simulator.
+    /// fails_when: a fresh kept fix or last known location is returned.
+    @Test func waitsForEveryFixNeverLandsAtOnce() async {
+        let harness = Harness()
+        harness.waitsForEveryFix = true
+        harness.nextFix = harness.location()
+        await harness.provider.refresh()
+        harness.lastKnown = harness.location()
+        #expect(harness.provider.latestFix != nil)
+        #expect(harness.provider.immediateFix(accepting: Self.landsAtOnce) == nil)
     }
 }

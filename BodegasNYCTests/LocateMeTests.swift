@@ -52,6 +52,31 @@ struct LocateMeTests {
         #expect(!request.shouldApply(current: request, takeoverCountNow: 4))
     }
 
+    // MARK: LocateRequest.ownsSettle (#246)
+
+    /// protects: a tap made while the camera moves (a flick decelerating)
+    /// owns that motion's settle, so its slow fix still lands (#246 item 1).
+    /// fails_when: the first settle after a moving tap is not owned.
+    /// no_claim: that `countLocateTakeover` skips an owned settle (code
+    /// reading; the UI test `LocateMeUITests` drives it live).
+    @Test func aMovingTapOwnsTheNextSettle() {
+        let request = LocateRequest(takeoverCount: 0, settleCount: 7, cameraWasMoving: true)
+        #expect(request.ownsSettle(8))
+    }
+
+    /// protects: motion that begins after the tap still drops the result
+    /// (eng R1): a still tap owns no settle, and a moving tap owns only the
+    /// first one.
+    /// fails_when: a still tap's first settle, or a moving tap's second
+    /// settle, is owned.
+    @Test func motionAfterTheTapIsNotOwned() {
+        let still = LocateRequest(takeoverCount: 0, settleCount: 7, cameraWasMoving: false)
+        let moving = LocateRequest(takeoverCount: 0, settleCount: 7, cameraWasMoving: true)
+        #expect(!still.ownsSettle(8))
+        #expect(!moving.ownsSettle(9))
+        #expect(!moving.ownsSettle(7))
+    }
+
     // MARK: isCameraTakeover (#84 review)
 
     /// protects: only a settle that moved the centre more than 20 m drops a
