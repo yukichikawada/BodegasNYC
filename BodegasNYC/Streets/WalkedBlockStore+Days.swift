@@ -60,19 +60,24 @@ nonisolated extension WalkedBlockStore {
         }
     }
 
-    /// The estimate a pass records (eng E2): none for an incremental pass,
+    /// The estimate a step records (eng E2): none for an incremental step,
     /// which leaves the saved value alone; a rebuild judges by CoreMotion's
     /// 7 days, a backfill (no CoreMotion) by every unknown leg, unless it
     /// re-derives day rows that already existed: then the saved estimate
-    /// stands (#192 eng E4).
-    func estimatedThroughDay(_ plan: Plan, found evidence: [UUID: RideEvidence]) -> WalkedDayKey? {
-        guard plan.kind != .incremental else { return nil }
-        if plan.kind == .backfill, plan.keepsSavedEstimate { return plan.savedEstimate }
+    /// stands (#192 eng E4). `points` are this region's fixes in history
+    /// order (#249): a day elsewhere never moves this region's estimate.
+    func estimatedThroughDay(
+        _ step: RegionStep,
+        points: [WalkedPointSnapshot],
+        found evidence: [UUID: RideEvidence]
+    ) -> WalkedDayKey? {
+        guard step.kind != .incremental else { return nil }
+        if step.kind == .backfill, step.keepsSavedEstimate { return step.savedEstimate }
         return WalkedEstimate.throughDay(
-            plan.snapshots,
+            points,
             found: evidence,
             now: now(),
-            window: WalkedEstimate.askableWindow(for: plan.kind),
+            window: WalkedEstimate.askableWindow(for: step.kind),
             in: region.timeZone
         )
     }

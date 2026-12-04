@@ -79,8 +79,9 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
 nonisolated struct RegionCatalog: Sendable {
     let regions: [Region]
 
-    /// The catalog this build ships: New York City only until PR 2.
-    static let shipped = RegionCatalog(regions: [.newYorkCity])
+    /// The catalog this build ships: New York City, and Lancaster from
+    /// #249 PR 2 (matched, not yet shown: PR 3).
+    static let shipped = RegionCatalog(regions: [.newYorkCity, .lancaster])
 
     /// The region whose zone and names every screen reads until PR 3 picks
     /// an active region by location (#249 spec PR 3 item 1). The one place
@@ -136,5 +137,40 @@ nonisolated extension Region {
         streetFile: "nyc-streets",
         // Today's display order (#249 A3), not code order.
         areas: [.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
+    )
+}
+
+// MARK: - Lancaster
+
+nonisolated extension Area {
+    /// Lancaster's one area: code 1 in `la-county-streets.bin`. Its map
+    /// button label is PR 3's (design DS1); the full name stands in here.
+    static let lancaster = Area(
+        code: 1,
+        name: AppCopy.YourBlocks.lancaster.copy.text,
+        shortName: AppCopy.YourBlocks.lancaster.copy.text,
+        modes: [.walking]
+    )
+}
+
+nonisolated extension Region {
+    /// Region 2 (#249 spec PR 2 item 3): the city of Lancaster, named for
+    /// its county because stage 2 grows it to the county. Bounds:
+    /// `la-county-streets.bin`'s vertices span longitude -118.325172 to
+    /// -117.934196 and latitude 34.630947 to 34.762348; grown by 0.01
+    /// degrees and rounded outward to 4 places. The centre is the bounds'.
+    static let lancaster = Region(
+        id: 2,
+        name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
+        shortName: AppCopy.YourBlocks.lancaster.copy.text,
+        timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+        bounds: RegionBounds(
+            minLatitude: 34.6209, maxLatitude: 34.7724, minLongitude: -118.3352, maxLongitude: -117.9241
+        ),
+        center: Coordinate(latitude: 34.69665, longitude: -118.12965),
+        span: 0.2,
+        distanceStyle: .miles,
+        streetFile: "la-county-streets",
+        areas: [.lancaster]
     )
 }

@@ -17,14 +17,17 @@ nonisolated enum WalkedPassKind: Equatable {
 /// R4/R8): reads history from the store, decides incremental or rebuild,
 /// writes masks, `isMatched` flips and the dataset stamp in one `save()`.
 ///
-/// Not thread-safe; `BlockMatchingActor` owns the one instance and runs
-/// every pass on itself. Each pass uses a fresh `ModelContext`, so a
+/// Not thread-safe; `BlockMatchingActor` owns one instance per region and
+/// runs every pass on itself. Each pass uses a fresh `ModelContext`, so a
 /// 100,000-fix rebuild does not stay registered after it saves.
 ///
 /// One store serves one region (#249): it reads and writes only that
 /// region's walking rows of the region-keyed tables, keys days in its zone
-/// and counts its areas. Before anything else it reads, it moves the rows
-/// written before regions into them, once (`copyLegacyRowsIfNeeded`).
+/// and counts its areas. A pass over several regions plans and saves once
+/// for all of them (`WalkedBlockStore+Pass.swift`); each store stages its
+/// region's step (`stage`). Before anything else it reads, a store moves
+/// the rows written before regions into the tables, once, as New York
+/// City's (`copyLegacyRowsIfNeeded`), whichever region's store it is.
 nonisolated final class WalkedBlockStore {
     /// History is read oldest first in pages of this many fixes (eng R4).
     static let pageSize = 5_000
@@ -90,129 +93,54 @@ nonisolated final class WalkedBlockStore {
         self.now = now
     }
 
-    /// One pass's input, gathered before the activity query.
-    struct Plan {
+    /// What one region's step staged, mirrored in memory once the pass saves.
+    struct Staged {
         let kind: WalkedPassKind
-        let context: ModelContext
-        /// History order; for an incremental pass the matched context
-        /// (#192 eng E3) first, its newest fix closing the first new leg.
-        let snapshots: [WalkedPointSnapshot]
-        /// The fixes this pass flips to matched.
-        let unmatched: [WalkedPoint]
-        /// The fixes this pass may save ride evidence on (#170): every fix it
-        /// matches the leg into, never an incremental pass's predecessor.
-        let evidenceRows: [WalkedPoint]
-        /// The index of the first new fix in `snapshots` (#192): legs end
-        /// from here on, and the fixes before it are only read. 1 for a
-        /// rebuild, a backfill, or an incremental pass with no matched fix.
-        var firstNewIndex = 1
-        /// A backfill of day rows that already existed (saved version 1 or
-        /// more) keeps the saved estimate as it is (#192 eng E4).
-        var keepsSavedEstimate = false
-        var savedEstimate: WalkedDayKey?
+        let masks: MaskWrite
+        let days: DayWrite
+        let estimatedThroughDay: WalkedDayKey?
     }
 
-    /// What the next pass must do, or `nil` when the cache is current.
-    /// A stamp that differs from the bundle's (or none) rebuilds; so does an
-    /// unmatched fix that sorts before the newest matched one (a late or
-    /// deferred delivery). A current stamp with day rows behind
-    /// `dayIndexVersion` backfills them first, unless `allowsBackfill` is
-    /// false (a backfill just failed, eng A6); the unmatched fixes then take
-    /// the next, incremental, pass.
-    func plan(allowsBackfill: Bool = true) throws -> Plan? {
-        try copyLegacyRowsIfNeeded()
-        let context = Self.makeContext(container)
-        let state = try fetchState(context)
-        guard let state, state.datasetStamp == Int(grid.datasetStamp) else {
-            return try rebuildPlan(context)
-        }
-        if allowsBackfill, state.dayIndexVersion != Self.dayIndexVersion {
-            return try backfillPlan(context, state: state)
-        }
-        let unmatched = try fetchPaged(context, predicate: #Predicate { $0.isMatched == false })
-        let new = Self.ordered(unmatched)
-        guard let oldestNew = new.first else { return nil }
-        var lastMatched = FetchDescriptor<WalkedPoint>(
-            predicate: #Predicate { $0.isMatched == true },
-            sortBy: [SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)]
-        )
-        lastMatched.fetchLimit = 1
-        let predecessor = try context.fetch(lastMatched).first.map(Self.snapshot)
-        if let predecessor, WalkedPointSnapshot.sortsBefore(oldestNew, predecessor) {
-            return try rebuildPlan(context)
-        }
-        let lookBack = try predecessor.map { try matchedContext(context, before: oldestNew, newest: $0) } ?? []
-        return Plan(
-            kind: .incremental,
-            context: context,
-            snapshots: lookBack + new,
-            unmatched: unmatched,
-            evidenceRows: unmatched,
-            firstNewIndex: max(1, lookBack.count)
-        )
-    }
-
-    private func rebuildPlan(_ context: ModelContext) throws -> Plan {
-        let all = try fetchPaged(context, predicate: nil)
-        return Plan(
-            kind: .rebuild,
-            context: context,
-            snapshots: Self.ordered(all),
-            unmatched: all.filter { !$0.isMatched },
-            evidenceRows: all
-        )
-    }
-
-    /// Matches the plan, stages masks, flips, ride evidence and stamp, then asks
-    /// `shouldCommit` immediately before the one `save()`, so the check is as
-    /// late as it can be. If the work is stale (Clear History), or anything
-    /// throws, the staged changes are rolled back. Returns whether it saved.
-    /// `seam` is for tests (`.beforeCheck`, `.beforeSave`).
-    @discardableResult
-    func apply(
-        _ plan: Plan,
+    /// Stages this region's share of `plan` (#249 A2, A11): the legs of
+    /// the plan's one history-ordered stream whose two fixes are both in
+    /// this region's bounds, written to this region's rows and state only.
+    /// A rebuild step forms legs over the whole stream, so it selects its
+    /// fixes by bounds, never by `isMatched`.
+    func stage(
+        _ step: RegionStep,
+        of plan: Plan,
         activity: VehicleActivity,
-        seam: (BlockMatchingActor.CommitPoint) throws -> Void = { _ in },
-        shouldCommit: () -> Bool
-    ) throws -> Bool {
+        evidence: [UUID: RideEvidence]
+    ) throws -> Staged {
+        let inRegion = plan.snapshots.map { region.bounds.contains($0.coordinate) }
         let result = BlockMatcher.matchByDay(
-            plan.snapshots, grid: grid, activity: activity, firstLegEnd: plan.firstNewIndex, timeZone: region.timeZone
+            plan.snapshots,
+            grid: grid,
+            activity: activity,
+            firstLegEnd: step.firstLegEnd,
+            timeZone: region.timeZone,
+            inRegion: inRegion
         )
-        // Only the predecessor and the new fixes (#192 eng E5).
-        let evidence = BlockMatcher.evidence(plan.legSnapshots, activity: activity)
-        // Rebuilds and backfills re-derive old days (eng E2); an
-        // incremental pass leaves the saved value alone.
-        let estimated = estimatedThroughDay(plan, found: evidence)
+        // Rebuilds and backfills re-derive old days (eng E2) from this
+        // region's fixes; an incremental step leaves the saved value alone.
+        let mine = zip(plan.snapshots, inRegion).compactMap { $1 ? $0 : nil }
+        let estimated = estimatedThroughDay(step, points: mine, found: evidence)
         let context = plan.context
-        let written: MaskWrite
-        let dayWrite: DayWrite
-        do {
-            written = switch plan.kind {
-            case .rebuild: try writeRebuild(result.masks, in: context)
-            case .incremental: try writeIncrement(result.masks, in: context)
-            case .backfill: .merged([:]) // The totals stay as saved (eng A1).
-            }
-            dayWrite = try stageDays(plan.kind, result.days, in: context)
-            try stageState(plan.kind, estimatedThroughDay: estimated, in: context)
-            for point in plan.unmatched {
-                point.isMatched = true
-            }
-            Self.saveEvidence(evidence, on: plan.evidenceRows)
-            try seam(.beforeCheck)
-            guard shouldCommit() else {
-                context.rollback()
-                return false
-            }
-            try seam(.beforeSave)
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
+        let written: MaskWrite = switch step.kind {
+        case .rebuild: try writeRebuild(result.masks, in: context)
+        case .incremental: try writeIncrement(result.masks, in: context)
+        case .backfill: .merged([:]) // The totals stay as saved (eng A1).
         }
-        didSave(written)
-        if plan.kind == .backfill { backfillCount += 1 }
-        didSave(dayWrite, estimatedThroughDay: estimated)
-        return true
+        let dayWrite = try stageDays(step.kind, result.days, in: context)
+        try stageState(step.kind, estimatedThroughDay: estimated, in: context)
+        return Staged(kind: step.kind, masks: written, days: dayWrite, estimatedThroughDay: estimated)
+    }
+
+    /// Mirrors a saved step in memory.
+    func didSave(_ staged: Staged) {
+        didSave(staged.masks)
+        if staged.kind == .backfill { backfillCount += 1 }
+        didSave(staged.days, estimatedThroughDay: staged.estimatedThroughDay)
     }
 
     /// Mirrors a saved pass's masks in memory.
@@ -230,7 +158,7 @@ nonisolated final class WalkedBlockStore {
     }
 
     /// What a pass staged, applied to `masks` only once it saves.
-    private enum MaskWrite {
+    enum MaskWrite {
         /// Every mask (a rebuild).
         case replaced([UInt32: UInt16])
         /// The masks whose value changed, merged values (an incremental pass).
@@ -304,6 +232,12 @@ nonisolated final class WalkedBlockStore {
     /// caller's: it deletes `WalkedPoint`s up to the tap itself (eng R9).
     func clear() throws {
         try Self.clearCache(in: container)
+        didClear()
+    }
+
+    /// Clear History in memory, for a store whose rows another region's
+    /// `clear()` deleted (one save clears every region, #249).
+    func didClear() {
         masks = [:]
         cachedSummary = nil
         hasCopiedLegacyRows = true
@@ -315,7 +249,7 @@ nonisolated final class WalkedBlockStore {
     /// Stages `evidence` on the rows it names. Evidence already known is
     /// never overwritten: it was read while CoreMotion still remembered the
     /// leg, and a late fix that splits the leg leaves it true (#170).
-    private static func saveEvidence(_ evidence: [UUID: RideEvidence], on rows: [WalkedPoint]) {
+    static func saveEvidence(_ evidence: [UUID: RideEvidence], on rows: [WalkedPoint]) {
         guard !evidence.isEmpty else { return }
         for point in rows where point.ride == .unknown {
             if let known = evidence[point.id] { point.ride = known }

@@ -102,8 +102,9 @@ extension WalkHistoryTransfer {
     /// Inserts the pending import's fixes this phone still lacks (re-checked
     /// here, so a fix that arrived meanwhile is not duplicated), as
     /// unmatched, each with its file's evidence (0 becomes `.imported`, eng
-    /// E2) and one new `importBatch` (E3), and deletes the match state in
-    /// the same save so the next pass rebuilds everything (A1). Asks
+    /// E2) and one new `importBatch` (E3), and deletes the match state of
+    /// each region whose bounds hold an inserted fix in the same save, so
+    /// the next pass rebuilds those regions (A1; #249 A8). Asks
     /// `shouldCommit` (the matcher's generation is unchanged since the
     /// confirm tap, A7) right before the one save. A failed save rolls back
     /// and keeps the pending import for a retry.
@@ -129,15 +130,19 @@ extension WalkHistoryTransfer {
             pendingImport = nil
             return .committed(inserted: 0, batch: batch)
         }
-        // Each row deleted on this context, so a rollback restores it. Every
-        // region's state goes (region-scoped from #249 PR 2, A8), and a
-        // legacy state the one-time copy has not moved yet too, so the copy
-        // brings no stamp over and the next pass still rebuilds.
-        for state in try context.fetch(FetchDescriptor<RegionMatchState>()) {
+        // Each row deleted on this context, so a rollback restores it (A8):
+        // the state of each region whose bounds hold an inserted fix goes,
+        // so that region rebuilds; every other region's rows and saved
+        // estimate stay. A legacy state the one-time copy has not moved yet
+        // is New York City's, and goes with it.
+        let touched = Self.regionsHolding(pending.fixes.filter { !stored.contains($0.id) }, in: catalog)
+        for state in try context.fetch(FetchDescriptor<RegionMatchState>()) where touched.contains(state.region) {
             context.delete(state)
         }
-        for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
-            context.delete(state)
+        if touched.contains(RegionCatalog.legacyRegionID) {
+            for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) {
+                context.delete(state)
+            }
         }
         do {
             try await willSaveImport()
@@ -194,6 +199,18 @@ extension WalkHistoryTransfer {
         var descriptor = FetchDescriptor<WalkedPoint>()
         descriptor.propertiesToFetch = [\.id]
         return Set(try context.fetch(descriptor).map(\.id))
+    }
+
+    /// The ids of the regions whose bounds hold one of `fixes` (A8).
+    private static func regionsHolding(_ fixes: [WalkHistoryFile.Fix], in catalog: RegionCatalog) -> Set<Int> {
+        var ids = Set<Int>()
+        for fix in fixes {
+            if let region = catalog.region(containing: Coordinate(latitude: fix.latitude, longitude: fix.longitude)) {
+                ids.insert(region.id)
+                if ids.count == catalog.regions.count { break }
+            }
+        }
+        return ids
     }
 
     /// The distinct walk days of `fixes`, in order. Sorted first, so the

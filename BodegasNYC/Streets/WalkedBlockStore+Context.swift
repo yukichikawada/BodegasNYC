@@ -40,22 +40,26 @@ nonisolated extension WalkedBlockStore {
         return window.isEmpty ? [newest] : window
     }
 
-    /// Every matched fix, to re-derive the day rows from (#170 eng A1). A
-    /// store that already had day rows (saved version 1 or more) keeps its
-    /// saved estimate: a backfill asks no CoreMotion, so its own rule would
-    /// mark every day up to the newest unknown fix an estimate, including
-    /// recent days CoreMotion could still answer for (#192 eng E4). Only a
-    /// store that never had day rows (version 0) uses that rule.
-    func backfillPlan(_ context: ModelContext, state: RegionMatchState) throws -> Plan {
-        let matched = Self.ordered(try fetchPaged(context, predicate: #Predicate { $0.isMatched == true }))
-        return Plan(
+    /// A backfill step for a region whose day rows are behind. A store that
+    /// already had day rows (saved version 1 or more) keeps its saved
+    /// estimate: a backfill asks no CoreMotion, so its own rule would mark
+    /// every day up to the newest unknown fix an estimate, including recent
+    /// days CoreMotion could still answer for (#192 eng E4). Only a store
+    /// that never had day rows (version 0) uses that rule.
+    static func backfillStep(_ state: RegionMatchState) -> RegionStep {
+        RegionStep(
             kind: .backfill,
-            context: context,
-            snapshots: matched,
-            unmatched: [],
-            evidenceRows: [],
             keepsSavedEstimate: state.dayIndexVersion >= 1,
             savedEstimate: state.estimatedThroughDay.map(WalkedDayKey.init(value:))
+        )
+    }
+
+    /// Every matched fix, to re-derive the day rows of `steps`' regions from
+    /// (#170 eng A1); no fix flips and no evidence is saved.
+    func backfillPlan(_ context: ModelContext, steps: [Int: RegionStep]) throws -> Plan {
+        let matched = Self.ordered(try fetchPaged(context, predicate: #Predicate { $0.isMatched == true }))
+        return Plan(
+            kind: .backfill, context: context, snapshots: matched, unmatched: [], evidenceRows: [], steps: steps
         )
     }
 }

@@ -105,6 +105,22 @@ nonisolated struct AreaCellMask: Sendable, Equatable {
         return found.count == 1 ? found.first : nil
     }
 
+    /// Whether `coordinate`'s cell, or one of the 8 cells around it, holds
+    /// a street of any area (#249 A7): Streets Walked counts blocks there.
+    /// A cell is about 133 m by 135 m, more than the 30 m match radius, so
+    /// every street a fix there could match is in those 9 cells. False off
+    /// the grid; the region's bounds are only the coarse filter before it.
+    func hasStreet(near coordinate: Coordinate) -> Bool {
+        let centreRow = row(coordinate.latitude)
+        let centreColumn = column(coordinate.longitude)
+        for row in (centreRow - 1) ... (centreRow + 1) where (0 ..< rows).contains(row) {
+            for column in (centreColumn - 1) ... (centreColumn + 1) where (0 ..< columns).contains(column) {
+                if cells[row * columns + column] != 0 { return true }
+            }
+        }
+        return false
+    }
+
     /// Unclamped, so a region past an edge can be told apart from one inside.
     private func row(_ latitude: Double) -> Int {
         Int(((latitude - originLatitude) / StreetGrid.cellLatitudeDegrees).rounded(.down))

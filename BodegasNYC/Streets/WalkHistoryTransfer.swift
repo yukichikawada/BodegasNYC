@@ -18,6 +18,8 @@ actor WalkHistoryTransfer {
     }
 
     let container: ModelContainer
+    /// The regions an import's fixes are sorted into (#249 A8).
+    nonisolated let catalog: RegionCatalog
     private let exportRoot: URL
     nonisolated let maxFixCount: Int
     private let appVersion: String
@@ -41,6 +43,7 @@ actor WalkHistoryTransfer {
     ///     injected small in tests.
     init(
         container: ModelContainer,
+        catalog: RegionCatalog = .shipped,
         exportRoot: URL = WalkHistoryTransfer.defaultExportRoot,
         maxFixCount: Int = WalkHistoryFile.maxFixCount,
         appVersion: String = WalkHistoryTransfer.bundleAppVersion,
@@ -48,6 +51,7 @@ actor WalkHistoryTransfer {
         willSaveImport: @escaping @Sendable () async throws -> Void = {}
     ) {
         self.container = container
+        self.catalog = catalog
         self.exportRoot = exportRoot
         self.maxFixCount = maxFixCount
         self.appVersion = appVersion
