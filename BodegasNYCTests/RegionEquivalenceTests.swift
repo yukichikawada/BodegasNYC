@@ -9,7 +9,7 @@
 //  rebuild of both regions, and inserted out of order, compared on block
 //  rows, day rows, day metres, match state and saved ride evidence.
 //
-//  A handful of seeds run by default (a few seconds); set
+//  Seeds 1, 2, 3 and 8 run by default (a few seconds); set
 //  `TEST_RUNNER_BODEGAS_EQUIVALENCE_SEEDS=<n>` to run seeds 1 to n.
 //
 
@@ -67,7 +67,8 @@ struct RegionEquivalenceTests {
         !R.south.bounds.contains(fix.coordinate) && !R.north.bounds.contains(fix.coordinate)
     }
 
-    /// A random history: walks in each region, runs of 2 to 4 fixes outside every region, a jump from one
+    /// A random history: walks in each region, runs of 2 to 4 fixes outside every region, pauses (a run in
+    /// no region between two fixes of one region minutes apart), a jump from one
     /// region to the other, in-out-in crossings of the gap, and two fixes with one timestamp in two
     /// regions. Tagged fixes are the ones to cut batches around.
     private static func history(_ rng: inout SplitMix) -> [(fix: WalkedPointSnapshot, tagged: Bool)] {
@@ -78,7 +79,21 @@ struct RegionEquivalenceTests {
         }
         for _ in 0 ..< Int.random(in: 18 ... 40, using: &rng) {
             time += [15, 120, 600, 3_600, 86_400, 3 * 86_400].randomElement(using: &rng)!
-            switch Int.random(in: 0 ..< 7, using: &rng) {
+            switch Int.random(in: 0 ..< 8, using: &rng) {
+            case 6:
+                // A pause: a fix in a region, a run of fixes in no region, then the region again 400 to 900 s
+                // later and within 40 m, so the leg between the two counts unless the run splits it, and the
+                // later fix is past the standing-still window of the run (only the run rule can catch it).
+                let x = Double.random(in: 0 ... 60, using: &rng)
+                let y = Bool.random(using: &rng) ? 2.0 : 78.0
+                add(x, y)
+                for _ in 0 ..< Int.random(in: 2 ... 3, using: &rng) {
+                    time += 10
+                    add(Double.random(in: 0 ... 100, using: &rng), Double.random(in: 41 ... 49, using: &rng), tagged: true)
+                }
+                time += Double.random(in: 400 ... 900, using: &rng)
+                add(x + Double.random(in: 10 ... 40, using: &rng), y)
+                time += 10
             case 0, 1, 2, 3:
                 let y = Bool.random(using: &rng) ? 0.0 : 80.0
                 var x = Double.random(in: -90 ... 150, using: &rng)
@@ -213,7 +228,10 @@ struct RegionEquivalenceTests {
     }
 
     private static var seeds: [UInt64] {
-        let count = ProcessInfo.processInfo.environment["BODEGAS_EQUIVALENCE_SEEDS"].flatMap { UInt64($0) } ?? 4
+        // Seed 8 holds a pause that only the late-run rule catches (checked by breaking that rule).
+        guard let count = ProcessInfo.processInfo.environment["BODEGAS_EQUIVALENCE_SEEDS"].flatMap({ UInt64($0) }) else {
+            return [1, 2, 3, 8]
+        }
         return Array(1 ... max(1, count))
     }
 
