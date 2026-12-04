@@ -147,12 +147,16 @@ attached; `docs/RELEASE.md` step 8):
 
 (#192 DS2: the one-time drop in past miles is announced here, not in the app.)
 
-**What's New for 1.3.0** (draft, #213; pasted when its build is attached,
+**What's New for 1.3.0** (#213, #220, #221; pasted when its build is attached,
 `docs/RELEASE.md` step 8):
 
+> Rewind: a new button in the map's corner takes your Streets Walked back day by day, so you can watch the map fill in.
+>
+> Recap: a new tab in Your Walks plays each month's walks back on the map and saves them as a video to share. When a month ends, a card on the map offers its recap.
+>
 > A simpler map. Search moved into Filters: type a name or an address and tap a result to fly to it. The list view is gone.
 >
-> Two buttons in the map's corner: Locate Me, and your Streets Walked progress for the borough in view. Tap it for Your Blocks, or to start recording.
+> Also in the map's corner: Locate Me, and your Streets Walked progress for the borough in view. Tap it for Your Blocks, or to start recording.
 >
 > Your Walks is one tap on the calendar in the top bar. Recording, Export and Import History, and your account are under Settings, the gear.
 >
