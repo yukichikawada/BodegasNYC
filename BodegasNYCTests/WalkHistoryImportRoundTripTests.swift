@@ -49,12 +49,12 @@ struct WalkHistoryImportRoundTripTests {
 
     private static func derived(_ container: ModelContainer) throws -> Derived {
         let context = ModelContext(container)
-        let blocks = try context.fetch(FetchDescriptor<WalkedBlock>())
+        let blocks = try context.fetch(FetchDescriptor<RegionBlock>())
         var dayMasks: [Int: [Int: Int]] = [:]
-        for row in try context.fetch(FetchDescriptor<WalkedDayBlock>()) {
+        for row in try context.fetch(FetchDescriptor<RegionDayBlock>()) {
             dayMasks[row.day, default: [:]][row.storedPhysicalID] = row.storedMask
         }
-        let days = try context.fetch(FetchDescriptor<WalkedDay>())
+        let days = try context.fetch(FetchDescriptor<RegionDay>())
         return Derived(
             masks: Dictionary(uniqueKeysWithValues: blocks.map { ($0.physicalID, $0.mask) }),
             dayMasks: dayMasks,
@@ -64,7 +64,7 @@ struct WalkHistoryImportRoundTripTests {
 
     /// Runs passes until the cache is current, CoreMotion unavailable.
     private static func match(_ container: ModelContainer, grid: StreetGrid) throws {
-        let store = WalkedBlockStore(container: container, grid: grid, now: { [now = Self.now] in now })
+        let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity, now: { [now = Self.now] in now })
         while let plan = try store.plan() {
             #expect(try store.apply(plan, activity: .unavailable) { true })
         }
@@ -95,17 +95,24 @@ struct WalkHistoryImportRoundTripTests {
         let oldPoints = try ModelContext(oneZero).fetch(FetchDescriptor<WalkedPoint>())
         #expect(oldPoints.count == 50)
         #expect(oldPoints.allSatisfy { $0.importBatch == nil && $0.isMatched && $0.ride == .unknown })
-        #expect(try Self.derived(oneZero).masks == [3: 1023, 5: 1023, 6: 1023, 14: 511, 23: 511, 24: 255])
+        #expect(try Self.legacyMasks(oneZero) == [3: 1023, 5: 1023, 6: 1023, 14: 511, 23: 511, 24: 255])
 
         let main = try Self.openFixture("streets-walked-6b96c40", in: directory.appending(path: "b"))
         let points = try ModelContext(main).fetch(FetchDescriptor<WalkedPoint>())
         #expect(points.count == 29)
         #expect(points.allSatisfy { $0.importBatch == nil && $0.isMatched })
         #expect(Dictionary(grouping: points, by: \.storedRide).mapValues(\.count) == [0: 8, 1: 10, 2: 11])
-        #expect(try Self.derived(main).masks == [100: 510, 200: 2, 201: 510])
+        #expect(try Self.legacyMasks(main) == [100: 510, 200: 2, 201: 510])
         let state = try #require(try ModelContext(main).fetch(FetchDescriptor<WalkedMatchState>()).first)
         #expect(state.datasetStamp == 1 && state.dayIndexVersion == 1 && state.estimatedThroughDay == nil)
         #expect(try ModelContext(main).fetchCount(FetchDescriptor<WalkedDayBlock>()) == 3)
+    }
+
+    /// The masks as a fixture wrote them: its legacy rows, before any store
+    /// copies them into the region-keyed tables (#249).
+    private static func legacyMasks(_ container: ModelContainer) throws -> [UInt32: UInt16] {
+        let rows = try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>())
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.physicalID, $0.mask) })
     }
 
     /// protects=the spec's integration row: the 1.0.0 fixture store's whole

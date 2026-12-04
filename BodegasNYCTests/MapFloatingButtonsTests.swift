@@ -26,10 +26,10 @@ struct MapFloatingButtonsTests {
     /// (one cell holds both).
     private static func syntheticGrid() -> StreetGrid {
         StreetGrid(segments: [
-            F.segment(1, [(0, 0), (100, 0)], borough: .manhattan),
-            F.segment(2, [(0, 2_000), (100, 2_000)], borough: .brooklyn),
-            F.segment(3, [(0, 5_000), (100, 5_000)], borough: .manhattan),
-            F.segment(4, [(100, 5_000), (200, 5_000)], borough: .bronx)
+            F.segment(1, [(0, 0), (100, 0)], area: .manhattan),
+            F.segment(2, [(0, 2_000), (100, 2_000)], area: .brooklyn),
+            F.segment(3, [(0, 5_000), (100, 5_000)], area: .manhattan),
+            F.segment(4, [(100, 5_000), (200, 5_000)], area: .bronx)
         ])
     }
 
@@ -60,12 +60,12 @@ struct MapFloatingButtonsTests {
     /// in the wrong cell, or one borough scopes to NYC; no_claim=the real bundle (the tests below), per-segment
     /// clipping (cell precision is accepted by the spec).
     @Test func oneBoroughAndTwoBoroughs() {
-        let mask = Self.syntheticGrid().boroughMask()
+        let mask = Self.syntheticGrid().areaMask(areas: Region.newYorkCity.areas)
         let manhattan = Self.region(x: 50, y: 0, meters: 150)
-        #expect(mask.boroughs(in: manhattan) == [.manhattan])
+        #expect(mask.areas(in: manhattan) == [.manhattan])
         #expect(mask.scope(for: manhattan) == .manhattan)
         let both = Self.region(x: 50, y: 1_000, meters: 2_300)
-        #expect(mask.boroughs(in: both) == [.manhattan, .brooklyn])
+        #expect(mask.areas(in: both) == [.manhattan, .brooklyn])
         #expect(mask.scope(for: both) == nil)
     }
 
@@ -73,20 +73,20 @@ struct MapFloatingButtonsTests {
     /// the city; fails_when=empty cells report a borough, or a region off the grid is clamped onto its edge
     /// cells; no_claim=the Hudson or the harbour in the real data (the whole-city test).
     @Test func noBoroughs() {
-        let mask = Self.syntheticGrid().boroughMask()
+        let mask = Self.syntheticGrid().areaMask(areas: Region.newYorkCity.areas)
         let between = Self.region(x: 50, y: 1_000, meters: 200)
-        #expect(mask.boroughs(in: between).isEmpty)
+        #expect(mask.areas(in: between).isEmpty)
         #expect(mask.scope(for: between) == nil)
         let offGrid = Self.region(x: 50, y: -20_000, meters: 500)
-        #expect(mask.boroughs(in: offGrid).isEmpty)
+        #expect(mask.areas(in: offGrid).isEmpty)
     }
 
     /// protects=a cell holding two boroughs' streets reports both, so a tiny region on a border reads NYC;
     /// fails_when=a cell keeps only its first edge's borough; no_claim=where the real borough lines run.
     @Test func aBorderCellHoldsBothBoroughs() {
-        let mask = Self.syntheticGrid().boroughMask()
+        let mask = Self.syntheticGrid().areaMask(areas: Region.newYorkCity.areas)
         let border = Self.region(x: 100, y: 5_000, meters: 10)
-        #expect(mask.boroughs(in: border) == [.manhattan, .bronx])
+        #expect(mask.areas(in: border) == [.manhattan, .bronx])
         #expect(mask.scope(for: border) == nil)
     }
 
@@ -95,15 +95,15 @@ struct MapFloatingButtonsTests {
     /// and under 200,000 cells (AC 9); fails_when=the bundle's boroughs land in the wrong cells, the city reads
     /// one borough, or the mask grows past 200 KB; no_claim=how MapKit's settled region relates to the screen.
     @Test func bundledCityWholeAndSingleBoroughs() throws {
-        let mask = try StreetGrid.loadBundled().boroughMask()
+        let mask = try StreetGrid.load(.newYorkCity).areaMask(areas: Region.newYorkCity.areas)
         #expect(mask.cells.count == mask.rows * mask.columns)
         #expect(mask.cells.count < 200_000)
         let midtown = Self.region(latitude: 40.758, longitude: -73.9855, latitudeDelta: 0.006, longitudeDelta: 0.006)
-        #expect(mask.boroughs(in: midtown) == [.manhattan])
+        #expect(mask.areas(in: midtown) == [.manhattan])
         let parkSlope = Self.region(latitude: 40.672, longitude: -73.977, latitudeDelta: 0.006, longitudeDelta: 0.006)
-        #expect(mask.boroughs(in: parkSlope) == [.brooklyn])
+        #expect(mask.areas(in: parkSlope) == [.brooklyn])
         let city = Self.region(latitude: 40.70, longitude: -73.95, latitudeDelta: 0.5, longitudeDelta: 0.6)
-        #expect(mask.boroughs(in: city).count >= 2)
+        #expect(mask.areas(in: city).count >= 2)
         #expect(mask.scope(for: city) == nil)
     }
 
@@ -112,10 +112,10 @@ struct MapFloatingButtonsTests {
     /// fails_when=the lookup is slower (a per-segment scan, a Set built per cell) or the frame finds another
     /// borough; no_claim=device timing (the pinned simulator on this Mac), the mask's one-time build.
     @Test func statenIslandScanIsUnderAMillisecond() throws {
-        let grid = try StreetGrid.loadBundled()
-        let mask = grid.boroughMask()
+        let grid = try StreetGrid.load(.newYorkCity)
+        let mask = grid.areaMask(areas: Region.newYorkCity.areas)
         var south = 90.0, north = -90.0, west = 180.0, east = -180.0
-        for index in 0 ..< grid.segmentCount where grid.borough(for: index) == .statenIsland {
+        for index in 0 ..< grid.segmentCount where grid.areaCode(for: index) == Area.statenIsland.code {
             for point in grid.polyline(for: index) {
                 south = min(south, point.latitude)
                 north = max(north, point.latitude)
@@ -129,20 +129,20 @@ struct MapFloatingButtonsTests {
             latitudeDelta: north - south,
             longitudeDelta: east - west
         )
-        #expect(mask.boroughs(in: island) == [.statenIsland], "not a single-borough frame, so not the longest scan")
+        #expect(mask.areas(in: island) == [.statenIsland], "not a single-borough frame, so not the longest scan")
         #expect(mask.cells.count + mask.chunks.count < 200_000)
         let clock = ContinuousClock()
         var samples: [Duration] = []
         for _ in 0 ..< 100 {
-            samples.append(clock.measure { _ = mask.boroughs(in: island) })
+            samples.append(clock.measure { _ = mask.areas(in: island) })
         }
         let median = samples.sorted()[50]
-        print("AC9 Staten Island boroughs(in:) median \(median), cells \(mask.cells.count), found \(mask.boroughs(in: island))")
+        print("AC9 Staten Island boroughs(in:) median \(median), cells \(mask.cells.count), found \(mask.areas(in: island))")
         #expect(median < .milliseconds(1))
     }
 
     /// The reference: every cell the region covers, one by one, no chunks and no early stop.
-    private static func plainScan(_ mask: BoroughCellMask, _ region: MKCoordinateRegion) -> Set<Borough> {
+    private static func plainScan(_ mask: AreaCellMask, _ region: MKCoordinateRegion) -> Set<Area> {
         let halfLatitude = abs(region.span.latitudeDelta) / 2
         let halfLongitude = abs(region.span.longitudeDelta) / 2
         func row(_ latitude: Double) -> Int {
@@ -162,11 +162,11 @@ struct MapFloatingButtonsTests {
                 }
             }
         }
-        return Set(Borough.allCases.filter { bits & BoroughCellMask.bit(for: $0) != 0 })
+        return Set(mask.areas.filter { bits & AreaCellMask.bit(for: $0.code) != 0 })
     }
 
     /// A region spanning cell rows `rows` and columns `columns` of `mask`, inset a hair inside the cells.
-    private static func cellRegion(_ mask: BoroughCellMask, rows: ClosedRange<Int>, columns: ClosedRange<Int>) -> MKCoordinateRegion {
+    private static func cellRegion(_ mask: AreaCellMask, rows: ClosedRange<Int>, columns: ClosedRange<Int>) -> MKCoordinateRegion {
         let cellLatitude = StreetGrid.cellLatitudeDegrees, cellLongitude = StreetGrid.cellLongitudeDegrees
         let south = mask.originLatitude + (Double(rows.lowerBound) + 0.01) * cellLatitude
         let north = mask.originLatitude + (Double(rows.upperBound) + 0.99) * cellLatitude
@@ -178,13 +178,13 @@ struct MapFloatingButtonsTests {
 
     /// Seeded random regions plus regions that end on a row's last column, start on column 0, straddle a
     /// chunk edge, or hang off each side of the grid.
-    private static func comparisonRegions(_ mask: BoroughCellMask, count: Int) -> [MKCoordinateRegion] {
+    private static func comparisonRegions(_ mask: AreaCellMask, count: Int) -> [MKCoordinateRegion] {
         var seed: UInt64 = 0x2131_3213
         func next(_ bound: Int) -> Int {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Int((seed >> 33) % UInt64(max(1, bound)))
         }
-        let lastRow = mask.rows - 1, lastColumn = mask.columns - 1, chunk = BoroughCellMask.chunkWidth
+        let lastRow = mask.rows - 1, lastColumn = mask.columns - 1, chunk = AreaCellMask.chunkWidth
         var regions: [MKCoordinateRegion] = (0 ..< count).map { _ in
             let row = next(mask.rows), column = next(mask.columns)
             return cellRegion(
@@ -206,10 +206,10 @@ struct MapFloatingButtonsTests {
 
     /// The chunked scan against the plain one: equal when the plain scan finds at most one borough; when it
     /// finds two or more, the chunked scan (which may stop at two) finds at least two, all among them.
-    private static func expectChunkedMatchesPlain(_ mask: BoroughCellMask, regions: [MKCoordinateRegion]) {
+    private static func expectChunkedMatchesPlain(_ mask: AreaCellMask, regions: [MKCoordinateRegion]) {
         for (index, region) in regions.enumerated() {
             let plain = plainScan(mask, region)
-            let chunked = mask.boroughs(in: region)
+            let chunked = mask.areas(in: region)
             if plain.count <= 1 {
                 #expect(chunked == plain, "region \(index): chunked \(chunked), plain \(plain)")
             } else {
@@ -225,9 +225,9 @@ struct MapFloatingButtonsTests {
     /// built over the wrong cells, a partial chunk is read whole, or an off-grid region is clamped wrongly;
     /// no_claim=timing (the AC 9 test).
     @Test func chunkedScanMatchesAPlainScan() throws {
-        let synthetic = Self.syntheticGrid().boroughMask()
+        let synthetic = Self.syntheticGrid().areaMask(areas: Region.newYorkCity.areas)
         Self.expectChunkedMatchesPlain(synthetic, regions: Self.comparisonRegions(synthetic, count: 300))
-        let bundled = try StreetGrid.loadBundled().boroughMask()
+        let bundled = try StreetGrid.load(.newYorkCity).areaMask(areas: Region.newYorkCity.areas)
         Self.expectChunkedMatchesPlain(bundled, regions: Self.comparisonRegions(bundled, count: 1_000))
     }
 
@@ -238,44 +238,45 @@ struct MapFloatingButtonsTests {
     /// the next settle; fails_when=the late mask leaves a stale NYC, or the label changes mid-gesture;
     /// no_claim=SwiftUI's settle callback timing (live QA).
     @Test func scopeRecomputesWhenTheMaskArrives() {
-        let mask = Self.syntheticGrid().boroughMask()
+        let mask = Self.syntheticGrid().areaMask(areas: Region.newYorkCity.areas)
         let manhattan = Self.region(x: 50, y: 0, meters: 150)
         var scope = MapButtonScope()
-        #expect(scope.borough == nil)
+        #expect(scope.area == nil)
         scope.maskDidArrive(mask, isCameraMoving: false)
-        #expect(scope.borough == nil, "no settle yet")
+        #expect(scope.area == nil, "no settle yet")
         scope.cameraDidSettle(region: manhattan, mask: nil)
-        #expect(scope.borough == nil, "no mask yet")
+        #expect(scope.area == nil, "no mask yet")
         scope.maskDidArrive(mask, isCameraMoving: false)
-        #expect(scope.borough == .manhattan)
+        #expect(scope.area == .manhattan)
 
         var moving = MapButtonScope()
         moving.cameraDidSettle(region: manhattan, mask: nil)
         moving.maskDidArrive(mask, isCameraMoving: true)
-        #expect(moving.borough == nil, "recomputed mid-gesture")
+        #expect(moving.area == nil, "recomputed mid-gesture")
         moving.cameraDidSettle(region: Self.region(x: 50, y: 2_000, meters: 150), mask: mask)
-        #expect(moving.borough == .brooklyn)
+        #expect(moving.area == .brooklyn)
     }
 
     // MARK: Face table (eng R2, design DS2)
 
-    private static let totals: [(Borough, Int)] = [
+    private static let totals: [(Area, Int)] = [
         (.manhattan, 9_300), (.brooklyn, 23_462), (.queens, 37_882), (.bronx, 13_987), (.statenIsland, 14_729)
     ]
 
-    private static func progress(_ walked: [Borough: Int] = [:]) -> [BoroughProgress] {
-        totals.map { BoroughProgress(borough: $0.0, walked: walked[$0.0] ?? 0, total: $0.1) }
+    private static func progress(_ walked: [Area: Int] = [:]) -> [AreaProgress] {
+        totals.map { AreaProgress(area: $0.0, walked: walked[$0.0] ?? 0, total: $0.1) }
     }
 
     private static func face(
         history: Bool,
         _ recording: StreetsWalkedViewModel.RecordingState,
         _ count: StreetsWalkedButtonFace.Count,
-        scope: Borough? = .brooklyn,
-        progress: [BoroughProgress] = progress([.brooklyn: 751])
+        scope: Area? = .brooklyn,
+        progress: [AreaProgress] = progress([.brooklyn: 751])
     ) -> StreetsWalkedButtonFace {
         StreetsWalkedButtonFace(
-            hasHistory: history, recordingState: recording, count: count, scope: scope, progress: progress
+            hasHistory: history, recordingState: recording, count: count, scope: scope, region: .newYorkCity,
+            progress: progress
         )
     }
 
@@ -345,8 +346,8 @@ struct MapFloatingButtonsTests {
         #expect(StreetsWalkedButtonFace.Count(.counting) == .counting)
         #expect(StreetsWalkedButtonFace.Count(.zero) == .ready)
         #expect(StreetsWalkedButtonFace.Count(.counted) == .ready)
-        let labels = [nil, Borough.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
-            .map { AppCopy.YourBlocks.shortPlace($0).copy.text }
+        let labels = [nil, Area.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
+            .map { AppCopy.YourBlocks.shortPlace($0, in: .newYorkCity) }
         #expect(labels == ["NYC", "MN", "BK", "QN", "BX", "SI"])
     }
 

@@ -13,6 +13,12 @@ import SwiftData
 
 @testable import BodegasNYC
 
+extension TimeZone {
+    /// New York City's zone (#249): what every walk day was keyed in before
+    /// regions, named at each test's call instead of a default.
+    static let newYork = Region.newYorkCity.timeZone
+}
+
 enum StreetFixtures {
     static let originLatitude = 40.75
     static let originLongitude = -73.99
@@ -28,8 +34,8 @@ enum StreetFixtures {
         )
     }
 
-    static func segment(_ id: UInt32, _ points: [(Double, Double)], borough: Borough = .manhattan) -> StreetGrid.Segment {
-        StreetGrid.Segment(physicalID: id, borough: borough, coordinates: points.map { coordinate(x: $0.0, y: $0.1) })
+    static func segment(_ id: UInt32, _ points: [(Double, Double)], area: Area = .manhattan) -> StreetGrid.Segment {
+        StreetGrid.Segment(physicalID: id, areaCode: area.code, coordinates: points.map { coordinate(x: $0.0, y: $0.1) })
     }
 
     /// A Manhattan-like corner: block 100 runs east 100 m along y = 0, with
@@ -93,11 +99,12 @@ enum StreetFixtures {
         append(version)
         append(stamp)
         append(UInt32(segments.count))
-        let counts = headerCounts ?? Borough.allCases.map { borough in segments.filter { $0.borough == borough }.count }
+        // Format 1's five counts are in code order (CSCL `boroughcode` 1 to 5).
+        let counts = headerCounts ?? (UInt8(1) ... 5).map { code in segments.filter { $0.areaCode == code }.count }
         for count in counts { append(UInt32(count)) }
         for segment in segments {
             append(segment.physicalID)
-            append(UInt8(segment.borough.rawValue))
+            append(segment.areaCode)
             append(UInt16(segment.coordinates.count))
             for coordinate in segment.coordinates {
                 append(Float(coordinate.longitude).bitPattern)
@@ -105,6 +112,46 @@ enum StreetFixtures {
             }
         }
         return data
+    }
+
+    /// The format 2 layout (#249, `scripts/build-region-streets.py`), written
+    /// by hand. `areaCounts` defaults to the segments' own counts, in code
+    /// order; `truncateBy` drops that many bytes from the end.
+    static func binaryV2(
+        segments: [StreetGrid.Segment],
+        stamp: UInt32 = 9,
+        regionID: UInt16 = 7,
+        version: UInt16 = 2,
+        areaCounts: [(code: UInt8, count: UInt32)]? = nil,
+        magic: [UInt8] = Array("MBRS".utf8),
+        truncateBy: Int = 0
+    ) -> Data {
+        var data = Data(magic)
+        func append<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+        append(version)
+        append(stamp)
+        append(regionID)
+        append(UInt32(segments.count))
+        let codes = Set(segments.map(\.areaCode)).sorted()
+        let areas = areaCounts ?? codes.map { code in (code, UInt32(segments.filter { $0.areaCode == code }.count)) }
+        append(UInt8(areas.count))
+        for area in areas {
+            append(area.code)
+            append(area.count)
+        }
+        for segment in segments {
+            append(segment.physicalID)
+            append(segment.areaCode)
+            append(segment.roadClass)
+            append(UInt16(segment.coordinates.count))
+            for coordinate in segment.coordinates {
+                append(Float(coordinate.longitude).bitPattern)
+                append(Float(coordinate.latitude).bitPattern)
+            }
+        }
+        return truncateBy > 0 ? data.dropLast(truncateBy) : data
     }
 
     /// Saves `snapshots` as `WalkedPoint`s (unmatched) in `context`.

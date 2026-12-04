@@ -76,7 +76,7 @@ struct WalkHistoryExportViewModelTests {
             matcher: BlockMatchingActor(
                 container: container,
                 activityProvider: motion,
-                loadGrid: { F.cornerGrid() },
+                loadGrid: { _ in F.cornerGrid() },
                 willCommit: { clearSeam($0) }
             ),
             announce: { announcements.texts.append($0) },

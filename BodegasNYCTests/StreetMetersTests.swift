@@ -41,7 +41,7 @@ struct StreetMetersTests {
 
     /// Every day's meters of one match, summed.
     static func meters(_ walk: [WalkedPointSnapshot], _ grid: StreetGrid) -> Double {
-        BlockMatcher.matchByDay(walk, grid: grid).days.values.reduce(0) { $0 + $1.meters }
+        BlockMatcher.matchByDay(walk, grid: grid, timeZone: .newYork).days.values.reduce(0) { $0 + $1.meters }
     }
 
     /// Each leg's street meters as the matcher counts it, look-back
@@ -49,7 +49,7 @@ struct StreetMetersTests {
     /// only that leg (`firstLegEnd`). Index 0 is the leg ending at fix 1.
     static func legMeters(_ walk: [WalkedPointSnapshot], _ grid: StreetGrid) -> [Double] {
         (1 ..< walk.count).map { end in
-            BlockMatcher.matchByDay(Array(walk[...end]), grid: grid, firstLegEnd: end)
+            BlockMatcher.matchByDay(Array(walk[...end]), grid: grid, firstLegEnd: end, timeZone: .newYork)
                 .days.values.reduce(0) { $0 + $1.meters }
         }
     }
@@ -114,7 +114,7 @@ struct StreetMetersTests {
         // The gap leg: from the first walk's end (x = 100) to the second's
         // start (x = 4,828), 4,728 m in 30 minutes.
         #expect(abs(gap - (threeMiles - 100)) < 0.5)
-        let both = BlockMatcher.matchByDay(first + second, grid: grid)
+        let both = BlockMatcher.matchByDay(first + second, grid: grid, timeZone: .newYork)
         #expect(both.days.count == 1)
         let alone = Self.meters(first, grid) + Self.meters(second, grid)
         #expect(abs(Self.meters(first + second, grid) - alone) < 0.01)
@@ -218,7 +218,7 @@ struct StreetMetersTests {
         }
         #expect(abs(Self.meters(walk, Self.longBlock) - (7 * 20 + 9 * 16)) < 0.01)
 
-        let withDwell = BlockMatcher.matchByDay(walk, grid: Self.longBlock).masks
+        let withDwell = BlockMatcher.matchByDay(walk, grid: Self.longBlock, timeZone: .newYork).masks
         var withoutDwell: [UInt32: UInt16] = [:]
         for (start, end) in zip(walk, walk.dropFirst())
         where BlockMatcher.isCreditableLeg(from: start, to: end, activity: .unavailable) {

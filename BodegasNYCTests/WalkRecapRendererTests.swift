@@ -72,7 +72,7 @@ struct WalkRecapRendererTests {
         let matcher = BlockMatchingActor(
             container: try makeInMemoryModelContainer(),
             activityProvider: FakeMotionProvider(),
-            loadGrid: { F.cornerGrid() },
+            loadGrid: { _ in F.cornerGrid() },
             onGridLoadFailure: { _ in }
         )
         let built = try #require(await matcher.recapLayers(month: Self.month, history: R.history()))

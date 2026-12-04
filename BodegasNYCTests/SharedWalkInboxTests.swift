@@ -240,12 +240,12 @@ struct SharedWalkInboxTests {
     /// failure reads as no blocks; no_claim=the bundled file's own load
     /// (StreetGridTests).
     @Test func gridFailureAndTheOneParse() async {
-        let failing = StreetGridLoader { throw StreetGrid.LoadError.missingResource }
+        let failing = StreetGridLoader { _ in throw StreetGrid.LoadError.missingResource }
         #expect(await SharedWalkDrawing.load(Self.walk, loader: failing) == .failed)
         #expect(await SharedWalkDrawing.load(Self.walk, loader: failing) == .failed)
         #expect(failing.loads == 2)
 
-        let loader = StreetGridLoader { StreetFixtures.cornerGrid() }
+        let loader = StreetGridLoader { _ in StreetFixtures.cornerGrid() }
         let first = await SharedWalkDrawing.load(Self.walk, loader: loader)
         let second = await SharedWalkDrawing.load(Self.walk, loader: loader)
         #expect(first == second)
@@ -316,7 +316,11 @@ struct SharedWalkInboxTests {
                 try context.fetchCount(FetchDescriptor<WalkedBlock>()),
                 try context.fetchCount(FetchDescriptor<WalkedMatchState>()),
                 try context.fetchCount(FetchDescriptor<WalkedDayBlock>()),
-                try context.fetchCount(FetchDescriptor<WalkedDay>())
+                try context.fetchCount(FetchDescriptor<WalkedDay>()),
+                try context.fetchCount(FetchDescriptor<RegionBlock>()),
+                try context.fetchCount(FetchDescriptor<RegionMatchState>()),
+                try context.fetchCount(FetchDescriptor<RegionDayBlock>()),
+                try context.fetchCount(FetchDescriptor<RegionDay>())
             ]
         }
         func appDefaults() -> [String: String] {

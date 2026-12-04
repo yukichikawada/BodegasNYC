@@ -53,9 +53,9 @@ struct SharedWalkLinkTests {
     /// street file in file order, as a person walking block after block
     /// picks up near-consecutive ids.
     static func manhattanIDs(_ count: Int) throws -> Set<UInt32> {
-        let grid = try StreetGridLoader.shared.grid()
+        let grid = try StreetGridLoader.shared.grid(for: 1)
         let ids = (0 ..< grid.segmentCount).lazy
-            .filter { grid.borough(for: $0) == .manhattan }
+            .filter { grid.areaCode(for: $0) == Area.manhattan.code }
             .prefix(count)
             .map { grid.physicalIDs[$0] }
         return Set(ids)
@@ -196,7 +196,7 @@ struct SharedWalkLinkTests {
     /// for these (they cannot arise from real history).
     @Test func encodeRefusesWhatDecodeRejects() throws {
         #expect(SharedWalkLink.encode(Self.walk([0, 5])) == .tooLong)
-        let grid = try StreetGridLoader.shared.grid()
+        let grid = try StreetGridLoader.shared.grid(for: 1)
         #expect(grid.index(ofPhysicalID: 0) == nil)
         func walk(first: Int, last: Int, meters: Int = 100, new: Int = 1) -> SharedWalk {
             SharedWalk(
@@ -331,7 +331,7 @@ struct SharedWalkLinkTests {
             isEstimate: false
         )
         #expect(SharedWalkLink.decode(url) == .walk(expected))
-        let grid = try StreetGridLoader.shared.grid()
+        let grid = try StreetGridLoader.shared.grid(for: 1)
         #expect(UITestFixtures.sharedWalkFixtureIDs.count == 53)
         #expect(UITestFixtures.sharedWalkFixtureIDs.allSatisfy { grid.index(ofPhysicalID: $0) != nil })
     }

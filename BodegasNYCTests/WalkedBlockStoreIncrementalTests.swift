@@ -24,9 +24,9 @@ struct WalkedBlockStoreIncrementalTests {
         for row in 0 ... 6 {
             for column in 0 ..< 6 {
                 let y = Double(row) * 100, x = Double(column) * 100
-                segments.append(F.segment(id, [(x, y), (x + 100, y)], borough: row < 3 ? .manhattan : .brooklyn))
+                segments.append(F.segment(id, [(x, y), (x + 100, y)], area: row < 3 ? .manhattan : .brooklyn))
                 id += 1
-                segments.append(F.segment(id, [(y, x), (y, x + 100)], borough: row < 3 ? .manhattan : .brooklyn))
+                segments.append(F.segment(id, [(y, x), (y, x + 100)], area: row < 3 ? .manhattan : .brooklyn))
                 id += 1
             }
         }
@@ -38,7 +38,7 @@ struct WalkedBlockStoreIncrementalTests {
     }
 
     private func savedMasks(_ container: ModelContainer) throws -> [UInt32: UInt16] {
-        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) })
+        Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<RegionBlock>()).map { ($0.physicalID, $0.mask) })
     }
 
     /// Every fix on disk, in history order: what a full rebuild matches.
@@ -72,7 +72,7 @@ struct WalkedBlockStoreIncrementalTests {
         var random = SplitMix64(seed: seed)
         let container = try makeInMemoryModelContainer()
         var stamp: UInt32 = 1
-        var store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp))
+        var store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp), region: .newYorkCity)
         var position = (x: 0.0, y: 0.0)
         var time = 0.0
         var pending: [WalkedPointSnapshot] = []
@@ -117,7 +117,7 @@ struct WalkedBlockStoreIncrementalTests {
             #expect(try savedMasks(container) == expected, "\(note): saved masks")
             let summary = try store.summary()
             mostWalked = max(mostWalked, summary.walkedIDs.count)
-            expectSameSummary(summary, WalkedSummary(masks: expected, grid: store.grid), note)
+            expectSameSummary(summary, WalkedSummary(masks: expected, grid: store.grid, region: .newYorkCity), note)
             let unmatched = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched }))
             #expect(unmatched == 0, "\(note): unmatched fixes")
         }
@@ -136,7 +136,7 @@ struct WalkedBlockStoreIncrementalTests {
                 try store.clear()
                 counts.clears += 1
                 #expect(try savedMasks(container).isEmpty, "\(note): masks after Clear")
-                expectSameSummary(try store.summary(), WalkedSummary(masks: [:], grid: store.grid), "\(note) after Clear")
+                expectSameSummary(try store.summary(), WalkedSummary(masks: [:], grid: store.grid, region: .newYorkCity), "\(note) after Clear")
             case 1: // A save that throws, then a cancelled pass: nothing changes.
                 try record(Int(random.next() % 12) + 2)
                 let masks = try savedMasks(container)
@@ -151,15 +151,15 @@ struct WalkedBlockStoreIncrementalTests {
                 expectSameSummary(try store.summary(), summary, "\(note) after rollback")
             case 2: // A data refresh: a new bundle stamp, a new store.
                 stamp += 1
-                store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp))
+                store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp), region: .newYorkCity)
                 counts.stamps += 1
             case 3: // The saved stamp disappears under a warm store.
                 let context = ModelContext(container)
-                for state in try context.fetch(FetchDescriptor<WalkedMatchState>()) { context.delete(state) }
+                for state in try context.fetch(FetchDescriptor<RegionMatchState>()) { context.delete(state) }
                 try context.save()
                 counts.stamps += 1
             case 4: // A relaunch: same stamp, nothing cached.
-                store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp))
+                store = WalkedBlockStore(container: container, grid: Self.latticeGrid(stamp: stamp), region: .newYorkCity)
                 counts.relaunches += 1
             case 5: // A late delivery, older than the newest matched fix.
                 if let oldest = try history(container).first {
@@ -209,12 +209,12 @@ struct WalkedBlockStoreIncrementalTests {
             }
         }
         try F.seed(walk, in: container.mainContext)
-        var store = WalkedBlockStore(container: container, grid: grid)
+        var store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
         let backfill = try #require(try store.plan())
         try store.apply(backfill, activity: .unavailable) { true }
         #expect(try savedMasks(container).count == Self.lattice.count)
         _ = try store.summary()
-        if freshStore { store = WalkedBlockStore(container: container, grid: grid) }
+        if freshStore { store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity) }
 
         // Three fixes back along the last block: one or two blocks touched.
         let last = try #require(walk.last)

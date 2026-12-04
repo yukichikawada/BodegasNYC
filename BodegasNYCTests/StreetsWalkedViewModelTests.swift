@@ -146,7 +146,7 @@ struct StreetsWalkedViewModelTests {
         let matcher = BlockMatchingActor(
             container: container,
             activityProvider: motion,
-            loadGrid: {
+            loadGrid: { _ in
                 loads.load()
                 guard gridLoads else { throw StreetGrid.LoadError.badMagic }
                 return F.cornerGrid()
@@ -230,7 +230,7 @@ struct StreetsWalkedViewModelTests {
         #expect(harness.viewModel.walkedRuns.map(\.id) == [100])
         #expect(harness.viewModel.hasCounted)
         #expect(harness.viewModel.countState == .ready)
-        #expect(harness.viewModel.boroughProgress.first { $0.borough == .manhattan }?.walked == 1)
+        #expect(harness.viewModel.areaProgress.first { $0.area == .manhattan }?.walked == 1)
     }
 
     /// protects: with no history and recording off nothing is matched and
@@ -263,8 +263,8 @@ struct StreetsWalkedViewModelTests {
         #expect(harness.viewModel.walkedBlockIDs.isEmpty)
         #expect(harness.viewModel.walkedRuns.isEmpty)
         #expect(try harness.context.fetch(FetchDescriptor<WalkedPoint>()).isEmpty)
-        #expect(try harness.context.fetch(FetchDescriptor<WalkedBlock>()).isEmpty)
-        #expect(harness.viewModel.boroughProgress.allSatisfy { $0.walked == 0 })
+        #expect(try harness.context.fetch(FetchDescriptor<RegionBlock>()).isEmpty)
+        #expect(harness.viewModel.areaProgress.allSatisfy { $0.walked == 0 })
         #expect(harness.viewModel.hasHistory == false)
     }
 
@@ -609,7 +609,7 @@ struct StreetsWalkedViewModelTests {
 
         #expect(harness.viewModel.isRefreshing == false)
         #expect(try harness.context.fetchCount(FetchDescriptor<WalkedPoint>()) == Self.savedOfBlockWalk)
-        #expect(try harness.context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
+        #expect(try harness.context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
         #expect(harness.loads.loads == 0)
         #expect(harness.viewModel.hasHistory)
     }
@@ -622,11 +622,11 @@ struct StreetsWalkedViewModelTests {
     @Test func theBoroughMaskArrivesWithTheFirstPass() async throws {
         let harness = try makeHarness()
         await harness.viewModel.refreshWalkedBlocks()
-        #expect(harness.viewModel.boroughMask == nil)
+        #expect(harness.viewModel.areaMask == nil)
         #expect(harness.loads.loads == 0)
         try F.seed(Self.blockWalk, in: harness.context)
         await harness.viewModel.refreshWalkedBlocks()
-        let mask = try #require(harness.viewModel.boroughMask)
+        let mask = try #require(harness.viewModel.areaMask)
         let block = F.coordinate(x: 50, y: 0)
         let region = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: block.latitude, longitude: block.longitude),
@@ -637,7 +637,7 @@ struct StreetsWalkedViewModelTests {
         let failing = try makeHarness(gridLoads: false)
         try F.seed(Self.blockWalk, in: failing.context)
         await failing.viewModel.refreshWalkedBlocks()
-        #expect(failing.viewModel.boroughMask == nil)
+        #expect(failing.viewModel.areaMask == nil)
     }
 
     /// protects: coming back to the foreground catches up on fixes saved in
@@ -682,11 +682,11 @@ struct StreetsWalkedViewModelTests {
         await waitForRefresh(harness.viewModel)
 
         #expect(try harness.context.fetchCount(FetchDescriptor<WalkedPoint>()) == 0)
-        #expect(try harness.context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
-        #expect(try harness.context.fetchCount(FetchDescriptor<WalkedMatchState>()) == 0)
+        #expect(try harness.context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
+        #expect(try harness.context.fetchCount(FetchDescriptor<RegionMatchState>()) == 0)
         #expect(harness.viewModel.walkedRuns.isEmpty)
         #expect(harness.viewModel.walkedBlockIDs.isEmpty)
-        #expect(harness.viewModel.boroughProgress.allSatisfy { $0.walked == 0 })
+        #expect(harness.viewModel.areaProgress.allSatisfy { $0.walked == 0 })
     }
 
     /// protects: the cutoff is the confirm tap: a fix saved after it
@@ -714,7 +714,7 @@ struct StreetsWalkedViewModelTests {
 
         let remaining = try harness.context.fetch(FetchDescriptor<WalkedPoint>())
         #expect(remaining.map(\.id) == [afterTap.id])
-        #expect(try harness.context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
+        #expect(try harness.context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
         #expect(harness.viewModel.walkedBlockIDs.isEmpty)
         #expect(harness.viewModel.hasHistory)
     }
@@ -824,9 +824,9 @@ struct StreetsWalkedViewModelTests {
         #expect(harness.loads.loads == 1)
         let content = harness.viewModel.yourBlocks
         #expect(content.phase == .zero)
-        #expect(content.boroughs.first?.borough == .manhattan)
-        #expect(content.boroughs.first?.total == F.cornerSegments.count)
-        #expect(content.boroughs.first?.walked == 0)
+        #expect(content.areas.first?.area == .manhattan)
+        #expect(content.areas.first?.total == F.cornerSegments.count)
+        #expect(content.areas.first?.walked == 0)
     }
 
     /// protects: a street map that fails to load shows the failure state in
@@ -856,13 +856,13 @@ struct StreetsWalkedViewModelTests {
         harness.viewModel.yourBlocksDidOpen()
         await waitForRefresh(harness.viewModel)
 
-        let manhattan = try #require(harness.viewModel.yourBlocks.boroughs.first)
+        let manhattan = try #require(harness.viewModel.yourBlocks.areas.first)
         #expect(manhattan.walked == 1)
         #expect(harness.viewModel.yourBlocks.phase == .counted)
 
         try await harness.viewModel.clearHistory(at: Self.afterHistory)
         #expect(harness.viewModel.yourBlocks.phase == .zero)
-        #expect(harness.viewModel.yourBlocks.boroughs.first?.total == F.cornerSegments.count)
+        #expect(harness.viewModel.yourBlocks.areas.first?.total == F.cornerSegments.count)
     }
 
     /// protects: a Clear History during the first count ends on the zero
@@ -891,7 +891,7 @@ struct StreetsWalkedViewModelTests {
         #expect(content.phase == .zero)
         #expect(content.citywide.walked == 0)
         #expect(content.citywide.total == F.cornerSegments.count)
-        #expect(try harness.context.fetchCount(FetchDescriptor<WalkedBlock>()) == 0)
+        #expect(try harness.context.fetchCount(FetchDescriptor<RegionBlock>()) == 0)
     }
 
     /// protects: a first count that fails is retried once, and a second
@@ -983,10 +983,10 @@ struct StreetsWalkedViewModelTests {
         #expect(Set(remaining.map(\.id)) == Set(afterTap.map(\.id)))
         let expected = BlockMatcher.match(afterTap, grid: F.cornerGrid())
         let saved = Dictionary(
-            uniqueKeysWithValues: try harness.context.fetch(FetchDescriptor<WalkedBlock>()).map { ($0.physicalID, $0.mask) }
+            uniqueKeysWithValues: try harness.context.fetch(FetchDescriptor<RegionBlock>()).map { ($0.physicalID, $0.mask) }
         )
         #expect(saved == expected)
-        #expect(harness.viewModel.walkedBlockIDs == WalkedSummary(masks: expected, grid: F.cornerGrid()).walkedIDs)
+        #expect(harness.viewModel.walkedBlockIDs == WalkedSummary(masks: expected, grid: F.cornerGrid(), region: .newYorkCity).walkedIDs)
         #expect(!harness.viewModel.walkedBlockIDs.contains(100))
     }
 

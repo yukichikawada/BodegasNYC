@@ -25,7 +25,7 @@ struct WalkProgressTests {
     private static let grid = F.cornerGrid()
     private static let today = WalkedDayKey(value: 20261117)
 
-    private static func day(_ offset: Int) -> WalkedDayKey { today.advanced(by: -offset) }
+    private static func day(_ offset: Int) -> WalkedDayKey { today.advanced(by: -offset, in: .newYork) }
 
     private static func history(_ masks: [WalkedDayKey: [UInt32: UInt16]], meters: [WalkedDayKey: Double] = [:]) -> WalkedHistory {
         WalkedHistory.build(dayMasks: masks, dayMeters: meters, grid: grid, estimatedThroughDay: nil, version: 1)
@@ -57,7 +57,7 @@ struct WalkProgressTests {
             let key = WalkedDayKey(value: value)
             #expect(WalkedDayKey(dayNumber: key.dayNumber) == key)
             for step in [-400, -31, -1, 1, 2, 29, 365] {
-                #expect(key.advancedNumerically(by: step) == key.advanced(by: step), "\(key) by \(step)")
+                #expect(key.advancedNumerically(by: step) == key.advanced(by: step, in: .newYork), "\(key) by \(step)")
             }
         }
         #expect(WalkedDayKey(value: 19700101).dayNumber == 0)
@@ -356,7 +356,7 @@ struct WalkProgressTests {
         let container = try makeInMemoryModelContainer()
         let defaults = try #require(UserDefaults(suiteName: "WalkProgressTests.\(UUID().uuidString)"))
         let motion = FakeMotionProvider()
-        let matcher = BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { F.cornerGrid() }, onGridLoadFailure: { _ in })
+        let matcher = BlockMatchingActor(container: container, activityProvider: motion, loadGrid: { _ in F.cornerGrid() }, onGridLoadFailure: { _ in })
         let recorder = WalkRecorder(
             modelContainer: container,
             userDefaults: defaults,
@@ -375,7 +375,7 @@ struct WalkProgressTests {
         )
         #expect(viewModel.walkProgress() == nil, "nothing before the first history read")
         let november17 = WalkedDayKey(value: 20261117)
-        viewModel.walksHistory = Self.history([november17: [100: 0x3FF], november17.advanced(by: -3): [200: 0x3FF]])
+        viewModel.walksHistory = Self.history([november17: [100: 0x3FF], november17.advanced(by: -3, in: .newYork): [200: 0x3FF]])
 
         var tokyo = Calendar(identifier: .gregorian)
         tokyo.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))

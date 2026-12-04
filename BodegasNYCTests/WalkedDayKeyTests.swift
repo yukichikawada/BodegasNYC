@@ -20,7 +20,7 @@ struct WalkedDayKeyTests {
     /// A New York wall-clock instant.
     static func newYork(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0, _ second: Int = 0) -> Date {
         let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
-        return WalkedDayKey.calendar.date(from: parts) ?? Date.distantPast
+        return WalkedDayKey.calendar(in: .newYork).date(from: parts) ?? Date.distantPast
     }
 
     /// A fixture walk whose first fix is at `start`.
@@ -36,11 +36,11 @@ struct WalkedDayKeyTests {
     /// fails_when: the day starts at midnight, or 4:00 belongs to the day before.
     /// no_claim: daylight-saving dates (the next test).
     @Test func aDayStartsAtFourAmNewYorkTime() {
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 3, 59, 59)) == WalkedDayKey(value: 20261102))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 4)) == WalkedDayKey(value: 20261103))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 22)) == WalkedDayKey(value: 20261103))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 4, 2)) == WalkedDayKey(value: 20261103))
-        #expect(WalkedDayKey(date: Self.newYork(2027, 1, 1, 0, 30)) == WalkedDayKey(value: 20261231))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 3, 59, 59), in: .newYork) == WalkedDayKey(value: 20261102))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 4), in: .newYork) == WalkedDayKey(value: 20261103))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 3, 22), in: .newYork) == WalkedDayKey(value: 20261103))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 4, 2), in: .newYork) == WalkedDayKey(value: 20261103))
+        #expect(WalkedDayKey(date: Self.newYork(2027, 1, 1, 0, 30), in: .newYork) == WalkedDayKey(value: 20261231))
     }
 
     /// protects: daylight saving does not move the boundary (spec rule 1,
@@ -53,13 +53,13 @@ struct WalkedDayKeyTests {
     /// before 4 am either way).
     @Test func daylightSavingDoesNotMoveTheBoundary() {
         // 2026-03-08 springs forward at 2 am; 2026-11-01 falls back at 2 am.
-        #expect(WalkedDayKey(date: Self.newYork(2026, 3, 8, 3, 59)) == WalkedDayKey(value: 20260307))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 3, 8, 4)) == WalkedDayKey(value: 20260308))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 1, 3, 59)) == WalkedDayKey(value: 20261031))
-        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 1, 4)) == WalkedDayKey(value: 20261101))
-        #expect(WalkedDayKey(value: 20260307).interval.duration == 23 * 3_600)
-        #expect(WalkedDayKey(value: 20261031).interval.duration == 25 * 3_600)
-        #expect(WalkedDayKey(value: 20261103).interval.duration == 24 * 3_600)
+        #expect(WalkedDayKey(date: Self.newYork(2026, 3, 8, 3, 59), in: .newYork) == WalkedDayKey(value: 20260307))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 3, 8, 4), in: .newYork) == WalkedDayKey(value: 20260308))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 1, 3, 59), in: .newYork) == WalkedDayKey(value: 20261031))
+        #expect(WalkedDayKey(date: Self.newYork(2026, 11, 1, 4), in: .newYork) == WalkedDayKey(value: 20261101))
+        #expect(WalkedDayKey(value: 20260307).interval(in: .newYork).duration == 23 * 3_600)
+        #expect(WalkedDayKey(value: 20261031).interval(in: .newYork).duration == 25 * 3_600)
+        #expect(WalkedDayKey(value: 20261103).interval(in: .newYork).duration == 24 * 3_600)
     }
 
     /// protects: day arithmetic and noon (eng A7) across month, year and
@@ -72,13 +72,13 @@ struct WalkedDayKeyTests {
     /// parallel suite).
     @Test func dayArithmeticAndNoon() {
         let key = WalkedDayKey(value: 20261231)
-        #expect(key.advanced(by: 1) == WalkedDayKey(value: 20270101))
-        #expect(key.advanced(by: -31) == WalkedDayKey(value: 20261130))
-        #expect(WalkedDayKey(value: 20260301).advanced(by: 7) == WalkedDayKey(value: 20260308))
-        #expect(WalkedDayKey(value: 20261101).advanced(by: -1) == WalkedDayKey(value: 20261031))
-        #expect(WalkedDayKey(date: key.noon) == key)
-        #expect(WalkedDayKey.calendar.component(.hour, from: key.noon) == 12)
-        #expect(WalkedDayKey.calendar.timeZone.identifier == "America/New_York")
+        #expect(key.advanced(by: 1, in: .newYork) == WalkedDayKey(value: 20270101))
+        #expect(key.advanced(by: -31, in: .newYork) == WalkedDayKey(value: 20261130))
+        #expect(WalkedDayKey(value: 20260301).advanced(by: 7, in: .newYork) == WalkedDayKey(value: 20260308))
+        #expect(WalkedDayKey(value: 20261101).advanced(by: -1, in: .newYork) == WalkedDayKey(value: 20261031))
+        #expect(WalkedDayKey(date: key.noon(in: .newYork), in: .newYork) == key)
+        #expect(WalkedDayKey.calendar(in: .newYork).component(.hour, from: key.noon(in: .newYork)) == 12)
+        #expect(WalkedDayKey.calendar(in: .newYork).timeZone.identifier == "America/New_York")
         #expect((key.year, key.month, key.day) == (2026, 12, 31))
     }
 
@@ -97,7 +97,7 @@ struct WalkedDayKeyTests {
         // x = 90 and 100 to 201 at (100, 12), so the first and last legs
         // make no progress; the other eight add 10 m each.
         let walk = Self.walk((0, 12), (100, 12), at: Self.newYork(2027, 1, 15, 3, 59, 30))
-        let result = BlockMatcher.matchByDay(walk, grid: F.cornerGrid())
+        let result = BlockMatcher.matchByDay(walk, grid: F.cornerGrid(), timeZone: .newYork)
         let before = WalkedDayKey(value: 20270114)
         let after = WalkedDayKey(value: 20270115)
         #expect(Set(result.days.keys) == [before, after])
@@ -116,7 +116,7 @@ struct WalkedDayKeyTests {
     @Test func aNightOutIsOneDay() {
         let evening = Self.walk((0, 12), (100, 12), at: Self.newYork(2027, 1, 15, 22))
         let lateNight = Self.walk((0, 68), (100, 68), at: Self.newYork(2027, 1, 16, 1, 30))
-        let result = BlockMatcher.matchByDay(evening + lateNight, grid: F.cornerGrid())
+        let result = BlockMatcher.matchByDay(evening + lateNight, grid: F.cornerGrid(), timeZone: .newYork)
         let day = WalkedDayKey(value: 20270115)
         #expect(Array(result.days.keys) == [day])
         let walked = (result.days[day]?.masks ?? [:]).filter { BlockMatcher.isWalked(mask: $0.value) }
@@ -139,10 +139,10 @@ struct WalkedDayKeyTests {
         let day = WalkedDayKey(value: 20270115)
         let grid = F.loneBlockGrid()
         func meters(_ walk: [WalkedPointSnapshot]) -> Double {
-            BlockMatcher.matchByDay(walk, grid: grid).days[day]?.meters ?? 0
+            BlockMatcher.matchByDay(walk, grid: grid, timeZone: .newYork).days[day]?.meters ?? 0
         }
         let offStreet = Self.walk((0, 40), (100, 40), at: noon)
-        let result = BlockMatcher.matchByDay(offStreet, grid: grid)
+        let result = BlockMatcher.matchByDay(offStreet, grid: grid, timeZone: .newYork)
         #expect(result.masks.isEmpty)
         #expect(meters(offStreet) == 0)
         #expect(abs(meters(Self.walk((0, 20), (100, 20), at: noon)) - 100) < 0.01)
@@ -181,14 +181,14 @@ struct WalkedDayKeyTests {
         let recentUnknown = Self.fix(daysBefore: 2, .unknown)
         let history = [first, oldUnknown, olderKnown, newestOldUnknown, recentUnknown]
 
-        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now) == WalkedDayKey(date: newestOldUnknown.recordedAt))
+        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now, in: .newYork) == WalkedDayKey(date: newestOldUnknown.recordedAt, in: .newYork))
         #expect(
-            WalkedEstimate.throughDay(history, found: [newestOldUnknown.id: .walking], now: Self.now)
-                == WalkedDayKey(date: oldUnknown.recordedAt)
+            WalkedEstimate.throughDay(history, found: [newestOldUnknown.id: .walking], now: Self.now, in: .newYork)
+                == WalkedDayKey(date: oldUnknown.recordedAt, in: .newYork)
         )
-        #expect(WalkedEstimate.throughDay([first, olderKnown, recentUnknown], found: [:], now: Self.now) == nil)
-        #expect(WalkedEstimate.throughDay([first], found: [:], now: Self.now) == nil)
-        #expect(WalkedEstimate.throughDay([], found: [:], now: Self.now) == nil)
+        #expect(WalkedEstimate.throughDay([first, olderKnown, recentUnknown], found: [:], now: Self.now, in: .newYork) == nil)
+        #expect(WalkedEstimate.throughDay([first], found: [:], now: Self.now, in: .newYork) == nil)
+        #expect(WalkedEstimate.throughDay([], found: [:], now: Self.now, in: .newYork) == nil)
     }
 
     /// protects: E2's intent for the backfill, which never asks CoreMotion
@@ -205,12 +205,12 @@ struct WalkedDayKeyTests {
         let recentKnown = Self.fix(daysBefore: 1, .walking)
         let history = [first, oldUnknown, recentUnknown, recentKnown]
 
-        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now, window: 0) == WalkedDayKey(date: recentUnknown.recordedAt))
+        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now, window: 0, in: .newYork) == WalkedDayKey(date: recentUnknown.recordedAt, in: .newYork))
         #expect(
-            WalkedEstimate.throughDay(history, found: [recentUnknown.id: .walking], now: Self.now, window: 0)
-                == WalkedDayKey(date: oldUnknown.recordedAt)
+            WalkedEstimate.throughDay(history, found: [recentUnknown.id: .walking], now: Self.now, window: 0, in: .newYork)
+                == WalkedDayKey(date: oldUnknown.recordedAt, in: .newYork)
         )
-        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now) == WalkedDayKey(date: oldUnknown.recordedAt))
+        #expect(WalkedEstimate.throughDay(history, found: [:], now: Self.now, in: .newYork) == WalkedDayKey(date: oldUnknown.recordedAt, in: .newYork))
         #expect(WalkedEstimate.askableWindow(for: .backfill) == 0)
         #expect(WalkedEstimate.askableWindow(for: .rebuild) == WalkedEstimate.window)
         #expect(WalkedEstimate.askableWindow(for: .incremental) == WalkedEstimate.window)

@@ -87,7 +87,7 @@ struct WalkRewindTests {
 
         let single = try #require(WalkRewind(history: Self.build([Self.nov7: [100: 0x3FF]]), today: Self.nov7))
         #expect(single.count == 1 && !single.isAvailable)
-        let twoDays = try #require(WalkRewind(history: Self.build([Self.nov7: [100: 0x3FF]]), today: Self.nov7.advanced(by: 1)))
+        let twoDays = try #require(WalkRewind(history: Self.build([Self.nov7: [100: 0x3FF]]), today: Self.nov7.advanced(by: 1, in: .newYork)))
         #expect(twoDays.count == 2 && twoDays.isAvailable)
 
         let range = try #require(WalkRewind(history: Self.history, today: Self.nov7))
@@ -108,8 +108,8 @@ struct WalkRewindTests {
     /// midnight, or a month end skips or repeats a day;
     /// no_claim=the view model following the new today (its own test).
     @Test func rangeRollsOverAtFourInTheMorning() throws {
-        let before = WalkedDayKey(date: K.newYork(2026, 11, 8, 3, 59))
-        let after = WalkedDayKey(date: K.newYork(2026, 11, 8, 4, 0))
+        let before = WalkedDayKey(date: K.newYork(2026, 11, 8, 3, 59), in: .newYork)
+        let after = WalkedDayKey(date: K.newYork(2026, 11, 8, 4, 0), in: .newYork)
         let early = try #require(WalkRewind(history: Self.history, today: before))
         let late = try #require(WalkRewind(history: Self.history, today: after))
         #expect(early.last == Self.nov7 && late.last == WalkedDayKey(value: 20261108))
