@@ -47,8 +47,9 @@ Rules (spec #249 PR 2 item 1, as amended by the eng review):
   ring; a point exactly on a ring counts as inside). A street crossing the
   boundary is never cut.
 - Fails when an id is above UInt32.max, a block has fewer than 2 vertices or
-  more than 65,535, or an edge's geometry does not start at its TNIDF's
-  position and end at its TNIDT's.
+  more than 65,535, a kept edge has more than one part, or two kept edges
+  disagree on the position of a node they share (an edge alone at its nodes
+  has nothing to be checked against).
 - Blocks are written sorted by id.
 
 File layout (format 2), little-endian:
