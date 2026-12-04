@@ -52,6 +52,8 @@ struct MapScreenView: View {
     /// cancelled with the request so it never lands over a newer gesture.
     @State var followHandover: Task<Void, Never>?
     @State var cameraTakeoverCount = 0
+    /// Every settle, counted (#246: which settle ends the motion under way at a tap).
+    @State var cameraSettleCount = 0
     @State var mapResizedAt: Date?
     /// Walked blocks (#108, `MapScreenView+WalkedBlocks.swift`): what the
     /// map draws, changed only at camera rest (design D10), and its width.
