@@ -86,7 +86,7 @@ final class RegionUITests: XCTestCase {
     }
 
     /// protects=design DS4.2 and DS4.1: Your Blocks lists the region on the map first even at zero
-    /// ("Lancaster, 0 of 8,484 blocks, 0 percent." as one row, no area rows), then New York City with its
+    /// ("Lancaster, 0 of 8,112 blocks, 0 percent." as one row, no area rows), then New York City with its
     /// boroughs; fails_when=Lancaster is missing at zero, comes after New York, shows an area row, or says
     /// "Los Angeles County"; no_claim=the rows' layout at large sizes (DS4.9 live capture).
     @MainActor
@@ -95,7 +95,7 @@ final class RegionUITests: XCTestCase {
         let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         let city = app.descendants(matching: .any)["yourBlocks.row.0"]
         XCTAssertTrue(lancaster.waitUntilExists(timeout: 20), "Your Blocks has no Lancaster row")
-        XCTAssertTrue(lancaster.waitUntil(label: "Lancaster, 0 of 8,484 blocks, 0 percent.", timeout: 20),
+        XCTAssertTrue(lancaster.waitUntil(label: "Lancaster, 0 of 8,112 blocks, 0 percent.", timeout: 20),
                       "Lancaster reads \"\(lancaster.label)\"")
         XCTAssertTrue(city.waitUntilExists(timeout: 5), "Your Blocks has no New York City row")
         XCTAssertLessThan(lancaster.frame.minY, city.frame.minY, "New York City is listed before Lancaster")
@@ -124,7 +124,7 @@ final class RegionUITests: XCTestCase {
 
     /// protects=AC 12 with a walk in the region and the one-area layout (spec UI tests 1 and 2): Lancaster's
     /// one walked block reads "Lancaster, less than 0.1 percent" on the button and one row "Lancaster, 1 of
-    /// 8,484 blocks, less than 0.1 percent." in Your Blocks, with no area row and no New York section (no
+    /// 8,112 blocks, less than 0.1 percent." in Your Blocks, with no area row and no New York section (no
     /// block walked there); fails_when=the walk is not counted in Lancaster, an area row repeats the name, or
     /// New York City is listed with nothing walked; no_claim=real GPS on Lancaster blocks (the fixture walks a
     /// centreline).
@@ -133,7 +133,7 @@ final class RegionUITests: XCTestCase {
         let app = launch(["-UITestLancasterWalk", "-UITestMapCenter", Self.lancaster, "-streetsWalked.lastActiveRegion", "1"])
         openYourBlocks(app, value: "Lancaster, less than 0.1 percent")
         let row = app.descendants(matching: .any)["yourBlocks.row.2.0"]
-        XCTAssertTrue(row.waitUntil(label: "Lancaster, 1 of 8,484 blocks, less than 0.1 percent.", timeout: 20),
+        XCTAssertTrue(row.waitUntil(label: "Lancaster, 1 of 8,112 blocks, less than 0.1 percent.", timeout: 20),
                       "Lancaster reads \"\(row.label)\"")
         XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.2.1"].exists, "Lancaster has an area row")
         XCTAssertTrue(staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.0"].exists },

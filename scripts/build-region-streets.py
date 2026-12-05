@@ -60,7 +60,9 @@ amended by its eng review, E1 and E5):
   area (`REST_AREA`, code 2) when the build has one, else dropped. Freeway
   blocks follow the same rule.
 - Folding (#257, FOLD_METERS): after the chain merge and the areas, a street
-  block shorter than FOLD_METERS is joined to the longer of the blocks that
+  block shorter than FOLD_METERS (its length as the app measures it, on the
+  Float32 vertices the file holds: `app_length`; every length here is that
+  one) is joined to the longer of the blocks that
   continue it at a node touched by exactly two kept blocks (the lower id on
   a tie). The joined block keeps the id of the longer of the two (the lower
   id on a tie) and that block's direction; the shorter one's vertices are
@@ -280,6 +282,24 @@ def polyline_length(vertices):
     return sum(meters_between(p, q) for p, q in zip(vertices, vertices[1:]))
 
 
+def float32(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def app_length(vertices):
+    """The block's length as the app measures it (`StreetGrid.length(of:)`):
+    on the Float32 vertices the file holds (a step of about 0.7 m in
+    longitude here), in one plane per block scaled at its first vertex's
+    latitude. Folding compares this with FOLD_METERS, so a block the file
+    holds is never shorter than FOLD_METERS by the app's own measure."""
+    points = [(float32(lon), float32(lat)) for lon, lat in vertices]
+    scale_x = math.cos(points[0][1] * math.pi / 180) * 111_320.0
+    return sum(
+        math.sqrt(((q[0] - p[0]) * scale_x) ** 2 + ((q[1] - p[1]) * 110_540.0) ** 2)
+        for p, q in zip(points, points[1:])
+    )
+
+
 def midpoint_by_length(vertices):
     """The point halfway along the polyline, by length."""
     lengths = [meters_between(p, q) for p, q in zip(vertices, vertices[1:])]
@@ -373,7 +393,7 @@ class Block:
         self.start_node = start_node
         self.end_node = end_node
         self.road_class = edges[0].road_class
-        self.length = polyline_length(vertices)
+        self.length = app_length(vertices)
         self.route = None
 
 
@@ -624,7 +644,7 @@ def fold(blocks, fold_meters):
             survivor.vertices = added[::-1][:-1] + survivor.vertices
             survivor.start_node = far
         survivor.edges = sorted(survivor.edges + absorbed.edges, key=lambda e: e.tlid)
-        survivor.length = polyline_length(survivor.vertices)
+        survivor.length = app_length(survivor.vertices)
         incident[node] = []
         touching = incident[far]
         touching[touching.index(absorbed.id)] = survivor.id

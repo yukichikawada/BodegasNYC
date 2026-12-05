@@ -6,9 +6,12 @@
 //  launch after the update, Lancaster has no match state, so one pass reads
 //  every fix (100,000 in all, the import cap) and rebuilds Lancaster from
 //  the ones in its bounds, in one save. Two Lancaster histories are timed:
-//  every one of its 8,484 blocks walked once (the largest result Lancaster
-//  can have) and its first 1,000 blocks. New York City's fixes are matched
-//  already and its state is current, so it takes no step.
+//  every one of its street blocks walked once (8,484 until #251 PR A folded
+//  short connectors, 8,112 since; the largest result Lancaster can have) and
+//  its first 1,000. New York City's fixes are matched already and its state
+//  is current, so it takes no step. The timings below are from the 8,484-
+//  block Lancaster-only file; since #251 PR A the grid is the whole county's,
+//  which this pass now also loads and plans with (not re-measured here).
 //
 //  Like `WalkedBlocksPerformanceTests`, Debug runs skip unless opted in
 //  (`TEST_RUNNER_BODEGAS_PERF_TESTS=1`, or `TEST_RUNNER_BODEGAS_REGION_PERF_TESTS=1`
@@ -27,7 +30,7 @@
 //  walked block is credited.
 //  fails_when=a run credits under 99% of the walked blocks or touches region
 //  1; the 1,000-block pass passes 3 s (Release) or 20 s (opted-in Debug);
-//  the 8,484-block pass passes 30 s (Release) or 60 s (Debug).
+//  the every-block pass passes 30 s (Release) or 60 s (Debug).
 //  no_claim=device timings; a Debug run's match time (about 40x slower at
 //  -Onone than Release; SwiftData's save is not compiled with the app).
 //
@@ -59,12 +62,20 @@ final class RegionRetroactivePassPerformanceTests: XCTestCase {
         #endif
     }
 
-    /// Lancaster's first `blocks` blocks in file order, each walked end to
-    /// end with a fix every 20 m at 1.4 m/s and 25 minutes between blocks.
+    /// Lancaster's street blocks (area 1, road class 0) in file order: the
+    /// county file also holds the rest of the county and freeways since #251.
+    private static func lancasterStreets(_ grid: StreetGrid) -> [Int] {
+        (0 ..< grid.segmentCount).filter {
+            grid.areaCode(for: $0) == Area.lancaster.code && grid.roadClass(for: $0) == StreetGrid.streetClass
+        }
+    }
+
+    /// Lancaster's first `blocks` street blocks in file order, each walked end
+    /// to end with a fix every 20 m at 1.4 m/s and 25 minutes between blocks.
     private static func lancasterWalk(blocks: Int, grid: StreetGrid, start: Date) -> [WalkedPointSnapshot] {
         var walk: [WalkedPointSnapshot] = []
         var time = start
-        for index in 0 ..< min(blocks, grid.segmentCount) {
+        for index in lancasterStreets(grid).prefix(blocks) {
             let line = grid.polyline(for: index)
             for (from, to) in zip(line, line.dropFirst()) {
                 let meters = BlockMatcher.distance(from, to)
@@ -147,7 +158,7 @@ final class RegionRetroactivePassPerformanceTests: XCTestCase {
         // tenth to the lower id, so not quite every walked block need count.
         let walked = try stores[1].summary().walkedIDs.count
         print("walked \(walked) of \(lancasterBlocks)")
-        XCTAssertGreaterThan(Double(walked), 0.99 * Double(min(lancasterBlocks, lancaster.segmentCount)))
+        XCTAssertGreaterThan(Double(walked), 0.99 * Double(min(lancasterBlocks, Self.lancasterStreets(lancaster).count)))
         XCTAssertEqual(stores[0].rebuildCount, 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<RegionBlock>(predicate: #Predicate { $0.region == 1 })), 0)
         XCTAssertLessThan(end - start, ceiling)
@@ -188,7 +199,7 @@ final class RegionRetroactivePassPerformanceTests: XCTestCase {
     }
 
     func testRetroactivePassOfEveryLancasterBlock() throws {
-        try measureRetroactivePass(lancasterBlocks: 8_484, ceiling: Self.ceiling(release: .seconds(30), debug: .seconds(60)))
+        try measureRetroactivePass(lancasterBlocks: 8_112, ceiling: Self.ceiling(release: .seconds(30), debug: .seconds(60)))
     }
 
     func testRetroactivePassOfAThousandLancasterBlocks() throws {

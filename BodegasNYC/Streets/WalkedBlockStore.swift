@@ -43,6 +43,9 @@ nonisolated final class WalkedBlockStore {
     let region: Region
     /// The mode this store matches (#249 E2): walking only in stage 1.
     let mode = TravelMode.walking
+    /// The blocks a walk may snap to (#251 eng A1): street blocks of the
+    /// region's walking areas.
+    let walkingFilter: SegmentFilter
     /// The clock `WalkedEstimate` reads (tests pin it).
     let now: @Sendable () -> Date
     /// The saved day rows, loaded once for the first `history()` and kept
@@ -90,6 +93,7 @@ nonisolated final class WalkedBlockStore {
         self.container = container
         self.grid = grid
         self.region = region
+        walkingFilter = .walking(in: region)
         self.now = now
     }
 
@@ -119,7 +123,8 @@ nonisolated final class WalkedBlockStore {
             activity: activity,
             firstLegEnd: step.firstLegEnd,
             timeZone: region.timeZone,
-            inRegion: inRegion
+            inRegion: inRegion,
+            filter: walkingFilter
         )
         // Rebuilds and backfills re-derive old days (eng E2) from this
         // region's fixes; an incremental step leaves the saved value alone.

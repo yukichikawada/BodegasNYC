@@ -15,6 +15,9 @@ nonisolated struct StreetGridCells: Sendable {
     /// One per edge: its endpoints and block id, read in one load per
     /// candidate (the lookup is the matcher's hot loop).
     let records: [EdgeRecord]
+    /// One per record: its block's area and road class
+    /// (`SegmentFilter.kind`), read only when a lookup filters (#251 A1).
+    let kinds: [UInt16]
 
     struct EdgeRecord: Sendable {
         var startLatitude: Double
@@ -34,7 +37,8 @@ nonisolated struct StreetGridCells: Sendable {
         var distance: Double
     }
 
-    init(latitudes: [Double], longitudes: [Double], vertexStarts: [Int32], physicalIDs: [UInt32]) {
+    /// `kinds` holds one `SegmentFilter.kind` per segment.
+    init(latitudes: [Double], longitudes: [Double], vertexStarts: [Int32], physicalIDs: [UInt32], kinds: [UInt16]) {
         let originLatitude = (latitudes.min() ?? 0) - StreetGrid.cellLatitudeDegrees
         let originLongitude = (longitudes.min() ?? 0) - StreetGrid.cellLongitudeDegrees
         let maxLatitude = (latitudes.max() ?? 0) + StreetGrid.cellLatitudeDegrees
@@ -46,13 +50,8 @@ nonisolated struct StreetGridCells: Sendable {
         self.rows = rows
         self.columns = columns
 
-        var allEdges: [Int] = []
-        allEdges.reserveCapacity(latitudes.count)
-        for segment in 0 ..< physicalIDs.count {
-            let start = Int(vertexStarts[segment])
-            let end = Int(vertexStarts[segment + 1])
-            if end - start >= 2 { allEdges.append(contentsOf: start ..< (end - 1)) }
-        }
+        let (allEdges, edgeKinds) = Self.edges(vertexStarts: vertexStarts, segmentKinds: kinds)
+        self.kinds = edgeKinds
         func cellsOf(_ edge: Int) -> [Int] {
             let row = { (latitude: Double) in
                 let cell = Int(((latitude - originLatitude) / StreetGrid.cellLatitudeDegrees).rounded(.down))
@@ -90,6 +89,25 @@ nonisolated struct StreetGridCells: Sendable {
                                vertexStarts: vertexStarts, physicalIDs: physicalIDs)
     }
 
+    /// Every edge (the global index of its first vertex), segment by
+    /// segment, with its segment's kind.
+    private static func edges(vertexStarts: [Int32], segmentKinds: [UInt16]) -> (edges: [Int], kinds: [UInt16]) {
+        var edges: [Int] = []
+        var kinds: [UInt16] = []
+        let vertexCount = Int(vertexStarts.last ?? 0)
+        edges.reserveCapacity(vertexCount)
+        kinds.reserveCapacity(vertexCount)
+        for segment in 0 ..< segmentKinds.count {
+            let start = Int(vertexStarts[segment])
+            let end = Int(vertexStarts[segment + 1])
+            if end - start >= 2 {
+                edges.append(contentsOf: start ..< (end - 1))
+                kinds.append(contentsOf: repeatElement(segmentKinds[segment], count: end - 1 - start))
+            }
+        }
+        return (edges, kinds)
+    }
+
     private static func records(
         _ edges: [Int], latitudes: [Double], longitudes: [Double], vertexStarts: [Int32], physicalIDs: [UInt32]
     ) -> [EdgeRecord] {
@@ -114,25 +132,30 @@ nonisolated struct StreetGridCells: Sendable {
     /// The nearest edge within `radius` metres among the 3x3 cells around
     /// `coordinate`: its first vertex, how far along it the projection lands
     /// (0...1) and the distance. Ties within 0.01 m go to the lower
-    /// `physicalid`.
-    func nearestEdge(to coordinate: Coordinate, within radius: Double) -> EdgeHit? {
+    /// `physicalid`. Only edges of blocks `filter` admits are candidates.
+    func nearestEdge(to coordinate: Coordinate, within radius: Double, filter: SegmentFilter = .all) -> EdgeHit? {
         let row = Int(((coordinate.latitude - originLatitude) / StreetGrid.cellLatitudeDegrees).rounded(.down))
         let column = Int(((coordinate.longitude - originLongitude) / StreetGrid.cellLongitudeDegrees).rounded(.down))
         guard row >= -1, row <= rows, column >= -1, column <= columns else { return nil }
         let scaleX = cos(coordinate.latitude * .pi / 180) * StreetGrid.metersPerDegreeLongitudeAtEquator
         let scaleY = StreetGrid.metersPerDegreeLatitude
         var best = Best()
+        let filters = !filter.admitsAll
         starts.withUnsafeBufferPointer { starts in
             edges.withUnsafeBufferPointer { edges in
                 records.withUnsafeBufferPointer { records in
-                    for cellRow in max(0, row - 1) ... min(rows - 1, row + 1) {
-                        let rowStart = cellRow * columns
-                        for cell in (rowStart + max(0, column - 1)) ... (rowStart + min(columns - 1, column + 1)) {
-                            for slot in Int(starts[cell]) ..< Int(starts[cell + 1]) {
-                                best.consider(
-                                    records[Int(edges[slot])], from: coordinate,
-                                    scaleX: scaleX, scaleY: scaleY, radius: radius
-                                )
+                    kinds.withUnsafeBufferPointer { kinds in
+                        for cellRow in max(0, row - 1) ... min(rows - 1, row + 1) {
+                            let rowStart = cellRow * columns
+                            for cell in (rowStart + max(0, column - 1)) ... (rowStart + min(columns - 1, column + 1)) {
+                                for slot in Int(starts[cell]) ..< Int(starts[cell + 1]) {
+                                    let record = Int(edges[slot])
+                                    if filters, !filter.admits(kind: kinds[record]) { continue }
+                                    best.consider(
+                                        records[record], from: coordinate,
+                                        scaleX: scaleX, scaleY: scaleY, radius: radius
+                                    )
+                                }
                             }
                         }
                     }

@@ -57,7 +57,9 @@ struct LancasterMatchingTests {
             return
         }
         #expect(summary.walkedIDs == Set(R.lancasterStreet))
-        #expect(summary.progress == [AreaProgress(area: .lancaster, walked: 10, total: 8_484)])
+        // 8,112 Lancaster street blocks since #251 PR A folded short connectors (8,484 before); the county
+        // area has no mode, so it has no row (Region.countedAreas).
+        #expect(summary.progress == [AreaProgress(area: .lancaster, walked: 10, total: 8_112)])
     }
 
     /// protects=AC 8 through the store: a Lancaster walk starting at 03:30 Pacific is saved under the

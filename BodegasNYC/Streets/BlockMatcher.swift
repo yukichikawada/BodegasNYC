@@ -76,9 +76,10 @@ nonisolated enum BlockMatcher {
     static func match(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
-        activity: VehicleActivity = .unavailable
+        activity: VehicleActivity = .unavailable,
+        filter: SegmentFilter = .all
     ) -> [UInt32: UInt16] {
-        matchByDay(points, grid: grid, activity: activity, timeZone: .gmt).masks
+        matchByDay(points, grid: grid, activity: activity, timeZone: .gmt, filter: filter).masks
     }
 
     /// One walk day's share of a match (#170 spec rule 2).
@@ -115,13 +116,19 @@ nonisolated enum BlockMatcher {
     /// The legs are still formed over every fix in history order, so a fix
     /// elsewhere between two of the region's breaks the leg between them.
     /// A fix outside is not snapped. `nil` treats every fix as in.
+    ///
+    /// `filter` is which blocks a fix or a sample may snap to (#251 eng
+    /// A1), for credit and for street metres alike: a store passes
+    /// `SegmentFilter.walking(in:)` for its region. The default admits every
+    /// block of `grid`.
     static func matchByDay(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
         activity: VehicleActivity = .unavailable,
         firstLegEnd: Int = 1,
         timeZone: TimeZone,
-        inRegion: [Bool]? = nil
+        inRegion: [Bool]? = nil,
+        filter: SegmentFilter = .all
     ) -> MatchResult {
         var result = MatchResult()
         let firstEnd = max(1, firstLegEnd)
@@ -137,7 +144,7 @@ nonisolated enum BlockMatcher {
         }
         func snapped(_ index: Int) -> Coordinate? {
             guard inRegion?[index] != false else { return nil }
-            return snappedPosition(of: points[index].coordinate, grid: grid)
+            return snappedPosition(of: points[index].coordinate, grid: grid, filter: filter)
         }
         var startSnapped = snapped(firstEnd - 1)
         for index in firstEnd ..< points.count {
@@ -156,7 +163,7 @@ nonisolated enum BlockMatcher {
                 current = (key, key.interval(in: timeZone))
             }
             delta.meters += streetMeters(points, endingAt: index, from: startSnapped, to: endSnapped)
-            creditLeg(from: start.coordinate, to: end.coordinate, grid: grid, into: &delta.masks)
+            creditLeg(from: start.coordinate, to: end.coordinate, grid: grid, filter: filter, into: &delta.masks)
         }
         flush()
         for day in result.days.values {
@@ -178,10 +185,14 @@ nonisolated enum BlockMatcher {
     static let dwellMaxFixes = 64
 
     /// A fix's snapped position (#192 eng E1): the point on its nearest
-    /// block within 30 m (`StreetGrid.nearestSegment`, same tie rule), or
-    /// `nil` when it is unmatched.
-    static func snappedPosition(of coordinate: Coordinate, grid: StreetGrid) -> Coordinate? {
-        grid.nearestSegment(to: coordinate, within: matchRadiusMeters)?.coordinate
+    /// block within 30 m that `filter` admits (`StreetGrid.nearestSegment`,
+    /// same tie rule), or `nil` when it is unmatched.
+    static func snappedPosition(
+        of coordinate: Coordinate,
+        grid: StreetGrid,
+        filter: SegmentFilter = .all
+    ) -> Coordinate? {
+        grid.nearestSegment(to: coordinate, within: matchRadiusMeters, filter: filter)?.coordinate
     }
 
     /// The street meters of the creditable leg ending at `index` (#192 eng
@@ -274,11 +285,13 @@ nonisolated enum BlockMatcher {
 
     /// Samples the leg and ORs each sample's bin into its nearest block.
     /// Consecutive samples on the same block also fill every tenth between
-    /// them (eng R10), so a short block walked end to end is walked.
+    /// them (eng R10), so a short block walked end to end is walked. A
+    /// sample snaps only to a block `filter` admits (#251 eng A1).
     static func creditLeg(
         from start: Coordinate,
         to end: Coordinate,
         grid: StreetGrid,
+        filter: SegmentFilter = .all,
         into masks: inout [UInt32: UInt16]
     ) {
         let meters = distance(start, end)
@@ -290,7 +303,7 @@ nonisolated enum BlockMatcher {
                 latitude: start.latitude + (end.latitude - start.latitude) * progress,
                 longitude: start.longitude + (end.longitude - start.longitude) * progress
             )
-            guard let match = grid.nearestSegment(to: sample, within: matchRadiusMeters) else {
+            guard let match = grid.nearestSegment(to: sample, within: matchRadiusMeters, filter: filter) else {
                 previous = nil
                 continue
             }
