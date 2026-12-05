@@ -17,6 +17,9 @@ nonisolated extension AppCopy {
         /// The map button's scope labels (#213 PR 2): one borough, or the
         /// city when the camera shows none or more than one.
         case newYorkCityShort, manhattanShort, brooklynShort, queensShort, bronxShort, statenIslandShort
+        /// Region 2 and its one area (#249 PR 2): in the catalog, not on any
+        /// screen until PR 3. Its map-button label ("AV") is PR 3's.
+        case losAngelesCounty, lancaster
         /// The map button's symbol face: VoiceOver label is `StreetsWalkedIntro.title`.
         case introButtonHint
         /// Appended to the map button's VoiceOver value while paused.
@@ -58,6 +61,8 @@ nonisolated extension AppCopy {
             case .queens: CopyString(kind: .value, text: "Queens")
             case .bronx: CopyString(kind: .value, text: "Bronx")
             case .statenIsland: CopyString(kind: .value, text: "Staten Island")
+            case .losAngelesCounty: CopyString(kind: .value, text: "Los Angeles County")
+            case .lancaster: CopyString(kind: .value, text: "Lancaster")
             case .footer:
                 CopyString(
                     kind: .body,

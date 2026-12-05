@@ -108,16 +108,25 @@ nonisolated enum BlockMatcher {
     /// standing-still look-back (#192 eng E3), so the same history gives
     /// the same meters in any batching. Each fix is snapped once. Days are
     /// keyed in `timeZone`, the grid's region's (#249 A13).
+    ///
+    /// `inRegion` routes the legs (#249 A2): when given, it holds one flag
+    /// per fix (whether the grid's region's bounds hold it), and a leg
+    /// credits nothing and adds no metres unless both its fixes are in.
+    /// The legs are still formed over every fix in history order, so a fix
+    /// elsewhere between two of the region's breaks the leg between them.
+    /// A fix outside is not snapped. `nil` treats every fix as in.
     static func matchByDay(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
         activity: VehicleActivity = .unavailable,
         firstLegEnd: Int = 1,
-        timeZone: TimeZone
+        timeZone: TimeZone,
+        inRegion: [Bool]? = nil
     ) -> MatchResult {
         var result = MatchResult()
         let firstEnd = max(1, firstLegEnd)
         guard points.count > firstEnd else { return result }
+        precondition(inRegion == nil || inRegion?.count == points.count, "one region flag per fix")
         var current: (key: WalkedDayKey, interval: DateInterval)?
         var delta = DayDelta()
         func flush() {
@@ -126,13 +135,18 @@ nonisolated enum BlockMatcher {
             result.days[key, default: DayDelta()].masks.merge(delta.masks) { $0 | $1 }
             delta = DayDelta()
         }
-        var startSnapped = snappedPosition(of: points[firstEnd - 1].coordinate, grid: grid)
+        func snapped(_ index: Int) -> Coordinate? {
+            guard inRegion?[index] != false else { return nil }
+            return snappedPosition(of: points[index].coordinate, grid: grid)
+        }
+        var startSnapped = snapped(firstEnd - 1)
         for index in firstEnd ..< points.count {
             let start = points[index - 1]
             let end = points[index]
-            let endSnapped = snappedPosition(of: end.coordinate, grid: grid)
+            let endSnapped = snapped(index)
             defer { startSnapped = endSnapped }
-            guard isCreditableLeg(from: start, to: end, activity: activity) else { continue }
+            guard inRegion?[index - 1] != false, inRegion?[index] != false,
+                  isCreditableLeg(from: start, to: end, activity: activity) else { continue }
             let time = end.recordedAt
             if let interval = current?.interval, interval.start <= time, time < interval.end {
                 // Same day: keep accumulating.
