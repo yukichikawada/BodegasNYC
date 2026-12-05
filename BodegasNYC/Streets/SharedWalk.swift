@@ -17,6 +17,9 @@ nonisolated struct SharedWalk: Sendable, Equatable {
     let newCount: Int
     /// Some day in range is an estimate (`WalkedHistory.isEstimate`, E7).
     let isEstimate: Bool
+    /// The region walked (#249): the block ids are its street file's, and
+    /// its days are keyed in its zone. A link carries it from version 2.
+    var regionID: Int = RegionCatalog.legacyRegionID
 
     var blockCount: Int { blockIDs.count }
 }
@@ -27,7 +30,11 @@ nonisolated extension WalkedHistory {
     /// a day with no walked block adds no metres (E6: a day's distance
     /// includes walking that matched no block). `first` after `last` is the
     /// empty range.
-    func shareSummary(from first: WalkedDayKey, to last: WalkedDayKey) -> SharedWalk {
+    func shareSummary(
+        from first: WalkedDayKey,
+        to last: WalkedDayKey,
+        regionID: Int = RegionCatalog.legacyRegionID
+    ) -> SharedWalk {
         var ids: Set<UInt32> = []
         var meters = 0.0
         var newCount = 0
@@ -46,7 +53,8 @@ nonisolated extension WalkedHistory {
             newCount: newCount,
             // Days up to `estimatedThroughDay` are estimates, so the range
             // holds one exactly when its first day is one.
-            isEstimate: first <= last && isEstimate(first)
+            isEstimate: first <= last && isEstimate(first),
+            regionID: regionID
         )
     }
 }

@@ -158,7 +158,8 @@ struct YourWalksContent: Equatable {
             historyFailed: historyFailed
         )
         self.phase = phase
-        let today = WalkedDayKey(date: now, in: RegionCatalog.assumed.timeZone)
+        // Today in the layout's zone: the active region's (#249 A13).
+        let today = WalkedDayKey(date: now, in: layout.timeZone)
         let walked = history?.walkedDays ?? []
         walkedDays = Set(walked.map(\.day))
         let start = switch phase {
@@ -188,11 +189,15 @@ struct YourWalksContent: Equatable {
     }
 
     /// The months the grid draws for `layout`, as `Calendar.current` with
-    /// New York's zone (eng A7). Nonisolated so `WalkProgress` can take
-    /// its first weekday as a default (#188 eng E5).
-    nonisolated static var layoutCalendar: Calendar {
+    /// the active region's zone (eng A7, #249 A13): "today" is that zone's
+    /// walk day. Nonisolated so `WalkProgress` can take its first weekday
+    /// as a default (#188 eng E5), which no zone changes.
+    nonisolated static func layoutCalendar(in zone: TimeZone) -> Calendar {
         var calendar = Calendar.current
-        calendar.timeZone = RegionCatalog.assumed.timeZone
+        calendar.timeZone = zone
         return calendar
     }
+
+    /// `Calendar.current`'s first weekday, for `WalkProgress`.
+    nonisolated static var layoutFirstWeekday: Int { Calendar.current.firstWeekday }
 }

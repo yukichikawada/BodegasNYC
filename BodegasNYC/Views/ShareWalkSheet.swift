@@ -20,6 +20,9 @@ import SwiftUI
 /// History while it is open closes it.
 struct ShareWalkSheet: View {
     let viewModel: StreetsWalkedViewModel
+    /// The region whose walk this is, held for the form's life (#249 DS4.4):
+    /// its history, its zone's days and its street file.
+    let region: Region
     /// A share completed; the presenter returns focus to its entry button
     /// once the form is gone.
     let onShared: () -> Void
@@ -43,14 +46,17 @@ struct ShareWalkSheet: View {
 
     init(
         viewModel: StreetsWalkedViewModel,
+        region: Region,
         preset: WalkedDayKey,
-        today: WalkedDayKey = WalkedDayKey(date: AppClock.now(), in: RegionCatalog.assumed.timeZone),
+        now: Date = AppClock.now(),
         onShared: @escaping () -> Void = {}
     ) {
         self.viewModel = viewModel
+        self.region = region
         self.onShared = onShared
-        _form = State(initialValue: viewModel.walksHistory.flatMap {
-            ShareWalkForm(history: $0, preset: preset, today: today)
+        let today = WalkedDayKey(date: now, in: region.timeZone) // the region's own day (A13)
+        _form = State(initialValue: viewModel.regionHistories[region.id].flatMap {
+            ShareWalkForm(history: $0, preset: preset, today: today, regionID: region.id)
         })
     }
 
@@ -103,8 +109,8 @@ struct ShareWalkSheet: View {
         .task(id: RenderKey(request: form?.request, attempt: form?.attempt ?? 0)) {
             await makePicture()
         }
-        .onChange(of: viewModel.walksHistory?.version) { _, _ in
-            if form?.historyChanged(viewModel.walksHistory) != true { dismiss() }
+        .onChange(of: viewModel.regionHistories[region.id]?.version) { _, _ in
+            if form?.historyChanged(viewModel.regionHistories[region.id]) != true { dismiss() }
         }
         .onChange(of: form?.phase) { old, new in
             announce(from: old, to: new)
@@ -161,7 +167,7 @@ struct ShareWalkSheet: View {
         .padding(.top, 24)
     }
 
-    /// A compact date row in New York walk days, at the grouped row's own
+    /// A compact date row in the region's walk days, at the grouped row's own
     /// 16 pt inset and 44 pt height; label over picker at accessibility
     /// sizes.
     @ViewBuilder
@@ -172,7 +178,7 @@ struct ShareWalkSheet: View {
         id: String,
         set: @escaping (WalkedDayKey) -> Void
     ) -> some View {
-        let zone = RegionCatalog.assumed.timeZone
+        let zone = region.timeZone
         let selection = Binding<Date>(
             get: { day.noon(in: zone) }, set: { set(WalkedDayKey(calendarDate: $0, in: zone)) }
         )

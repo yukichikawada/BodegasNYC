@@ -120,11 +120,29 @@ nonisolated extension AppCopy {
         return "\(longMonth(first)) \(first.day) to \(longMonth(last)) \(last.day), \(last.year)"
     }
 
+    /// The place a shared walk was walked (#249 design DS4.4), "Lancaster",
+    /// leading its dates in the picture, the text, the link's title and the
+    /// spoken preview; `nil` for New York City, whose walks read as before
+    /// (and whose links stay version 1, readable by 1.2.0).
+    static func sharedWalkPlace(_ walk: SharedWalk) -> String? {
+        guard walk.regionID != RegionCatalog.legacyRegionID else { return nil }
+        return RegionCatalog.shipped.region(id: walk.regionID)?.placeName
+    }
+
+    /// The dates with the place first, "Lancaster · Nov 3–9, 2026"; the
+    /// dates alone in New York City.
+    static func sharedWalkPlacedDates(_ walk: SharedWalk) -> String {
+        let dates = sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text
+        return sharedWalkPlace(walk).map { $0 + walksSeparator + dates } ?? dates
+    }
+
     /// The picture's VoiceOver value (design Accessibility): "November 3 to
     /// November 9, 2026, 38 blocks, 6 new, 2.1 miles.", with "estimate" at
-    /// the end when a day in range is one.
+    /// the end when a day in range is one, and the place first outside New
+    /// York City ("Lancaster, November 3, 2026, ...", #249 DS4.4).
     static func sharedWalkPictureValue(_ walk: SharedWalk) -> CopyString {
-        var parts = [sharedWalkSpokenDates(first: walk.firstDay, last: walk.lastDay)]
+        var parts = sharedWalkPlace(walk).map { [$0] } ?? []
+        parts.append(sharedWalkSpokenDates(first: walk.firstDay, last: walk.lastDay))
         parts += sharedWalkCountParts(walk)
         if walk.isEstimate { parts.append("estimate") }
         return CopyString(kind: .body, text: parts.joined(separator: ", ") + ".")
@@ -135,13 +153,16 @@ nonisolated extension AppCopy {
     static func sharedWalkText(_ walk: SharedWalk) -> CopyString {
         let counts = sharedWalkCountParts(walk).joined(separator: ", ")
         let dates = sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text
-        return CopyString(kind: .body, text: "\(counts). \(dates).")
+        let placed = sharedWalkPlace(walk).map { "\($0), \(dates)" } ?? dates
+        return CopyString(kind: .body, text: "\(counts). \(placed).")
     }
 
     /// The picture's title in the share sheet's header (DS5): "Walk, Nov
     /// 3–9, 2026", so it does not read "PNG Image".
     static func sharedWalkLinkTitle(_ walk: SharedWalk) -> CopyString {
-        CopyString(kind: .value, text: "Walk, " + sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text)
+        let dates = sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text
+        let placed = sharedWalkPlace(walk).map { "\($0), \(dates)" } ?? dates
+        return CopyString(kind: .value, text: "Walk, " + placed)
     }
 
     /// The picture's second line (DS2): "6 new · 2.1 miles", or "2.1 miles"

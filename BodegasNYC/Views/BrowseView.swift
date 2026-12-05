@@ -13,7 +13,7 @@ import TipKit
 /// `searchViewModel`'s fetch of every bodega (eng R1).
 struct BrowseView: View {
     @State var path: [Bodega] = []
-    @State var cameraPosition: MapCameraPosition = .region(MapScreenView.newYorkCityDefault)
+    @State var cameraPosition: MapCameraPosition = .region(MapScreenView.fallbackCamera)
     @State var mapViewModel: BodegaMapViewModel
     @State var searchViewModel: BodegaSearchViewModel
     @State var showingSignIn = false
@@ -184,6 +184,7 @@ struct BrowseView: View {
                 .onChange(of: firstRunState.hasAddedFirstBodega) { syncTipParameters() }
                 .task { await addTipState.observe() }
                 .modifier(userLocationRefresh)
+                .modifier(ActiveRegionFixes(provider: userLocation, streets: streetsWalkedViewModel)) // #249 A1
                 // Popover tips (the placement tip) inherit this; the inline
                 // tips set their own inline variant.
                 .tipViewStyle(BodegaTipStyle())

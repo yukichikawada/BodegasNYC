@@ -60,7 +60,7 @@ struct RegionCatalogTests {
         #expect(region.center == Coordinate(latitude: 40.7128, longitude: -74.0060) && region.span == 0.2)
         #expect(region.distanceStyle == .blocks && region.streetFile == "nyc-streets")
         #expect(RegionCatalog.shipped.regions.map(\.id) == [1, 2])
-        #expect(RegionCatalog.assumed == region)
+        #expect(RegionCatalog.shipped.firstRun == region, "New York City on a first run (spec PR 3 item 1)")
     }
 
     /// protects=`region(containing:)` with two regions: a Midtown fix is in New York City, a fix in downtown
@@ -118,15 +118,18 @@ struct RegionCatalogTests {
         #expect(throws: StreetGridLoader.LoaderError.unknownRegion(3)) { try StreetGridLoader.bundled(3) }
     }
 
-    /// protects=spec PR 2 item 3: region 2 is "Los Angeles County", short name "Lancaster", Pacific time,
-    /// miles, one walking area (code 1, "Lancaster"), the fallback camera at its bounds' centre with NYC's
-    /// span, and its file is `la-county-streets`; fails_when=a field that day keys, saved rows or PR 3's
-    /// screens read is wrong; no_claim=that any screen shows these strings (PR 3).
+    /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1: region 2 is "Los Angeles County" in the
+    /// catalog, its short label "AV", Pacific time, miles, one walking area (code 1, "Lancaster", "AV"),
+    /// the fallback camera at its bounds' centre with NYC's span, and its file is `la-county-streets`; on
+    /// screen the region reads as its one area ("Lancaster", "AV"); fails_when=a field that day keys, saved
+    /// rows or the screens read is wrong, or "Los Angeles County" reaches a screen; no_claim=the screens
+    /// themselves (`RegionScreensTests`, `RegionUITests`).
     @Test func lancasterEntry() {
         let region = Region.lancaster
-        #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "Lancaster")
+        #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "AV")
+        #expect(region.placeName == "Lancaster" && region.placeShortName == "AV")
         #expect(region.timeZone.identifier == "America/Los_Angeles" && region.distanceStyle == .miles)
-        #expect(region.areas == [Area(code: 1, name: "Lancaster", shortName: "Lancaster", modes: [.walking])])
+        #expect(region.areas == [Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking])])
         let bounds = region.bounds
         #expect(abs(region.center.latitude - (bounds.minLatitude + bounds.maxLatitude) / 2) < 1e-9)
         #expect(abs(region.center.longitude - (bounds.minLongitude + bounds.maxLongitude) / 2) < 1e-9)

@@ -177,6 +177,7 @@ nonisolated extension AppCopy {
             if text.bodegasAdded > 0 { parts.append(recapBodegasAdded(text.bodegasAdded).text) }
         }
         if month.isEstimate { parts.append("estimate") }
+        if let place = month.place { parts.insert(place, at: 0) } // outside New York City (#249 DS4.4)
         return CopyString(kind: .value, text: parts.joined(separator: ", "))
     }
 }

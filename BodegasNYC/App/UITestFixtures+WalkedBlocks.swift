@@ -35,13 +35,14 @@ nonisolated extension UITestFixtures {
               )
         else { return nil }
         let context = container.mainContext
-        let fixes: [WalkedPointSnapshot] = if seedsWalkedDays {
+        var fixes: [WalkedPointSnapshot] = if seedsWalkedDays {
             walkedDaysFixture(grid: grid, now: now)
         } else if seedsWalkedBlocks {
             walkedBlockFixture(grid: grid, now: now)
         } else {
-            [] // -UITestImportFixture alone: an empty store for the import to fill
+            [] // -UITestImportFixture or -UITestEmptyWalks alone: an empty store
         }
+        fixes += lancasterWalkFixture(now: now) // -UITestLancasterWalk (#249)
         for fix in fixes {
             context.insert(
                 WalkedPoint(
@@ -110,7 +111,7 @@ nonisolated extension UITestFixtures {
 
     /// Points along a segment's centerline, at most 10 m apart, timed at
     /// 1.4 m/s from zero.
-    private static func centerlineWalk(grid: StreetGrid, segment: Int) -> [(Coordinate, TimeInterval)] {
+    static func centerlineWalk(grid: StreetGrid, segment: Int) -> [(Coordinate, TimeInterval)] {
         let vertices = grid.polyline(for: segment)
         var points: [Coordinate] = [vertices[0]]
         for (start, end) in zip(vertices, vertices.dropFirst()) {

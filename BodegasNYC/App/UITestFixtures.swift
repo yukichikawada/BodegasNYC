@@ -18,7 +18,7 @@ nonisolated enum UITestFixtures {
         CommandLine.arguments.contains(launchArgument)
     }
 
-    /// The one fixture bodega, at `MapScreenView.newYorkCityDefault`'s
+    /// The one fixture bodega, at `MapScreenView.fallbackCamera`'s
     /// centre so it sits mid-screen on the default camera. Its name is what
     /// the UI test taps and then expects as the detail title.
     static let bodegaName = "Fixture Deli"

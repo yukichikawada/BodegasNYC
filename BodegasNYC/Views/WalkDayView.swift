@@ -11,62 +11,70 @@ import SwiftUI
 /// large type) the page scrolls. VoiceOver reads the map as one element,
 /// "Map of this day's walk.", with the counts as its value.
 ///
+/// The day opens in the region it was walked (#249 design DS2). A day walked
+/// in two regions shows both, one section each in the order walked: the
+/// place's name as a `.headline` header over that region's map (300 pt) and
+/// bar, in one scroll.
+///
 /// Share a Walk (#177 DS4) is a `.topBarTrailing` toolbar item, opening the form on
-/// this day; it hides while the history has no walked day.
+/// this day in its region (the first walked, on a day with two); it hides
+/// while the day has no walked block.
 struct WalkDayView: View {
     let day: WalkedDayKey
     let viewModel: StreetsWalkedViewModel
-    @State private var runs: [WalkedRun]?
-    @State private var position: MapCameraPosition = .automatic
-    @State private var barHeight: CGFloat = 0
+    /// The day's regions in the order walked, once the matcher has answered.
+    @State private var order: [Region]?
     @State private var isSharing = false
     /// A share completed from the form; its dismissal returns focus here.
     @State private var didShare = false
     @AccessibilityFocusState private var isEntryFocused: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static let minimumMapHeight: CGFloat = 200
+    /// Each region's map on a day walked in two regions.
+    static let sectionMapHeight: CGFloat = 300
 
     var body: some View {
-        let summary = viewModel.walksHistory?.summary(for: day)
-        let isEstimate = viewModel.walksHistory?.isEstimate(day) ?? false
-        GeometryReader { geometry in
-            let roomForMap = geometry.size.height - barHeight
-            ScrollView {
-                VStack(spacing: 0) {
-                    WalkRunsMap(
-                        runs: runs,
-                        position: $position,
-                        accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
-                        accessibilityValue: summary.map { AppCopy.walkDaySummary($0).text } ?? ""
-                    )
-                    .frame(height: max(Self.minimumMapHeight, roomForMap))
-                    summaryBar(summary, isEstimate: isEstimate)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+        let walked = Self.walkedRegions(day, viewModel: viewModel)
+        // The matcher's walk order once it covers the same regions.
+        let regions = order.flatMap { Set($0.map(\.id)) == Set(walked.map(\.id)) ? $0 : nil } ?? walked
+        Group {
+            if regions.count > 1 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach(regions) { region in
+                            WalkDayRegionSection(day: day, region: region, viewModel: viewModel)
+                        }
+                    }
+                    .padding(.vertical, 16)
                 }
+            } else {
+                WalkDaySingle(day: day, region: regions.first ?? viewModel.region, viewModel: viewModel)
             }
-            .scrollDisabled(roomForMap >= Self.minimumMapHeight)
-            .scrollBounceBehavior(.basedOnSize)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(AppCopy.walkDayTitle(day).text)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if summary?.isWalked == true {
+            if !regions.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareWalkEntryButton(focus: $isEntryFocused) { isSharing = true }
                 }
             }
         }
         .sheet(isPresented: $isSharing, onDismiss: shareFormDidDismiss) {
-            ShareWalkSheet(viewModel: viewModel, preset: day) { didShare = true }
+            if let first = regions.first {
+                ShareWalkSheet(viewModel: viewModel, region: first, preset: day) { didShare = true }
+            }
         }
-        // Keyed on the history's version too, so a pass that adds to this
-        // day while it is open redraws the trail with the counts. Only the
-        // first load fits the camera (`WalkRunsMap`); a reload keeps where
-        // the person panned.
-        .task(id: RunsKey(day: day, version: viewModel.walksHistory?.version)) {
-            runs = await viewModel.walkDayRuns(day)
+        .task(id: walked.map(\.id)) {
+            order = walked.count > 1 ? await viewModel.walkDayRegions(day) : walked
+        }
+    }
+
+    /// The regions with a walked block on `day`, in catalog order.
+    static func walkedRegions(_ day: WalkedDayKey, viewModel: StreetsWalkedViewModel) -> [Region] {
+        viewModel.matcher.catalog.regions.filter {
+            viewModel.regionHistories[$0.id]?.summary(for: day)?.isWalked == true
         }
     }
 
@@ -77,16 +85,96 @@ struct WalkDayView: View {
         didShare = false
         isEntryFocused = true
     }
+}
 
-    /// What the runs depend on: the day and the history they came from.
-    private struct RunsKey: Hashable {
-        let day: WalkedDayKey
-        let version: Int?
+/// A day walked in one region: the map fills the room the bar leaves.
+private struct WalkDaySingle: View {
+    let day: WalkedDayKey
+    let region: Region
+    let viewModel: StreetsWalkedViewModel
+    @State private var runs: [WalkedRun]?
+    @State private var position: MapCameraPosition = .automatic
+    @State private var barHeight: CGFloat = 0
+
+    var body: some View {
+        let history = viewModel.regionHistories[region.id]
+        let summary = history?.summary(for: day)
+        GeometryReader { geometry in
+            let roomForMap = geometry.size.height - barHeight
+            ScrollView {
+                VStack(spacing: 0) {
+                    WalkRunsMap(
+                        runs: runs,
+                        position: $position,
+                        accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
+                        accessibilityValue: summary.map { AppCopy.walkDaySummary($0).text } ?? ""
+                    )
+                    .frame(height: max(WalkDayView.minimumMapHeight, roomForMap))
+                    WalkDaySummaryBar(summary: summary, isEstimate: history?.isEstimate(day) ?? false)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                }
+            }
+            .scrollDisabled(roomForMap >= WalkDayView.minimumMapHeight)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        // Keyed on the history's version too, so a pass that adds to this
+        // day while it is open redraws the trail with the counts. Only the
+        // first load fits the camera (`WalkRunsMap`); a reload keeps where
+        // the person panned.
+        .task(id: WalkDayRunsKey(day: day, regionID: region.id, version: history?.version)) {
+            runs = await viewModel.walkDayRuns(day, in: region)
+        }
     }
+}
 
-    /// Two lines (DS4), stacking at accessibility sizes, and the estimate
-    /// line on an estimated day (DS5).
-    private func summaryBar(_ summary: WalkedDaySummary?, isEstimate: Bool) -> some View {
+/// One region of a day walked in two (#249 design DS2): its name, its map
+/// and its bar.
+private struct WalkDayRegionSection: View {
+    let day: WalkedDayKey
+    let region: Region
+    let viewModel: StreetsWalkedViewModel
+    @State private var runs: [WalkedRun]?
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        let history = viewModel.regionHistories[region.id]
+        let summary = history?.summary(for: day)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(region.placeName)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 16)
+            WalkRunsMap(
+                runs: runs,
+                position: $position,
+                accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
+                accessibilityValue: summary.map { AppCopy.walkDaySummary($0).text } ?? ""
+            )
+            .frame(height: WalkDayView.sectionMapHeight)
+            WalkDaySummaryBar(summary: summary, isEstimate: history?.isEstimate(day) ?? false)
+        }
+        .task(id: WalkDayRunsKey(day: day, regionID: region.id, version: history?.version)) {
+            runs = await viewModel.walkDayRuns(day, in: region)
+        }
+    }
+}
+
+/// What a day's runs depend on: the day, its region and the history they
+/// came from.
+private struct WalkDayRunsKey: Hashable {
+    let day: WalkedDayKey
+    let regionID: Int
+    let version: Int?
+}
+
+/// Two lines (DS4), stacking at accessibility sizes, and the estimate line
+/// on an estimated day (DS5).
+private struct WalkDaySummaryBar: View {
+    let summary: WalkedDaySummary?
+    let isEstimate: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let summary {
                 let layout = dynamicTypeSize.isAccessibilitySize

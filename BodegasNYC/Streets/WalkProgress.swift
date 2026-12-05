@@ -67,7 +67,7 @@ nonisolated struct WalkProgress: Equatable, Sendable {
         history: WalkedHistory,
         citywideWalked: Int?,
         today: WalkedDayKey,
-        firstWeekday: Int = YourWalksContent.layoutCalendar.firstWeekday
+        firstWeekday: Int = YourWalksContent.layoutFirstWeekday
     ) {
         let end = max(today, history.days.last?.day ?? today)
         allStart = history.walkedDays.first?.day ?? history.days.first?.day ?? end

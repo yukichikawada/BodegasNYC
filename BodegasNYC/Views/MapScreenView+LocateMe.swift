@@ -234,7 +234,7 @@ extension MapScreenView {
         viewModel.browseModeDidChange(.nearby, currentRegion: nil)
         let settled = lastSettledCamera
         let fallback = MapCamera(
-            centerCoordinate: settled?.centerCoordinate ?? Self.newYorkCityDefault.center,
+            centerCoordinate: settled?.centerCoordinate ?? Self.fallbackCamera.center,
             distance: BodegaMapViewModel.blockZoomCameraDistance,
             heading: settled?.heading ?? 0,
             pitch: 0

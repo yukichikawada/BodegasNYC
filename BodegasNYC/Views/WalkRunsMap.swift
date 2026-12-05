@@ -146,7 +146,7 @@ struct WalkRunsMap: View {
     /// across either way. New York's centre when there are no runs. The
     /// shared picture frames its snapshot with the same rule.
     static func fittedRegion(_ runs: [WalkedRun]) -> MKCoordinateRegion {
-        guard let first = runs.first else { return MapScreenView.newYorkCityDefault }
+        guard let first = runs.first else { return MapScreenView.fallbackCamera }
         var minLatitude = first.minLatitude, maxLatitude = first.maxLatitude
         var minLongitude = first.minLongitude, maxLongitude = first.maxLongitude
         for run in runs.dropFirst() {

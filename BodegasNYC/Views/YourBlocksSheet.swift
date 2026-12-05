@@ -44,24 +44,19 @@ struct YourBlocksSheet: View {
         let content = viewModel.yourBlocks
         NavigationStack {
             List {
-                if let failure = Self.failureLine(content.phase) {
+                if content.isOutside {
+                    // Design DS3: in the failure line's place, no symbol, no action.
                     Section {
-                        Text(failure.copy.text)
+                        Text(AppCopy.YourBlocks.notCountedHere.copy.text)
+                            .font(.body)
                             .foregroundStyle(.primary)
+                            .accessibilityIdentifier("yourBlocks.notCountedHere")
                     } footer: {
-                        footer(content)
+                        if content.regions.isEmpty { footer(content) }
                     }
-                } else {
-                    Section {
-                        YourBlocksRow(row: content.citywide)
-                    } footer: {
-                        citywideFooter(content)
-                    }
-                    Section {
-                        ForEach(content.areas) { YourBlocksRow(row: $0) }
-                    } footer: {
-                        footer(content)
-                    }
+                }
+                ForEach(content.regions) { section in
+                    regionSections(section, content: content, isLast: section.id == content.regions.last?.id)
                 }
                 motionSection(content.motionRow)
                 statusSection(content.status)
@@ -100,12 +95,48 @@ struct YourBlocksSheet: View {
         }
     }
 
+    /// One region (#249 design DS4.1 to DS4.3): its failure line, or its
+    /// total row then, for a region with several areas, its area rows. The
+    /// sheet's footer goes under the last region's last section.
     @ViewBuilder
-    private func citywideFooter(_ content: YourBlocksContent) -> some View {
-        switch content.phase {
+    private func regionSections(_ section: YourBlocksRegion, content: YourBlocksContent, isLast: Bool) -> some View {
+        let isActive = section.id == content.regions.first?.id && !content.isOutside
+        if let failure = Self.failureLine(section.phase) {
+            Section {
+                Text(failure.copy.text)
+                    .foregroundStyle(.primary)
+            } footer: {
+                if isLast { footer(content) }
+            }
+        } else if section.areas.isEmpty {
+            Section {
+                YourBlocksRow(row: section.citywide)
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    citywideFooter(section.phase, showsZeroLine: isActive && content.showsZeroLine)
+                    if isLast { footer(content) }
+                }
+            }
+        } else {
+            Section {
+                YourBlocksRow(row: section.citywide)
+            } footer: {
+                citywideFooter(section.phase, showsZeroLine: isActive && content.showsZeroLine)
+            }
+            Section {
+                ForEach(section.areas) { YourBlocksRow(row: $0) }
+            } footer: {
+                if isLast { footer(content) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func citywideFooter(_ phase: YourBlocksContent.Phase, showsZeroLine: Bool) -> some View {
+        switch phase {
         case .counting where showsCountingStatus:
             Text(AppCopy.YourBlocks.countingStatus.withTrailingEllipsis)
-        case .zero where content.showsZeroLine:
+        case .zero where showsZeroLine:
             Text(AppCopy.emptyNoStreetsBody.copy.text)
         default:
             EmptyView()
@@ -182,7 +213,7 @@ private struct YourBlocksRow: View {
         layout
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(row.accessibilityLabel)
-            .accessibilityIdentifier("yourBlocks.row.\(row.id)")
+            .accessibilityIdentifier(row.accessibilityIdentifier)
     }
 
     @ViewBuilder

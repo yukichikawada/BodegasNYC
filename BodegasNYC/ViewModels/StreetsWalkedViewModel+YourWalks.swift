@@ -9,38 +9,64 @@ extension StreetsWalkedViewModel {
     /// A previous result stays up meanwhile (DS8.2).
     func yourWalksDidOpen() {
         isYourWalksOpen = true
+        holdRegion(.yourWalks) // its day, recap and share stay put (#249 DS4.4)
         scheduleRefresh(evenWithoutHistory: true)
     }
 
     func yourWalksDidClose() {
         isYourWalksOpen = false
+        releaseRegion(.yourWalks)
     }
 
-    /// Reads the history after any queued pass. Publishes only when its
-    /// `version` moved (eng A3), so a pass that changed no day writes no
+    /// Reads the history after any queued pass: the active region's, and
+    /// every other loaded region's for the calendar (#249 design DS2), each
+    /// kept under its own region id (eng A4). Publishes a region only when
+    /// its `version` moved (eng A3), so a pass that changed no day writes no
     /// state. A read that a Clear History overtook is dropped: the Clear
     /// reads again itself.
     func loadWalksHistory() async {
         let start = recapReadStart() // the month-end card's freshness (#221)
         let generation = matcher.generation
-        let outcome = await matcher.history()
+        let shown = region.id
+        let outcomes = await matcher.histories(showing: shown)
         guard matcher.generation == generation else { return }
-        switch outcome {
-        case .ready(let history):
+        for (id, outcome) in outcomes {
+            guard case .ready(let history) = outcome else { continue }
+            if history.version != regionHistories[id]?.version || regionHistories[id] == nil {
+                regionHistories[id] = history
+            }
+        }
+        switch outcomes[shown] {
+        case .ready:
             walksHistoryFailed = false
-            if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
             rewindHistoryRead() // a new version or walk day rebuilds Rewind (#220)
             recapHistoryLanded(readStart: start) // the month-end card's month (#221 PR 3)
         case .failed:
             walksHistoryFailed = true
-        case .unavailable:
+        case .unavailable, nil:
             break
         }
     }
 
-    /// One day's runs for its map, built off the main actor (eng A5).
-    func walkDayRuns(_ day: WalkedDayKey) async -> [WalkedRun] {
-        await matcher.dayRuns(day)
+    /// One day's runs in the region it was walked, for its map (eng A5).
+    func walkDayRuns(_ day: WalkedDayKey, in region: Region) async -> [WalkedRun] {
+        await matcher.dayRuns(day, regionID: region.id)
+    }
+
+    /// The regions `day` was walked in, in the order walked (#249 design
+    /// DS2): the calendar's day opens one section per region.
+    func walkDayRegions(_ day: WalkedDayKey) async -> [Region] {
+        let walked = matcher.catalog.regions.filter { regionHistories[$0.id]?.summary(for: day)?.isWalked == true }
+        guard walked.count > 1 else { return walked }
+        let order = await matcher.walkOrder(of: walked.map(\.id), on: day)
+        return order.compactMap { matcher.catalog.region(id: $0) }
+    }
+
+    /// The calendar's history (#249 design DS2): every region's days on one
+    /// list; the active region's alone when it is the only one read.
+    var calendarHistory: WalkedHistory? {
+        let read = matcher.catalog.regions.compactMap { regionHistories[$0.id] }
+        return WalkedHistory.calendar(merging: read)
     }
 
     /// The Progress chart's data (PR 2, DS6), from the history already read,
@@ -54,17 +80,18 @@ extension StreetsWalkedViewModel {
         )
     }
 
-    /// What the Your Walks sheet shows (DS2, DS8.2).
+    /// What the Your Walks sheet shows (DS2, DS8.2): one calendar for every
+    /// region, today in the active region's zone (#249 A13).
     func yourWalks(now: Date = AppClock.now()) -> YourWalksContent {
         YourWalksContent(
             countState: countState,
             hasHistory: hasHistory,
-            history: walksHistory,
+            history: calendarHistory,
             historyFailed: walksHistoryFailed,
             isRecording: recordingState == .recording,
             pausedProblem: recordingState.pausedProblem,
             now: now,
-            layout: YourWalksContent.layoutCalendar
+            layout: YourWalksContent.layoutCalendar(in: region.timeZone)
         )
     }
 }

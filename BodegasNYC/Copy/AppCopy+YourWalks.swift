@@ -257,10 +257,12 @@ nonisolated extension AppCopy {
         return CopyString(kind: .value, text: day.noon(in: walkZone).formatted(format))
     }
 
-    /// The zone walk days are formatted in (#249 A13): the region's whose
-    /// days they are. `RegionCatalog.assumed` until PR 3 threads the active
-    /// region through.
-    static var walkZone: TimeZone { RegionCatalog.assumed.timeZone }
+    /// The zone a walk day key is formatted in (#249 A13). A key is already
+    /// a day in its region's zone (`WalkedDayKey(date:in:)` made it there);
+    /// formatting takes its noon and shows it in this same zone, so any zone
+    /// reads the key's own date and weekday. UTC has no daylight saving, so
+    /// no region's zone is assumed for it.
+    static let walkZone = TimeZone(identifier: "UTC")!
 
     static var walkDateStyle: Date.FormatStyle {
         Date.FormatStyle(

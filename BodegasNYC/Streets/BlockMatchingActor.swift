@@ -10,8 +10,11 @@ import Synchronization
 ///
 /// Every pass reads history once and routes each leg to the region whose
 /// bounds hold both its fixes (`WalkedBlockStore.plan(for:)`), saving every
-/// region's rows in one `save()`. The screens read one region, `region`
-/// (`RegionCatalog.assumed` until PR 3 picks an active one).
+/// region's rows in one `save()`. The screens read the active region
+/// (`ActiveRegion`) through the `regionID:` reads in
+/// `BlockMatchingActor+Regions.swift`; every result carries its region, and
+/// a summary its store's `runsVersion`, so the view model never mixes two
+/// regions' results (eng A4).
 ///
 /// Clear History deletes raw history and bumps `generation` from the main
 /// actor at once (eng R9), then queues `clearCache()`. A pass checks the
@@ -44,11 +47,12 @@ actor BlockMatchingActor {
         case failed(String)
     }
 
-    private let container: ModelContainer
+    let container: ModelContainer
     /// Every region this actor matches (#249).
     nonisolated let catalog: RegionCatalog
-    /// The region the screens read: `catchUp`, `history` and the rest
-    /// answer for it. Always matched; the others only when they have work.
+    /// The catalog's first region (New York City): matched on every pass,
+    /// the others only when they have work. The reads without a region id
+    /// (`catchUp()`, `history()`, `areaMask`) answer for it.
     nonisolated let region: Region
     private let loadGrid: @Sendable (Region) throws -> StreetGrid
     private let onGridLoadFailure: @Sendable (Error) -> Void
@@ -57,15 +61,17 @@ actor BlockMatchingActor {
     private let generationLock = Mutex(0)
     /// Each region's grid load, once per process, success or failure.
     private var gridLoads: [Int: Result<StreetGrid, Error>] = [:]
-    private var stores: [Int: WalkedBlockStore] = [:]
+    var stores: [Int: WalkedBlockStore] = [:]
     /// Which areas have streets in each grid cell (#213 PR 2, eng R6), per
     /// region, built once when its grid loads.
-    private var areaMasks: [Int: AreaCellMask] = [:]
+    var areaMasks: [Int: AreaCellMask] = [:]
     /// The last queued job: each new one waits for it, so passes and clears
     /// run strictly in the order they were asked for.
     private var tail: Task<Void, Never>?
-    /// Rewind's day-ordered blocks for the last history version read (#220).
-    private var rewindPrefix: WalkRewindPrefix?
+    /// Rewind's day-ordered blocks for the last history version read (#220),
+    /// per region: each region's store counts its own versions, so a prefix
+    /// is identified by (region, version), never the version alone (A4).
+    var rewindPrefixes: [Int: WalkRewindPrefix] = [:]
     /// The regions whose history this launch has scanned once for a fix in
     /// their bounds (`WalkedBlockStore.hasWork`).
     private var scannedRegions = Set<Int>()
@@ -73,8 +79,7 @@ actor BlockMatchingActor {
     private(set) var historyScans = 0
 
     /// - Parameters:
-    ///   - catalog: the regions to match; `region` is the assumed one when
-    ///     the catalog holds it, else its first.
+    ///   - catalog: the regions to match; `region` is its first.
     ///   - onGridLoadFailure: `assertionFailure` by default, so a broken
     ///     bundle stops a DEBUG run; Release carries on without blocks.
     init(
@@ -90,7 +95,7 @@ actor BlockMatchingActor {
     ) {
         precondition(!catalog.regions.isEmpty, "a catalog with no region")
         self.catalog = catalog
-        region = catalog.region(id: RegionCatalog.assumed.id) ?? catalog.regions[0]
+        region = catalog.firstRun
         self.willCommit = willCommit
         self.container = container
         self.activityProvider = activityProvider
@@ -190,9 +195,7 @@ actor BlockMatchingActor {
     /// One day's walked runs for its map, built here, off the main actor
     /// (eng A5). Empty when the day has none or the history is unavailable.
     func dayRuns(_ day: WalkedDayKey) async -> [WalkedRun] {
-        await enqueue { actor in
-            (try? actor.prepareStore(regionID: actor.region.id)?.dayRuns(day)) ?? []
-        }
+        await dayRuns(day, regionID: region.id)
     }
 
     /// Rewind's layer for `day` (#220), built here, off the main actor, from
@@ -202,14 +205,7 @@ actor BlockMatchingActor {
     /// only when the history version moves (eng E1). Empty when the history
     /// is unavailable.
     func rewindRuns(through day: WalkedDayKey, liveIDs: Set<UInt32>? = nil) async -> WalkRewindLayer {
-        await enqueue { actor in
-            guard let store = actor.prepareStore(regionID: actor.region.id),
-                  let history = try? store.history() else { return .empty(day) }
-            if actor.rewindPrefix?.version != history.version {
-                actor.rewindPrefix = WalkRewindPrefix(history: history)
-            }
-            return actor.rewindPrefix?.layer(through: day, liveIDs: liveIDs, grid: store.grid) ?? .empty(day)
-        }
+        await rewindRuns(through: day, liveIDs: liveIDs, regionID: region.id)
     }
 
     /// The Recap tab's layers for `month` of `history` (#221 eng E4), in one
@@ -219,26 +215,16 @@ actor BlockMatchingActor {
     /// was given, so its counts and its blocks agree. `nil` when the street
     /// data is unavailable.
     func recapLayers(month: WalkRecapMonth, history: WalkedHistory) async -> WalkRecapLayers? {
-        await enqueue { actor in
-            guard let grid = actor.prepareStore(regionID: actor.region.id)?.grid else { return nil }
-            if actor.rewindPrefix?.version != history.version {
-                actor.rewindPrefix = WalkRewindPrefix(history: history)
-            }
-            guard let prefix = actor.rewindPrefix else { return nil }
-            return WalkRecapLayers.make(month: month, prefix: prefix, grid: grid)
-        }
+        await recapLayers(month: month, history: history, regionID: region.id)
     }
 
     /// The runs for a shared walk's blocks (#177), built here, off the main
     /// actor, from the street grid. Empty when the grid is unavailable.
     func runs(for ids: Set<UInt32>) async -> [WalkedRun] {
-        await enqueue { actor in
-            guard let grid = actor.prepareStore(regionID: actor.region.id)?.grid else { return [] }
-            return WalkedOverlay.runs(walkedIDs: ids, grid: grid)
-        }
+        await runs(for: ids, regionID: region.id)
     }
 
-    private func enqueue<T: Sendable>(_ job: @escaping @Sendable (isolated BlockMatchingActor) async -> T) async -> T {
+    func enqueue<T: Sendable>(_ job: @escaping @Sendable (isolated BlockMatchingActor) async -> T) async -> T {
         let previous = tail
         let task = Task { () -> T in
             await previous?.value
@@ -252,7 +238,7 @@ actor BlockMatchingActor {
     /// behind, then the unmatched fixes take a pass in the same job. A
     /// backfill that throws does not block the summary (A6): the pass goes
     /// on without it, history reports `.failed`, and the next pass retries.
-    private func runPass() async -> Outcome {
+    func runPass() async -> Outcome {
         let startGeneration = generation
         guard let display = prepareStore(regionID: region.id) else { return .unavailable }
         let (others, withheld) = regionsWithWork()
@@ -352,7 +338,7 @@ actor BlockMatchingActor {
     /// The store of the region `regionID`, loading its grid the first time.
     /// `nil` for a region outside the catalog, or when its file did not load
     /// or holds another region (the failure is reported once).
-    private func prepareStore(regionID: Int) -> WalkedBlockStore? {
+    func prepareStore(regionID: Int) -> WalkedBlockStore? {
         if let store = stores[regionID] { return store }
         guard let region = catalog.region(id: regionID) else { return nil }
         if gridLoads[regionID] == nil {

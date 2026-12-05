@@ -116,6 +116,14 @@ struct StreetsWalkedButtonFace: Equatable {
         return AppCopy.YourBlocks.shortPlace(scope, in: region)
     }
 
+    /// The large-content viewer's place (#249 DS1): the full name outside New
+    /// York City ("Lancaster", never "AV"); New York City's label as before
+    /// ("NYC", "MN"), until DS4.6 rebuilds the title in every region.
+    var largeContentPlace: String? {
+        guard let label = scopeLabel, case .progress(.scope(let scope), _) = face else { return nil }
+        return region.id == RegionCatalog.legacyRegionID ? label : AppCopy.YourBlocks.place(scope, in: region)
+    }
+
     /// "3.2%", or "—" while counting; `nil` on a symbol face.
     var percentText: String? {
         guard case .progress(_, let percent) = face else { return nil }

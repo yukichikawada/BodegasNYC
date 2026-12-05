@@ -46,3 +46,20 @@ struct UserLocationRefresh: ViewModifier {
             }
     }
 }
+
+/// The active region's "last location fix" from the browse distances' fix
+/// (#249 eng A1): one fix is asked for at launch when location is already
+/// authorized (never a prompt), and every usable fix after it is handed to
+/// Streets Walked, so the first one supersedes the fallback camera.
+struct ActiveRegionFixes: ViewModifier {
+    let provider: UserLocationProvider
+    let streets: StreetsWalkedViewModel?
+
+    func body(content: Content) -> some View {
+        content
+            .task { if provider.isAuthorized { provider.requestRefresh() } }
+            .onChange(of: provider.coordinate, initial: true) { _, fix in
+                if let fix { streets?.locationFixDidArrive(fix) }
+            }
+    }
+}

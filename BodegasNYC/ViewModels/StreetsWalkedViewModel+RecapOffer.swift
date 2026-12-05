@@ -99,7 +99,7 @@ extension StreetsWalkedViewModel {
     func evaluateRecapOffer() {
         guard recapOffer.isEnabled else { return }
         loadRetiredRecapMonth()
-        recapOffer.finishedMonth = RecapOffer.lastFinishedMonth(now: recapOffer.clock())
+        recapOffer.finishedMonth = RecapOffer.lastFinishedMonth(now: recapOffer.clock(), in: region.timeZone)
     }
 
     /// When a history read starts: the read is fresh for the month that was
@@ -116,7 +116,7 @@ extension StreetsWalkedViewModel {
     func recapHistoryLanded(readStart start: Date) {
         guard recapOffer.isEnabled else { return }
         evaluateRecapOffer()
-        recapOffer.readMonth = RecapOffer.lastFinishedMonth(now: start)
+        recapOffer.readMonth = RecapOffer.lastFinishedMonth(now: start, in: region.timeZone)
     }
 
     /// After a pass with no sheet open: when the last finished month is not
@@ -130,14 +130,17 @@ extension StreetsWalkedViewModel {
         recapOffer.attemptedMonth = month
         let start = recapReadStart()
         let generation = matcher.generation
+        let shown = region.id // the read is that region's, whatever moves meanwhile (A4)
         let outcome: BlockMatchingActor.HistoryOutcome
         if let read = recapOffer.readHistory {
             outcome = await read()
         } else {
-            outcome = await matcher.history()
+            outcome = await matcher.history(regionID: shown)
         }
         guard matcher.generation == generation, case .ready(let history) = outcome else { return true }
-        if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
+        if history.version != regionHistories[shown]?.version || regionHistories[shown] == nil {
+            regionHistories[shown] = history
+        }
         recapHistoryLanded(readStart: start)
         return true
     }
@@ -157,7 +160,8 @@ extension StreetsWalkedViewModel {
     /// The Recap tab showed `month`: opening Recap at the last finished
     /// month yourself retires its card too (design D4).
     func recapMonthShown(_ month: RecapMonth) {
-        guard recapOffer.isEnabled, month == RecapOffer.lastFinishedMonth(now: recapOffer.clock()) else { return }
+        guard recapOffer.isEnabled,
+              month == RecapOffer.lastFinishedMonth(now: recapOffer.clock(), in: region.timeZone) else { return }
         loadRetiredRecapMonth()
         if let retired = recapOffer.retired, retired >= month { return }
         retireRecapMonth(month)

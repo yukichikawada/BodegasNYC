@@ -55,13 +55,16 @@ nonisolated struct WalkedHistory: Sendable, Equatable {
     /// Days up to this one were rebuilt without saved ride evidence (E2).
     var estimatedThroughDay: WalkedDayKey?
     var version: Int
+    /// Estimated days besides `estimatedThroughDay`'s run: a calendar merged
+    /// across regions (#249 design DS2) keeps each region's own.
+    var estimateDays: Set<WalkedDayKey> = []
 
     static let empty = WalkedHistory(days: [], cumulative: [], estimatedThroughDay: nil, version: 0)
 
     var walkedDays: [WalkedDaySummary] { days.filter(\.isWalked) }
 
     func isEstimate(_ day: WalkedDayKey) -> Bool {
-        estimatedThroughDay.map { day <= $0 } ?? false
+        estimatedThroughDay.map { day <= $0 } ?? false || estimateDays.contains(day)
     }
 
     /// The summary for `day`, or `nil` when it has no row.
@@ -119,6 +122,48 @@ nonisolated struct WalkedHistory: Sendable, Equatable {
             cumulative: cumulative,
             estimatedThroughDay: estimatedThroughDay,
             version: version
+        )
+    }
+}
+
+nonisolated extension WalkedHistory {
+    /// Your Walks' one calendar for every region (#249 design DS2): each
+    /// region's days, keyed in that region's own zone, on one list. A day
+    /// walked in two regions adds their blocks, new blocks and metres (block
+    /// ids are per region; the union only counts them, and the two street
+    /// files' ids do not overlap: New York's run 3 to 208,400, TIGER's
+    /// 141,521,579 and up). One history is returned as it is, so a calendar
+    /// with one region is exactly that region's. Only the calendar reads
+    /// it: `cumulative` is left empty, and Progress, Rewind and the recap
+    /// read the active region's own history.
+    static func calendar(merging histories: [WalkedHistory]) -> WalkedHistory? {
+        guard histories.count > 1 else { return histories.first }
+        var byDay: [WalkedDayKey: WalkedDaySummary] = [:]
+        var estimates = Set<WalkedDayKey>()
+        var version = 0
+        for history in histories {
+            version = version &* 31 &+ history.version
+            for summary in history.days {
+                if history.isEstimate(summary.day), summary.isWalked { estimates.insert(summary.day) }
+                guard let kept = byDay[summary.day] else {
+                    byDay[summary.day] = summary
+                    continue
+                }
+                byDay[summary.day] = WalkedDaySummary(
+                    day: summary.day,
+                    walkedIDs: kept.walkedIDs.union(summary.walkedIDs),
+                    newCount: kept.newCount + summary.newCount,
+                    meters: kept.meters + summary.meters,
+                    newIDs: kept.newIDs.union(summary.newIDs)
+                )
+            }
+        }
+        return WalkedHistory(
+            days: byDay.values.sorted { $0.day < $1.day },
+            cumulative: [],
+            estimatedThroughDay: nil,
+            version: version,
+            estimateDays: estimates
         )
     }
 }

@@ -31,28 +31,22 @@ final class StreetsWalkedViewModel {
 
     /// Forwards to the recorder: the sessions are held (intent and Always).
     var isTrackingEnabled: Bool { recorder.isRecording }
-    /// Blocks with at least 6 of 10 tenths walked, by `physicalid`.
-    private(set) var walkedBlockIDs: Set<UInt32> = []
-    /// Walked and total blocks per area, in `region`'s area order.
-    private(set) var areaProgress: [AreaProgress] = []
-    /// The walked blocks chained for drawing (eng R3), with their spatial
-    /// index, built off the main actor.
-    private(set) var walkedRunIndex = WalkedRunIndex.empty
-    var walkedRuns: [WalkedRun] { walkedRunIndex.runs }
-    /// Bumped whenever the runs are replaced: a cheap change signal for the
-    /// map, which redraws only at camera rest (design D10).
-    private(set) var walkedRunsVersion = 0
-    /// The matcher's `runsVersion` last applied; `nil` after a clear.
-    private var appliedRunsVersion: Int?
+    /// Each region's counts, by region id (#249 design DS4.3, eng A4): the
+    /// walked set, the area counts, the runs and the count state live per
+    /// region, and the active region's are what `walkedBlockIDs`,
+    /// `areaProgress`, `countState` and the rest read (`+Regions.swift`).
+    var regionCounts: [Int: RegionCount] = [:]
+    /// The active region, its inputs and its holds (`ActiveRegion`).
+    var regionSelection: RegionSelection
+    /// Bumped whenever the drawn runs are replaced, the active region's own
+    /// or by a switch of region: a cheap change signal for the map, which
+    /// redraws only at camera rest (design D10).
+    var walkedRunsVersion = 0
     /// Whether any raw fix is stored.
     private(set) var hasHistory = false
-    private(set) var countState: CountState = .idle
-    /// A count has saved since launch, so zero walked blocks is a fact, not
-    /// a count in progress (design D8: no "No streets yet." while counting
-    /// with no prior blocks).
-    private(set) var hasCounted = false
-    /// The map button's scope lookup (#213 eng R6, `+MapButton.swift`).
-    var areaMask: AreaCellMask?
+    /// Each region's scope lookup for the map button (#213 eng R6), once
+    /// its grid has loaded (`+MapButton.swift`).
+    var areaMasks: [Int: AreaCellMask] = [:]
     /// Show on Map (eng R11): persisted, on by default, independent of
     /// recording and Clear History.
     var isOverlayVisible: Bool {
@@ -61,7 +55,7 @@ final class StreetsWalkedViewModel {
     /// The last match or count failure, or a failed Precise ask. Logged,
     /// never shown as text (design DS1 removed the banner; DESIGN.md: no raw
     /// error strings): Your Blocks shows a failed first count.
-    private(set) var lastMatchError: String? {
+    var lastMatchError: String? {
         didSet {
             if let lastMatchError {
                 WalkRecorder.logger.error("match: \(lastMatchError, privacy: .public)")
@@ -105,9 +99,10 @@ final class StreetsWalkedViewModel {
     @ObservationIgnored let telemetry: Telemetry // walk_started/stopped (#147)
     let matcher: BlockMatchingActor
     /// Your Walks (#170, `StreetsWalkedViewModel+YourWalks.swift`): the last
-    /// history read, whether the first read failed, and whether the sheet
-    /// is open (history is read after every pass only then).
-    var walksHistory: WalkedHistory?
+    /// history read per region (#249: `walksHistory` is the active one's,
+    /// the calendar reads them all), whether the first read failed, and
+    /// whether the sheet is open (history is read after every pass only then).
+    var regionHistories: [Int: WalkedHistory] = [:]
     var walksHistoryFailed = false
     var isYourWalksOpen = false
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
@@ -162,7 +157,14 @@ final class StreetsWalkedViewModel {
         self.userDefaults = userDefaults
         self.recorder = recorder
         self.motion = motion
-        self.matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
+        let matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
+        self.matcher = matcher
+        regionSelection = RegionSelection(
+            inputs: ActiveRegion.Inputs(
+                lastActiveID: RegionCatalog.lastActiveRegionID(in: userDefaults)
+            ),
+            catalog: matcher.catalog
+        )
         self.historyTransfer = historyTransfer ?? WalkHistoryTransfer(container: modelContainer)
         isOverlayVisible = userDefaults.object(forKey: Self.overlayVisibleDefaultsKey) as? Bool ?? true
         motionAuthorization = motion.authorization
@@ -248,19 +250,17 @@ final class StreetsWalkedViewModel {
         try modelContext.save()
         matcher.invalidate()
         let outcome = await matcher.clearCache()
-        walkedBlockIDs = []
-        walkedRunIndex = .empty
+        for id in regionCounts.keys { regionCounts[id]?.clearWalked() } // every region (#249)
         walkedRunsVersion += 1
-        appliedRunsVersion = nil
-        areaProgress = areaProgress.map { AreaProgress(area: $0.area, walked: 0, total: $0.total) }
+        let first = matcher.region.id // the cache clear answers for it
         if case .updated(let summary, _) = outcome {
-            apply(summary)
-            hasCounted = true
+            apply(summary, to: first)
+            regionCounts[first, default: RegionCount()].hasCounted = true
             // A refresh still running settles the state itself.
-            if countState != .unavailable, !isRefreshing { countState = .ready }
+            if regionCounts[first]?.state != .unavailable, !isRefreshing { regionCounts[first]?.state = .ready }
         } else if case .failed(let message) = outcome {
             lastMatchError = message
-            if !hasCounted, countState != .unavailable { countState = .failed }
+            regionCounts[first, default: RegionCount()].failIfUncounted()
         }
         hasHistory = storedPointCount() > 0
         await historyDidClear() // closes Rewind (#220 eng E3)
@@ -317,8 +317,8 @@ final class StreetsWalkedViewModel {
     /// An import saved (#180 design D10): the next count is shown as a first
     /// count ("—", "Finding your walks…"), never as the stale one.
     func importDidSave() {
-        hasCounted = false
-        walksHistory = nil
+        for id in regionCounts.keys { regionCounts[id]?.hasCounted = false }
+        regionHistories = [:]
         walksHistoryFailed = false
         hasHistory = storedPointCount() > 0
     }
@@ -331,48 +331,30 @@ final class StreetsWalkedViewModel {
         refreshTask = nil
     }
 
+    /// One pass, read for the active region and every region already
+    /// loaded (#249 eng A4). Each outcome lands on its own region's counts:
+    /// a first count in one region never blanks another (design DS4.3).
     private func refreshOnce() async {
         let generation = matcher.generation
-        if countState != .unavailable { countState = .counting }
-        var outcome = await matcher.catchUp()
-        if case .failed = outcome, !hasCounted, matcher.generation == generation { // one retry (#113)
+        let shown = region.id
+        if regionCounts[shown]?.state != .unavailable { regionCounts[shown, default: RegionCount()].state = .counting }
+        var outcomes = await matcher.catchUp(showing: shown)
+        if case .failed = outcomes[shown], regionCounts[shown]?.hasCounted != true,
+           matcher.generation == generation { // one retry (#113)
             try? await Task.sleep(for: firstCountRetryDelay)
-            if matcher.generation == generation { outcome = await matcher.catchUp() }
+            if matcher.generation == generation { outcomes = await matcher.catchUp(showing: shown) }
         }
-        await collectAreaMask()
+        await collectAreaMasks()
         // A Clear History that landed meanwhile owns the state now.
         guard matcher.generation == generation else {
-            if countState == .counting { countState = hasCounted ? .ready : .idle }
+            regionCounts[shown]?.passDropped()
             return
         }
-        switch outcome {
-        case .updated(let summary, _):
-            apply(summary)
-            hasCounted = true
-            countState = .ready
-        case .unavailable:
-            countState = .unavailable
-        case .cancelled:
-            countState = hasCounted ? .ready : .idle
-        case .failed(let message):
-            lastMatchError = message
-            countState = hasCounted ? .ready : .failed
-        }
+        for (id, outcome) in outcomes { land(outcome, on: id) }
+        if outcomes[shown] == nil { regionCounts[shown]?.passDropped() }
+        // The region changed during the pass and its count is not in it.
+        if outcomes[region.id] == nil { refreshQueued = true }
         await readWalksHistoryAfterPass() // Your Walks, Rewind (#220)
-    }
-
-    /// Publishes a summary only when its runs changed: the matcher's
-    /// `runsVersion` (an integer compare on the main actor, never the arrays)
-    /// moves exactly when they do, and the walked set and counts move with
-    /// them. A catch-up that found nothing new writes no state, so the map's
-    /// content is not touched (R3 device check).
-    private func apply(_ summary: WalkedSummary) {
-        guard summary.runsVersion != appliedRunsVersion else { return }
-        appliedRunsVersion = summary.runsVersion
-        walkedBlockIDs = summary.walkedIDs
-        walkedRunIndex = summary.runIndex
-        walkedRunsVersion += 1
-        areaProgress = summary.progress
     }
 
     private func storedPointCount() -> Int {
@@ -384,6 +366,7 @@ final class StreetsWalkedViewModel {
     /// cards update while walking.
     private func pointsSaved() {
         hasHistory = true
+        if let fix = recorder.lastSavedCoordinate { locationFixDidArrive(fix) } // #249 active region
         if isSceneActive { scheduleRefresh() }
     }
 }

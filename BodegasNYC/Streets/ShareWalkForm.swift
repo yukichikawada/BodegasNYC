@@ -4,7 +4,7 @@ import Foundation
 /// it is tested without a view: the dates, the walk they hold, and whether
 /// the picture on show is the one for them.
 ///
-/// Dates are New York walk days from the first walked day through today;
+/// Dates are the region's walk days from the first walked day through today;
 /// moving From past To drags To along. A picture is made for one request
 /// (the dates and the history's version) and freezes its `SharedWalk`;
 /// Share is enabled only while the picture shown is for the current
@@ -39,6 +39,8 @@ struct ShareWalkForm {
     static let maxBlocks = 5_000
 
     private(set) var history: WalkedHistory
+    /// The region the history is (#249): held for the form's life (DS4.4).
+    let regionID: Int
     let today: WalkedDayKey
     private(set) var start: WalkedDayKey
     private(set) var end: WalkedDayKey
@@ -57,14 +59,20 @@ struct ShareWalkForm {
     /// Preset to `day` (a walked day, or Your Walks' most recent one),
     /// clamped into the allowed days. `nil` when the history has no walked
     /// day, so there is nothing to share.
-    init?(history: WalkedHistory, preset day: WalkedDayKey, today: WalkedDayKey) {
+    init?(
+        history: WalkedHistory,
+        preset day: WalkedDayKey,
+        today: WalkedDayKey,
+        regionID: Int = RegionCatalog.legacyRegionID
+    ) {
         guard let first = history.walkedDays.first?.day else { return nil }
         self.history = history
+        self.regionID = regionID
         self.today = max(today, first)
         let preset = min(max(day, first), self.today)
         start = preset
         end = preset
-        walk = history.shareSummary(from: preset, to: preset)
+        walk = history.shareSummary(from: preset, to: preset, regionID: regionID)
         link = Self.link(for: walk)
     }
 
@@ -177,7 +185,7 @@ struct ShareWalkForm {
     }
 
     private mutating func recompute() {
-        walk = history.shareSummary(from: start, to: end)
+        walk = history.shareSummary(from: start, to: end, regionID: regionID)
         link = Self.link(for: walk)
     }
 

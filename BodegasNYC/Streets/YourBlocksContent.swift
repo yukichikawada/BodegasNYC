@@ -37,6 +37,12 @@ struct YourBlocksContent: Equatable {
 
         var id: Int { Int(area?.code ?? 0) }
 
+        /// "yourBlocks.row.<code>" in New York City, as before regions;
+        /// "yourBlocks.row.<region>.<code>" in any other (#249).
+        var accessibilityIdentifier: String {
+            region.id == RegionCatalog.legacyRegionID ? "yourBlocks.row.\(id)" : "yourBlocks.row.\(region.id).\(id)"
+        }
+
         var name: String { AppCopy.YourBlocks.place(area, in: region) }
 
         /// "4.4%", "<0.1%", "10%", or "—" while counting (#213 format).
@@ -50,10 +56,20 @@ struct YourBlocksContent: Equatable {
         }
     }
 
+    /// The active region's phase, total and areas (`regions`' first unless
+    /// outside every region).
     var phase: Phase
     var citywide: Row
     /// In the region's area order (`Region.areas`).
     var areas: [Row]
+    /// What the sheet lists, one section each (#249 design DS4.2): the
+    /// active region first, even at zero, then every other region with
+    /// walked blocks. Outside every region (DS3) the active region is listed
+    /// only when it has walked blocks.
+    var regions: [YourBlocksRegion]
+    /// "Blocks aren't counted here yet. Your walks are still saved." opens
+    /// the sheet (design DS3).
+    var isOutside: Bool
     var motionRow: MotionRow
     /// What pauses recording, if anything (#123 design DS3); the status
     /// section reads it (`status`), and it drops the zero line.
@@ -62,8 +78,9 @@ struct YourBlocksContent: Equatable {
     var status: YourBlocksStatus
 
     /// "Walk somewhere. This fills in on its own." under a zero count, but
-    /// not while paused: walking would not fill anything in (DS3).
-    var showsZeroLine: Bool { phase == .zero && pausedProblem == nil }
+    /// not while paused (DS3), nor outside every region (#249 DS3): walking
+    /// would not fill anything in.
+    var showsZeroLine: Bool { phase == .zero && pausedProblem == nil && !isOutside }
 
     init(
         countState: StreetsWalkedViewModel.CountState,
@@ -72,24 +89,19 @@ struct YourBlocksContent: Equatable {
         progress: [AreaProgress],
         isRecording: Bool,
         pausedProblem: RecorderProblem? = nil,
-        motion: MotionAuthorization
+        motion: MotionAuthorization,
+        otherRegions: [YourBlocksRegion] = [],
+        isOutside: Bool = false
     ) {
-        let phase = Self.phase(countState: countState, hasCounted: hasCounted, progress: progress)
-        self.phase = phase
-        let byArea = Dictionary(progress.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
-        let showsValues = phase == .zero || phase == .counted
-        areas = region.areas.map { area in
-            let entry = showsValues ? byArea[area] : nil
-            return Row(area: area, region: region, walked: entry?.walked, total: entry?.total)
-        }
-        citywide = showsValues
-            ? Row(
-                area: nil,
-                region: region,
-                walked: progress.reduce(0) { $0 + $1.walked },
-                total: progress.reduce(0) { $0 + $1.total }
-            )
-            : Row(area: nil, region: region)
+        let active = YourBlocksRegion(
+            region: region, countState: countState, hasCounted: hasCounted, progress: progress
+        )
+        phase = active.phase
+        areas = active.areas
+        citywide = active.citywide
+        let listsActive = !isOutside || progress.contains { $0.walked > 0 }
+        regions = (listsActive ? [active] : []) + otherRegions
+        self.isOutside = isOutside
         motionRow = Self.motionRow(authorization: motion, isRecording: isRecording)
         self.pausedProblem = pausedProblem
         isMotionDenied = motion == .denied
@@ -120,6 +132,45 @@ struct YourBlocksContent: Equatable {
         case .denied: return .openSettings
         case .authorized, .unavailable: return .hidden
         }
+    }
+}
+
+/// One region's section of Your Blocks (#249 design DS4.1 to DS4.3): its own
+/// phase, so a first count in one region shows "—" while another's numbers
+/// stay, and a failure in one does not blank the other. A region with one
+/// area (Lancaster) is its total row only; New York City adds its boroughs.
+struct YourBlocksRegion: Equatable, Identifiable {
+    var region: Region
+    var phase: YourBlocksContent.Phase
+    var citywide: YourBlocksContent.Row
+    /// In the region's area order; empty for a region with one area.
+    var areas: [YourBlocksContent.Row]
+
+    var id: Int { region.id }
+
+    init(
+        region: Region,
+        countState: StreetsWalkedViewModel.CountState,
+        hasCounted: Bool,
+        progress: [AreaProgress]
+    ) {
+        self.region = region
+        let phase = YourBlocksContent.phase(countState: countState, hasCounted: hasCounted, progress: progress)
+        self.phase = phase
+        let byArea = Dictionary(progress.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
+        let showsValues = phase == .zero || phase == .counted
+        areas = region.areas.count < 2 ? [] : region.areas.map { area in
+            let entry = showsValues ? byArea[area] : nil
+            return YourBlocksContent.Row(area: area, region: region, walked: entry?.walked, total: entry?.total)
+        }
+        citywide = showsValues
+            ? YourBlocksContent.Row(
+                area: nil,
+                region: region,
+                walked: progress.reduce(0) { $0 + $1.walked },
+                total: progress.reduce(0) { $0 + $1.total }
+            )
+            : YourBlocksContent.Row(area: nil, region: region)
     }
 }
 
