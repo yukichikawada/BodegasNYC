@@ -95,14 +95,16 @@ struct ShareSheetPresenter: UIViewControllerRepresentable {
     /// then the link, all made from the picture's own frozen walk, so what
     /// the link opens is what the picture shows. `nil` when no link can be
     /// made: then nothing is shared (never the picture without its link,
-    /// never the link alone).
+    /// never the link alone). A walk outside New York City carries no link
+    /// until #249 PR 3b: the picture and the text only.
     static func items(for picture: SharedWalkPicture) -> [Any]? {
-        guard let link = ShareWalkForm.link(for: picture.walk) else { return nil }
-        return [
+        let picked: [Any] = [
             SharedWalkImageItem(image: picture.image, title: AppCopy.sharedWalkLinkTitle(picture.walk).text),
-            AppCopy.sharedWalkText(picture.walk).text,
-            link
+            AppCopy.sharedWalkText(picture.walk).text
         ]
+        guard ShareWalkForm.carriesLink(picture.walk) else { return picked } // #249 PR 3b: version 2 links
+        guard let link = ShareWalkForm.link(for: picture.walk) else { return nil }
+        return picked + [link]
     }
 
     final class Coordinator {

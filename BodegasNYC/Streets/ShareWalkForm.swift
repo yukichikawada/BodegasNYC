@@ -86,7 +86,7 @@ struct ShareWalkForm {
     var phase: Phase {
         if walk.blockIDs.isEmpty { return .noBlocks }
         // Over 5,000 blocks, or a link past 2,000 characters (#177 PR 2).
-        if walk.blockCount > Self.maxBlocks || link == nil { return .tooManyBlocks }
+        if walk.blockCount > Self.maxBlocks || (link == nil && Self.carriesLink(walk)) { return .tooManyBlocks }
         if pictureRequest == request, picture != nil { return .ready }
         if failedRequest == request { return .failed }
         return .making
@@ -189,10 +189,19 @@ struct ShareWalkForm {
         link = Self.link(for: walk)
     }
 
-    /// The link for `walk`, `nil` when it has no blocks or encodes
-    /// `.tooLong` (#177 PR 2).
+    /// The link for `walk`, `nil` when it has no blocks, encodes
+    /// `.tooLong` (#177 PR 2), or is walked outside New York City.
     static func link(for walk: SharedWalk) -> URL? {
-        guard case .url(let url) = SharedWalkLink.encode(walk) else { return nil }
+        guard carriesLink(walk), case .url(let url) = SharedWalkLink.encode(walk) else { return nil }
         return url
+    }
+
+    /// Whether a share of `walk` carries a link. #249 PR 3b removes this:
+    /// a version 1 link has no region, so a recipient would read another
+    /// region's block ids against New York City's street file. Until PR 3b
+    /// writes version 2, a walk outside region 1 is shared as the picture
+    /// and its text only (`ShareWalkSheet.consequenceTexts`).
+    static func carriesLink(_ walk: SharedWalk) -> Bool {
+        walk.regionID == RegionCatalog.legacyRegionID
     }
 }

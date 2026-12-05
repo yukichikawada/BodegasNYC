@@ -167,8 +167,13 @@ struct YourWalksContent: Equatable {
         case .noWalkedDay: history?.days.first?.day ?? today
         default: today
         }
+        // Through the last day with a row when it is after today: a calendar
+        // of every region (#249 DS2) can hold a day keyed in another zone
+        // that is already tomorrow here (a New York walk at 5 a.m. Eastern
+        // is still yesterday's 2 a.m. in Lancaster), and it must show.
+        let end = max(today, history?.days.last?.day ?? today)
         months = Self.showsGrid(phase)
-            ? WalkMonth.months(from: min(start, today), through: today, history: history, today: today, layout: layout)
+            ? WalkMonth.months(from: min(start, today), through: end, history: history, today: today, layout: layout)
             : []
         self.isRecording = isRecording
         isRecordingOff = !isRecording && pausedProblem == nil

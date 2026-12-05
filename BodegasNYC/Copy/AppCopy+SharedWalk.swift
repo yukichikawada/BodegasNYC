@@ -120,6 +120,15 @@ nonisolated extension AppCopy {
         return "\(longMonth(first)) \(first.day) to \(longMonth(last)) \(last.day), \(last.year)"
     }
 
+    /// The first consequence line for a walk outside New York City, which
+    /// carries no link until #249 PR 3b (version 2 links): the reviewed
+    /// line with the link left out.
+    static let shareWalkPictureOnlyConsequence = CopyString(
+        kind: .body,
+        text: "This sends a picture of the blocks you walked on these days, the dates, counts and distance. "
+            + "No times of day."
+    )
+
     /// The place a shared walk was walked (#249 design DS4.4), "Lancaster",
     /// leading its dates in the picture, the text, the link's title and the
     /// spoken preview; `nil` for New York City, whose walks read as before
