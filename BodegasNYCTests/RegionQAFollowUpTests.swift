@@ -31,7 +31,8 @@ struct RegionQAFollowUpTests {
     /// refused, and the link decodes to the same walk in region 2, whose every block is in Lancaster's street
     /// file and draws from a fresh loader with no Streets Walked store (eng A5); a New York share's link is
     /// version 1, byte for byte the URL an independent version 1 builder makes, with the same three items;
-    /// both forms show the same three reviewed consequence lines; fails_when=a Lancaster share has no link, a
+    /// the form's first consequence line, in every region, says a picture and a link are sent; fails_when=the
+    /// first line stops naming the link (the picture-only line of PR 3a returning), a Lancaster share has no link, a
     /// version 1 link, or one that decodes to New York or to other blocks, or New York's link gains a region id
     /// or changes a byte; no_claim=the share sheet's own presentation and what Messages does with the link
     /// (owner device check); five real Lancaster blocks in file order stand in for a walk.
@@ -77,7 +78,11 @@ struct RegionQAFollowUpTests {
         #expect(lancasterItems.count == 3 && (lancasterItems.last as? URL) == link)
         let newYorkItems = try #require(ShareSheetPresenter.items(for: SharedWalkPicture(walk: newYork, png: Data(), image: image)))
         #expect(newYorkItems.count == 3 && (newYorkItems.last as? URL) == newYorkLink)
-        #expect(ShareWalkSheet.consequences == [.consequenceWhatGoes, .consequenceStartAndEnd, .consequencePassedOn])
+        let firstLine = try #require(ShareWalkSheet.consequences.first).copy.text
+        #expect(ShareWalkSheet.consequences.count == 3)
+        let reviewed = "This sends a picture and a link with the blocks you walked on these days, "
+            + "the dates, counts and distance. No times of day."
+        #expect(firstLine == reviewed)
     }
 
     // MARK: 2. A walked day after today
