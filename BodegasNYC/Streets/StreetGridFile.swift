@@ -98,38 +98,61 @@ nonisolated struct ParsedStreets {
     }
 
     /// Reads format 3's route section from `start`; returns the offset just
-    /// past it. Every block a route names must be one of the file's
-    /// segments (`unknownRouteBlock`), and the section must fit the file
-    /// (`truncatedRoutes`).
+    /// past it. The section must fit the file (`truncatedRoutes`); route ids
+    /// are distinct (`duplicateRouteID`), names valid UTF-8 (`badRouteName`),
+    /// no route empty (`emptyRoute`); every block a route names is one of the
+    /// file's segments (`unknownRouteBlock`) and a freeway
+    /// (`routeBlockNotFreeway`), in one route once (`blockInTwoRoutes`); and
+    /// every freeway block is in a route (`unroutedFreewayBlock`).
     private mutating func readRoutes(_ raw: UnsafeRawBufferPointer, from start: Int) throws -> Int {
         typealias LoadError = StreetGrid.LoadError
         guard start + 2 <= raw.count else { throw LoadError.truncatedRoutes }
         let count = Int(Self.uint16(raw, start))
-        let known = Set(physicalIDs)
+        var classes: [UInt32: UInt8] = [:]
+        classes.reserveCapacity(physicalIDs.count)
+        for (id, roadClass) in zip(physicalIDs, roadClasses) { classes[id] = roadClass }
+        var ids: Set<UInt16> = []
+        var routed: Set<UInt32> = []
         var offset = start + 2
         routes.reserveCapacity(count)
         for _ in 0 ..< count {
-            guard offset + 3 <= raw.count else { throw LoadError.truncatedRoutes }
-            let id = Self.uint16(raw, offset)
-            let nameLength = Int(raw[offset + 2])
-            offset += 3
-            guard offset + nameLength + 4 <= raw.count else { throw LoadError.truncatedRoutes }
-            let name = String(bytes: raw[offset ..< offset + nameLength], encoding: .utf8) ?? ""
-            offset += nameLength
-            let blockCount = Int(Self.uint32(raw, offset))
-            offset += 4
-            guard offset + blockCount * 4 <= raw.count else { throw LoadError.truncatedRoutes }
-            var blocks: [UInt32] = []
-            blocks.reserveCapacity(blockCount)
-            for index in 0 ..< blockCount {
-                let block = Self.uint32(raw, offset + index * 4)
-                guard known.contains(block) else { throw LoadError.unknownRouteBlock(route: id, block: block) }
-                blocks.append(block)
+            let route = try Self.readRoute(raw, at: &offset)
+            guard ids.insert(route.id).inserted else { throw LoadError.duplicateRouteID(route.id) }
+            guard !route.physicalIDs.isEmpty else { throw LoadError.emptyRoute(route.id) }
+            for block in route.physicalIDs {
+                guard let roadClass = classes[block] else {
+                    throw LoadError.unknownRouteBlock(route: route.id, block: block)
+                }
+                guard roadClass == StreetGrid.freewayClass else {
+                    throw LoadError.routeBlockNotFreeway(route: route.id, block: block)
+                }
+                guard routed.insert(block).inserted else { throw LoadError.blockInTwoRoutes(block: block) }
             }
-            offset += blockCount * 4
-            routes.append(StreetGrid.Route(id: id, name: name, physicalIDs: blocks))
+            routes.append(route)
         }
+        let unrouted = zip(physicalIDs, roadClasses).filter { $1 == StreetGrid.freewayClass && !routed.contains($0) }
+        if let block = unrouted.map(\.0).min() { throw LoadError.unroutedFreewayBlock(block) }
         return offset
+    }
+
+    /// One route record at `offset`, which it moves past the record.
+    private static func readRoute(_ raw: UnsafeRawBufferPointer, at offset: inout Int) throws -> StreetGrid.Route {
+        typealias LoadError = StreetGrid.LoadError
+        guard offset + 3 <= raw.count else { throw LoadError.truncatedRoutes }
+        let id = uint16(raw, offset)
+        let nameLength = Int(raw[offset + 2])
+        offset += 3
+        guard offset + nameLength + 4 <= raw.count else { throw LoadError.truncatedRoutes }
+        guard let name = String(validating: Array(raw[offset ..< offset + nameLength]), as: UTF8.self) else {
+            throw LoadError.badRouteName(id)
+        }
+        offset += nameLength
+        let blockCount = Int(uint32(raw, offset))
+        offset += 4
+        guard offset + blockCount * 4 <= raw.count else { throw LoadError.truncatedRoutes }
+        let blocks = (0 ..< blockCount).map { uint32(raw, offset + $0 * 4) }
+        offset += blockCount * 4
+        return StreetGrid.Route(id: id, name: name, physicalIDs: blocks)
     }
 
     static func uint16(_ raw: UnsafeRawBufferPointer, _ offset: Int) -> UInt16 {

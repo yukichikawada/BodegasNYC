@@ -95,7 +95,11 @@ struct CountyStreetsTests {
     ]
 
     /// Format 2's bytes with version 3 and a route section after the segments, cut short by `truncateBy`.
-    private static func binaryV3(routes: [(id: UInt16, name: String, blocks: [UInt32])], truncateBy: Int = 0) -> Data {
+    private static func binaryV3(
+        routes: [(id: UInt16, name: String, blocks: [UInt32])],
+        segments: [StreetGrid.Segment] = segments,
+        truncateBy: Int = 0
+    ) -> Data {
         var data = F.binaryV2(segments: segments, version: 3)
         func append<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -133,7 +137,7 @@ struct CountyStreetsTests {
             StreetGrid.Route(id: 405, name: "Ünï 405", physicalIDs: [23])
         ])
         #expect(grid.streetBlockCounts == [1: 0, 2: 1] && grid.blockCounts == [1: 1, 2: 2])
-        #expect(try StreetGrid(data: Self.binaryV3(routes: [])).routes.isEmpty)
+        #expect(try StreetGrid(data: Self.binaryV3(routes: [], segments: [Self.segments[0]])).routes.isEmpty)
     }
 
     /// protects=#251 PR A item 4: a route naming a block the file does not hold fails with
@@ -155,8 +159,36 @@ struct CountyStreetsTests {
         let formatTwo = F.binaryV2(segments: Self.segments)
         #expect(Self.error(formatTwo) == nil)
         #expect((try? StreetGrid(data: formatTwo))?.routes == [])
-        let errors: [StreetGrid.LoadError] = [.unknownRouteBlock(route: 5, block: 99), .truncatedRoutes, .countMismatch, .truncated]
+        let errors: [StreetGrid.LoadError] = [
+            .unknownRouteBlock(route: 5, block: 99), .truncatedRoutes, .countMismatch, .truncated,
+            .duplicateRouteID(5), .blockInTwoRoutes(block: 22), .emptyRoute(5),
+            .routeBlockNotFreeway(route: 5, block: 21), .badRouteName(5), .unroutedFreewayBlock(23)
+        ]
         #expect(Set(errors.map { "\($0)" }).count == errors.count)
+    }
+
+    /// protects=QA's finding on #251 PR A: a route section the build could never write fails to load, each with
+    /// its own error: two routes with one id (`duplicateRouteID`), a block twice in one route or once in each of
+    /// two (`blockInTwoRoutes`), a route of 0 blocks (`emptyRoute`), a route naming a street block
+    /// (`routeBlockNotFreeway`), a name that is not UTF-8 (`badRouteName`, where it used to read as ""), and a
+    /// freeway block in no route (`unroutedFreewayBlock`, the build's own guarantee read back); a well-formed
+    /// section still loads (and the shipped file does: `theCountyFileIsRegionTwo…`); fails_when=any of these
+    /// loads, or two of them share an error; no_claim=hand-written bytes, one fault at a time.
+    @Test func malformedRouteSectionsFailToLoad() {
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [22]), (5, "I-5 again", [23])])) == .duplicateRouteID(5))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [22, 22, 23])])) == .blockInTwoRoutes(block: 22))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [22, 23]), (10, "I-10", [22])])) == .blockInTwoRoutes(block: 22))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", []), (10, "I-10", [22, 23])])) == .emptyRoute(5))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [21, 22, 23])])) == .routeBlockNotFreeway(route: 5, block: 21))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [22])])) == .unroutedFreewayBlock(23))
+        #expect(Self.error(Self.binaryV3(routes: [])) == .unroutedFreewayBlock(22))
+
+        // The name "I-5" starts 5 bytes into the section (count, id, length); 0xFF is never UTF-8.
+        var badName = Self.binaryV3(routes: [(5, "I-5", [22, 23])])
+        let sectionStart = badName.count - (2 + 2 + 1 + 3 + 4 + 2 * 4)
+        badName[badName.startIndex + sectionStart + 5] = 0xFF
+        #expect(Self.error(badName) == .badRouteName(5))
+        #expect(Self.error(Self.binaryV3(routes: [(5, "I-5", [22, 23])])) == nil, "control: the same section, well formed")
     }
 
     // MARK: Eligible blocks (eng A1), made-up streets

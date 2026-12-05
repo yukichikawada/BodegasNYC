@@ -35,6 +35,18 @@ nonisolated final class StreetGrid: Sendable {
         case unknownRouteBlock(route: UInt16, block: UInt32)
         /// Format 3: the route section ends before its counts say.
         case truncatedRoutes
+        /// Format 3: two routes share an id.
+        case duplicateRouteID(UInt16)
+        /// Format 3: a block is listed twice, in one route or two.
+        case blockInTwoRoutes(block: UInt32)
+        /// Format 3: a route lists no block.
+        case emptyRoute(UInt16)
+        /// Format 3: a route names a block that is not a freeway.
+        case routeBlockNotFreeway(route: UInt16, block: UInt32)
+        /// Format 3: a route's name is not valid UTF-8.
+        case badRouteName(UInt16)
+        /// Format 3: a freeway block is in no route (the lowest such id).
+        case unroutedFreewayBlock(UInt32)
     }
 
     /// One block as the tests and the binary parser describe it.
