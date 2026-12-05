@@ -32,10 +32,17 @@ nonisolated extension Coordinate {
 
     /// How far this point is from the user's fix (#68), `nil` without a fix.
     /// One helper so a search result row and the detail header compute it the same
-    /// way; the fix's accuracy gates "Around the corner" (design D3).
-    func blockDistance(from fix: UserFix?) -> BlockDistance? {
+    /// way; the fix's accuracy gates "Around the corner" (design D3). The units
+    /// are those of the region the fix is in, never the map's (#249 DS4.5):
+    /// blocks in New York City, miles in Lancaster and outside every region.
+    func blockDistance(from fix: UserFix?, catalog: RegionCatalog = .shipped) -> BlockDistance? {
         guard let fix else { return nil }
-        return BlockDistance(meters: distance(to: fix.coordinate), horizontalAccuracy: fix.horizontalAccuracy)
+        let style = catalog.region(containing: fix.coordinate)?.distanceStyle ?? .miles
+        return BlockDistance(
+            meters: distance(to: fix.coordinate),
+            horizontalAccuracy: fix.horizontalAccuracy,
+            style: style
+        )
     }
 }
 #endif

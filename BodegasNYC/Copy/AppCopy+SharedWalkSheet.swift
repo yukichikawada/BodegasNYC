@@ -76,9 +76,12 @@ nonisolated extension AppCopy {
 
     /// The map's VoiceOver value (design Accessibility): "November 3 to
     /// November 9, 2026, 38 blocks, 6 new to them, 2.1 miles.", then
-    /// "estimate" and "some blocks not shown" when they apply.
+    /// "estimate" and "some blocks not shown" when they apply; the place
+    /// first outside New York City ("Lancaster, November 3, 2026, ...",
+    /// #249 DS4.4), as the sender's picture reads.
     static func sharedWalkMapValue(_ walk: SharedWalk, someNotShown: Bool) -> CopyString {
-        var parts = [sharedWalkSpokenDates(first: walk.firstDay, last: walk.lastDay)]
+        var parts = sharedWalkPlace(walk).map { [$0] } ?? []
+        parts.append(sharedWalkSpokenDates(first: walk.firstDay, last: walk.lastDay))
         parts.append(walkDayBlocks(walk.blockCount).text)
         if walk.newCount > 0 { parts.append(sharedWalkNewToThem(walk.newCount).text) }
         parts.append(walkDayDistance(meters: Double(walk.meters)).text)

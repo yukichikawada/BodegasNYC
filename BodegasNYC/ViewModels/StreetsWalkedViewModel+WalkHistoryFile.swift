@@ -49,6 +49,15 @@ extension StreetsWalkedViewModel {
         !isHistoryFileBusy
     }
 
+    /// Clear History's confirmation title (#249 design DS4.7): "Delete walks
+    /// in every region?" once two regions have walked blocks (the regions
+    /// Your Blocks lists), else the title it has always had. Export First
+    /// stays either way.
+    var clearHistoryConfirmTitle: AppCopy {
+        let walkedRegions = regionCounts.values.filter(\.hasWalkedBlocks).count
+        return walkedRegions >= 2 ? .clearHistoryConfirmTitleEveryRegion : .clearHistoryConfirmTitle
+    }
+
     /// The menu's Import History: with or without history (AC 9), not
     /// while busy (design D7, D13).
     var canImportHistory: Bool {

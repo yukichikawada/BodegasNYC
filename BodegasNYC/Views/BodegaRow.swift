@@ -58,7 +58,8 @@ struct BodegaRow: View {
         AppCopy.distanceValue(.blocks(20)).text,
         AppCopy.distanceValue(.miles(0.6)).text,
         AppCopy.distanceValue(.aroundTheCorner).text,
-        AppCopy.distanceValue(.miles(2450)).text
+        AppCopy.distanceValue(.miles(2450)).text,
+        AppCopy.distanceValue(.underATenthOfAMile).text // #249 DS4.5, narrower than the corner
     ]
 
     private var showsDistanceSlot: Bool { distance != nil || reservesDistanceSlot }

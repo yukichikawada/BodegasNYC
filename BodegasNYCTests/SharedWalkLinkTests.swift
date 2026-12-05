@@ -266,16 +266,18 @@ struct SharedWalkLinkTests {
         )
     }
 
-    /// protects=AC 7's version rule: a version other than `1` is
+    /// protects=AC 7's version rule: a version other than `1` or `2` is
     /// `.needsUpdate`, checked first, whatever follows it (garbage, no end
-    /// letter, past 4,096 characters); fails_when=a version-2 link reads as
-    /// damaged or decodes; no_claim=what a later version will hold.
+    /// letter, past 4,096 characters); fails_when=a version-3 link reads as
+    /// damaged or decodes; no_claim=what a later version will hold. The
+    /// future-version fixtures moved from `2` to `3` with #249 (eng A9),
+    /// which made `2` a real format (`RegionLinkTests`).
     @Test func newerVersionsNeedAnUpdate() {
-        #expect(SharedWalkLink.decode(fragment: "2.abc.w") == .needsUpdate)
-        #expect(SharedWalkLink.decode(fragment: "2.!!!garbage") == .needsUpdate)
+        #expect(SharedWalkLink.decode(fragment: "3.abc.w") == .needsUpdate)
+        #expect(SharedWalkLink.decode(fragment: "3.!!!garbage") == .needsUpdate)
         #expect(SharedWalkLink.decode(fragment: "10." + String(repeating: "A", count: 5_000)) == .needsUpdate)
-        #expect(SharedWalkLink.decode(fragment: SharedWalkLinkTests.fragment(SharedWalkLinkTests.header + [7], version: "2")) == .needsUpdate)
-        let url = URL(string: "https://yukichikawada.github.io/BodegasNYC/walk/#2.zz.w")!
+        #expect(SharedWalkLink.decode(fragment: SharedWalkLinkTests.fragment(SharedWalkLinkTests.header + [7], version: "3")) == .needsUpdate)
+        let url = URL(string: "https://yukichikawada.github.io/BodegasNYC/walk/#3.zz.w")!
         #expect(SharedWalkLink.decode(url) == .needsUpdate)
     }
 

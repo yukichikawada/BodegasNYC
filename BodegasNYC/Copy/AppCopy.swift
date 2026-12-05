@@ -200,6 +200,9 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
     /// it opens a confirmation, the HIG's rule for "…".
     case clearHistoryMenuItem
     case clearHistoryConfirmTitle
+    /// The same confirmation once two regions have walked blocks (#249
+    /// design DS4.7).
+    case clearHistoryConfirmTitleEveryRegion
     /// The cutoff is the confirm tap (design D5, eng R9).
     case clearHistoryConfirmBody
     case deleteHistoryAction
@@ -353,6 +356,7 @@ nonisolated extension AppCopy {
         case .stopRecordingAction: CopyString(kind: .label, text: "Stop Recording")
         case .clearHistoryMenuItem: CopyString(kind: .label, text: "Clear History")
         case .clearHistoryConfirmTitle: CopyString(kind: .title, text: "Delete your walked history?")
+        case .clearHistoryConfirmTitleEveryRegion: CopyString(kind: .title, text: "Delete walks in every region?")
         case .clearHistoryConfirmBody:
             CopyString(kind: .body, text: "Your saved walks and block counts go. This can't be undone.")
         case .deleteHistoryAction: CopyString(kind: .label, text: "Delete History")
@@ -414,28 +418,36 @@ nonisolated extension AppCopy {
 /// test runs them over a fixture set covering every branch.
 nonisolated extension AppCopy {
     /// A result row's trailing value (design D5/D7): "Around the corner",
-    /// "1 block", "2 blocks", "0.6 miles", "1 mile", "2,450 miles".
+    /// "1 block", "2 blocks", "0.6 miles", "1 mile", "2,450 miles", and
+    /// outside New York City "Under 0.1 miles" (#249 DS4.5).
     static func distanceValue(_ distance: BlockDistance) -> CopyString {
         let text = switch distance {
         case .aroundTheCorner: "Around the corner"
         case .blocks(1): "1 block"
         case .blocks(let count): "\(count) blocks"
         case .miles(let miles): milesPhrase(miles)
+        case .underATenthOfAMile: underATenthOfAMile
         }
         return CopyString(kind: .value, text: text)
     }
 
     /// The detail header's line and a row's VoiceOver ending: "Around the
-    /// corner.", "1 block from you.", "0.6 miles from you.".
+    /// corner.", "1 block from you.", "0.6 miles from you.", "Under 0.1 miles
+    /// from you.".
     static func distanceFromYou(_ distance: BlockDistance) -> CopyString {
         let text = switch distance {
         case .aroundTheCorner: "Around the corner."
         case .blocks(1): "1 block from you."
         case .blocks(let count): "\(count) blocks from you."
         case .miles(let miles): "\(milesPhrase(miles)) from you."
+        case .underATenthOfAMile: "\(underATenthOfAMile) from you."
         }
         return CopyString(kind: .body, text: text)
     }
+
+    /// Outside New York City, a distance under 0.05 miles that is not
+    /// "Around the corner" (#249 design DS4.5).
+    private static let underATenthOfAMile = "Under 0.1 miles"
 
     /// "1 mile" when the number reads as exactly one, else "<n> miles".
     private static func milesPhrase(_ miles: Double) -> String {

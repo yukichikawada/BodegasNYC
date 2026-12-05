@@ -105,7 +105,7 @@ extension MapScreenView {
     private func clearHistoryDialog(_ content: some View) -> some View {
         content
             .alert(
-                AppCopy.clearHistoryConfirmTitle.copy.text,
+                (streetsWalkedViewModel?.clearHistoryConfirmTitle ?? .clearHistoryConfirmTitle).copy.text,
                 isPresented: $showingClearConfirmation
             ) {
                 Button(AppCopy.deleteHistoryAction.copy.text, role: .destructive) {

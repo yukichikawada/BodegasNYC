@@ -33,7 +33,8 @@ struct SharedWalkInboxTests {
     }
 
     static let damagedLink = URL(string: "https://yukichikawada.github.io/BodegasNYC/walk/#1.AAAA")!
-    static let newerLink = URL(string: "https://yukichikawada.github.io/BodegasNYC/walk/#2.AAAA.w")!
+    /// A future version: `#3` since #249 made `#2` a real format (eng A9).
+    static let newerLink = URL(string: "https://yukichikawada.github.io/BodegasNYC/walk/#3.AAAA.w")!
 
     // MARK: Inbox
 

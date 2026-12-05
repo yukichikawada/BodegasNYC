@@ -2,8 +2,8 @@
 //  RegionQAFollowUpTests.swift
 //  BodegasNYCTests
 //
-//  QA's four items on #249 PR 3a: a share outside New York City carries no
-//  link until PR 3b writes version 2, a calendar day after "today" still
+//  QA's four items on #249 PR 3a: a share outside New York City carries a
+//  link (version 2 since PR 3b), a calendar day after "today" still
 //  shows, block ids never collide between the bundled regions, and walk day
 //  keys format as their own date in every formatter that uses `walkZone`.
 //
@@ -25,44 +25,59 @@ struct RegionQAFollowUpTests {
         )
     }
 
-    // MARK: 1. No link outside New York City until PR 3b
+    // MARK: 1. A link in every region (#249 PR 3b replaced PR 3a's picture-only share)
 
-    /// protects=a Lancaster share is the picture and its text only (no link a recipient would read against
-    /// New York's street file), its form is not refused as "too many blocks", and its first consequence line
-    /// names no link; a New York share keeps exactly version 1's link and its three items; fails_when=a
-    /// Lancaster share carries a version 1 link, is disabled, or a New York share loses or changes its link;
-    /// no_claim=version 2 links (#249 PR 3b removes this rule) and the share sheet's own presentation.
-    @Test func aLancasterShareHasNoLinkAndANewYorkShareKeepsItsLink() throws {
-        let lancaster = Self.walk(regionID: 2)
-        let newYork = Self.walk(regionID: 1)
-        #expect(ShareWalkForm.link(for: lancaster) == nil && !ShareWalkForm.carriesLink(lancaster))
-        guard case .url(let encoded) = SharedWalkLink.encode(newYork) else {
-            Issue.record("the New York walk encodes")
+    /// protects=a Lancaster share carries a version 2 link (`#2.`) as its third share item, the form is not
+    /// refused, and the link decodes to the same walk in region 2, whose every block is in Lancaster's street
+    /// file and draws from a fresh loader with no Streets Walked store (eng A5); a New York share's link is
+    /// version 1, byte for byte the URL an independent version 1 builder makes, with the same three items;
+    /// both forms show the same three reviewed consequence lines; fails_when=a Lancaster share has no link, a
+    /// version 1 link, or one that decodes to New York or to other blocks, or New York's link gains a region id
+    /// or changes a byte; no_claim=the share sheet's own presentation and what Messages does with the link
+    /// (owner device check); five real Lancaster blocks in file order stand in for a walk.
+    @Test func aLancasterShareHasAVersion2LinkAndANewYorkLinkIsUnchanged() async throws {
+        let lancasterGrid = try StreetGridLoader.shared.grid(for: Region.lancaster.id)
+        let ids = Set((0 ..< 5).map { lancasterGrid.physicalIDs[$0] })
+        let lancaster = SharedWalk(
+            firstDay: WalkedDayKey(value: 20261103), lastDay: WalkedDayKey(value: 20261109), blockIDs: ids,
+            meters: 400, newCount: 1, isEstimate: false, regionID: Region.lancaster.id
+        )
+        let link = try #require(ShareWalkForm.link(for: lancaster))
+        #expect(link.absoluteString.hasPrefix(SharedWalkLink.base + "#2."))
+        #expect(SharedWalkLink.decode(link) == .walk(lancaster))
+        let drawing = await SharedWalkDrawing.load(lancaster, loader: StreetGridLoader())
+        guard case .ready(let runs, let known) = drawing else {
+            Issue.record("the Lancaster link did not draw: \(drawing)")
             return
         }
-        #expect(ShareWalkForm.link(for: newYork) == encoded && encoded.absoluteString.contains("#1."))
+        #expect(known == 5 && !runs.isEmpty)
+
+        let newYork = Self.walk(regionID: 1)
+        let newYorkLink = try #require(ShareWalkForm.link(for: newYork))
+        var varints: [UInt8] = []
+        for value: UInt32 in [20261103, 6, 400, 1, 0, 2, 100, 105] {
+            SharedWalkLink.appendVarint(value, to: &varints)
+        }
+        let deflated = try #require((Data(varints) as NSData).compressed(using: .zlib) as Data)
+        let expected = SharedWalkLink.base + "#1." + SharedWalkLink.base64URL(deflated) + ".w"
+        #expect(newYorkLink.absoluteString == expected)
 
         let history = WalkedHistory(
-            days: [WalkedDaySummary(day: WalkedDayKey(value: 20261103), walkedIDs: [100], newCount: 1, meters: 90)],
+            days: [WalkedDaySummary(day: WalkedDayKey(value: 20261103), walkedIDs: ids, newCount: 1, meters: 90)],
             cumulative: [], estimatedThroughDay: nil, version: 1
         )
         let form = try #require(ShareWalkForm(
             history: history, preset: WalkedDayKey(value: 20261103), today: WalkedDayKey(value: 20261104), regionID: 2
         ))
-        #expect(form.link == nil && form.phase == .making && form.disabledReason == nil)
+        #expect(form.link?.absoluteString.hasPrefix(SharedWalkLink.base + "#2.") == true)
+        #expect(form.phase == .making && form.disabledReason == nil)
 
         let image = UIImage()
         let lancasterItems = try #require(ShareSheetPresenter.items(for: SharedWalkPicture(walk: lancaster, png: Data(), image: image)))
-        #expect(lancasterItems.count == 2 && !lancasterItems.contains { $0 is URL })
+        #expect(lancasterItems.count == 3 && (lancasterItems.last as? URL) == link)
         let newYorkItems = try #require(ShareSheetPresenter.items(for: SharedWalkPicture(walk: newYork, png: Data(), image: image)))
-        #expect(newYorkItems.count == 3 && (newYorkItems.last as? URL) == encoded)
-
-        let lines = ShareWalkSheet.consequenceTexts(lancaster)
-        #expect(lines.first == AppCopy.shareWalkPictureOnlyConsequence.text && !lines[0].contains("link"))
-        #expect(ShareWalkSheet.consequenceTexts(newYork) == ShareWalkSheet.consequences.map(\.copy.text))
-        for rule in VoiceRule.allCases {
-            #expect(rule.passes(AppCopy.shareWalkPictureOnlyConsequence), "\(rule)")
-        }
+        #expect(newYorkItems.count == 3 && (newYorkItems.last as? URL) == newYorkLink)
+        #expect(ShareWalkSheet.consequences == [.consequenceWhatGoes, .consequenceStartAndEnd, .consequencePassedOn])
     }
 
     // MARK: 2. A walked day after today

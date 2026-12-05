@@ -344,7 +344,7 @@ struct AppCopyVoiceTests {
     static let distanceFixtures: [BlockDistance] = [
         .aroundTheCorner, .blocks(1), .blocks(2), .blocks(10), .blocks(20),
         .miles(0.55), .miles(1.0), .miles(1.0253), .miles(1.25), .miles(1.5), .miles(2.0), .miles(2.75),
-        .miles(12.4), .miles(2450)
+        .miles(12.4), .miles(2450), .underATenthOfAMile
     ]
 
     @Test(arguments: VoiceRule.allCases)

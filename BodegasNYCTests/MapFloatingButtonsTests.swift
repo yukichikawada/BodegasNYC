@@ -352,15 +352,15 @@ struct MapFloatingButtonsTests {
     }
 
     /// protects=VoiceOver (design review): the progress face reads label "Your Blocks", value "Brooklyn, 3.2
-    /// percent" ("counting" for "—", ", Recording paused" while paused), hint "Shows blocks walked in each
-    /// borough."; the intro face reads "Streets Walked" with "Explains how recording works."; fails_when=VoiceOver
+    /// percent" ("counting" for "—", ", Recording paused" while paused), hint "Shows your block counts." (#249
+    /// DS4.6, in every region); the intro face reads "Streets Walked" with "Explains how recording works."; fails_when=VoiceOver
     /// hears "BK", "3.2%", "—", or a symbol name, or the hint names the wrong destination; no_claim=the order
     /// VoiceOver visits the map in (live QA), that no announcement fires on a scope change (no code posts one).
     @Test func voiceOverStrings() {
         let progress = Self.face(history: true, .recording, .ready)
         #expect(progress.accessibilityLabel == "Your Blocks")
         #expect(progress.accessibilityValue == "Brooklyn, 3.2 percent")
-        #expect(progress.accessibilityHint == "Shows blocks walked in each borough.")
+        #expect(progress.accessibilityHint == "Shows your block counts.")
         let paused = Self.face(history: true, .paused(.denied), .ready, scope: nil, progress: Self.progress([.queens: 4]))
         #expect(paused.accessibilityValue == "New York City, less than 0.1 percent, Recording paused")
         #expect(Self.face(history: true, .off, .counting).accessibilityValue == "Brooklyn, counting")

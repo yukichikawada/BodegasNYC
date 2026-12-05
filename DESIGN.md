@@ -133,6 +133,7 @@ components:
     material: "system Liquid Glass (.glassEffect(.regular.interactive())); label-coloured foreground, no tint, no custom shadow, no outer container"
     text: ".caption2 semibold scope label over .footnote semibold monospacedDigit percentage, 2pt apart, centred; capped at .xxLarge with the large-content viewer (cap exception 2)"
     scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle); AV in Lancaster, California (#249 DS1: Antelope Valley; VoiceOver, the large-content viewer and Your Blocks say Lancaster); outside every region, the last active region's label"
+    streetsWalkedVoiceOver: "label Your Blocks (Streets Walked on the intro face), hint \"Shows your block counts.\" in every region (the intro face keeps \"Explains how recording works.\"); value the full place, the percentage or counting, and Recording paused (\"Brooklyn, 3.2 percent\"); the large-content title the full place and state, never the short label (\"Brooklyn 3.2%\", \"Lancaster —\", \"New York City 3.2%, Recording paused\") (#249 DS4.6)"
     placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
     motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
     hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Rewind first for room, when the three-button stack would leave under 44pt below MapKit's controls (it stays open if it was; the card's close still closes it, #220 spec rule 2); Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
@@ -347,6 +348,12 @@ value so columns do not jitter (not on the detail header's distance sentence: it
 are sentences; labels are Title Case; values (`CopyString.Kind.value`, #68) are short data
 fragments in a data position, 1 to 4 words, no period, not Title Case, never starting lowercase
 ("2 blocks", "Around the corner", "0.6 miles"). Symbols are exempt from the voice test.
+
+**Distance units follow the region of the fix** (#249 AC 14, DS4.5): blocks only when the location fix
+is in New York City; with the fix in Lancaster or outside every region, "Around the corner" under the
+same rule, otherwise miles in the same format ("0.2 miles"), and "Under 0.1 miles" ("Under 0.1 miles
+from you." in VoiceOver and the detail header) for a distance that rounds to "0 miles" without earning
+the corner. Never the map's region and never the pin's.
 
 ## Layout
 
@@ -668,7 +675,7 @@ at every size and never truncating. The distance (`AppCopy.distanceValue`, `.val
 least 8pt between, one line, while the whole row fits on one line; otherwise, and always from
 `.accessibility1` up, it is a third leading line under the address and may wrap (the `ReviewRow`
 idiom). While location is authorized with full accuracy (Precise Location on) the slot is reserved (a hidden placeholder as wide as the
-widest value, "Around the corner" or "2,450 miles", side by side, an empty line stacked) and the value fades in
+widest value, "Around the corner" or "2,450 miles", side by side, an empty line stacked; "Under 0.1 miles" is among the sizing values since #249) and the value fades in
 and out over it with a 0.2s opacity-only `easeOut` (`BrowseMotion.Distance.appearSeconds`); a
 value that changes is not animated. Not authorized: no slot, and the row is name over address.
 VoiceOver reads one element, "Name, address, 2 blocks from you.", with the hint "Shows it on the
@@ -745,7 +752,8 @@ scrolls to its leading edge.
 
 **Your Blocks sheet** (`YourBlocksSheet`, #108 PR 2, D7, D8, D11): opened by the map's floating
 Streets Walked button whenever it shows a percentage or a failed count (`{components.map-floating-buttons}`,
-VoiceOver label "Your Blocks", hint "Shows blocks walked in each borough."; the Streets Walked menu's
+VoiceOver label "Your Blocks", hint "Shows your block counts." in every region (#249 DS4.6; "Shows
+blocks walked in each borough." before); the Streets Walked menu's
 first item until #213 PR 2), and focus returns to that button when it closes; opening it brings the
 counts up to date and loads the street data even with no history. Inset-grouped `List`, inline title
 "Your Blocks", Done, `.medium` and `.large` (`.large` only at accessibility sizes), opaque
@@ -905,7 +913,8 @@ the form; a completed share closes it with no toast; a cancelled one leaves it a
 opens the system share sheet with three items, the picture (link metadata titled "Walk, Nov 3–9,
 2026"), the text "38 blocks, 6 new, 2.1 miles. Nov 3–9, 2026." ("new" left out at zero) and the
 walk's link (PR 2), all three from the picture's frozen walk; no picture means nothing is shared,
-never the link alone;
+never the link alone; outside New York City the link is version 2 (`#2.`, its region first) and the
+three items and three consequence lines are the same (#249 PR 3b; PR 3a's picture-only share is gone);
 `walk_shared` is recorded only when the sheet completes. VoiceOver: the picture is one image, "Map
 of the walk you're sharing.", valued "November 3 to November 9, 2026, 38 blocks, 6 new, 2.1
 miles." with "estimate" when it applies; a failure and a disabled reason are announced; a ready
@@ -935,7 +944,10 @@ version of the app. Update, then tap the link again.", "This link couldn't be op
 send it again."), and for the two update states a second section with one "Update" row in the
 tint that opens the App Store page. VoiceOver: the map is one element, "Map of a shared walk.",
 valued "November 3 to November 9, 2026, 38 blocks, 6 new to them, 2.1 miles." plus "estimate" and
-"some blocks not shown" when they apply; a held sheet posts a screen change so VoiceOver starts at
+"some blocks not shown" when they apply, with the place first outside New York City ("Lancaster,
+November 3, 2026, ...", #249 DS4.4; the subtitle reads "Lancaster · Nov 3, 2026"); a version 2 link
+draws from its own region's street file, so a Lancaster walk shows on a phone that never walked
+there, and a region this version does not know reads as a newer link format (#249 A5); a held sheet posts a screen change so VoiceOver starts at
 the title; escape is Done. Nothing is saved and no location is asked for.
 
 **Walk link fallback page** (`docs/walk/index.html`, #177 PR 2): what a phone without the app, or
@@ -1065,7 +1077,8 @@ Settings and choose Import History." (plus "It comes as 2 files. Keep them toget
 each one." when the history comes as parts) and "Export History"; from 0.5 s into an export the
 top bar's gear (`gearshape`, #213 PR 3; `figure.walk` before) pulses (none under Reduce Motion) and VoiceOver hears "Making the file.";
 a failure is the alert "The file didn't come out." with Retry and Cancel; a completed or cancelled
-share shows nothing. Clear History's confirmation is an alert for the same reason and gains a third action, "Export First", between Delete
+share shows nothing. Clear History's confirmation is an alert for the same reason (titled "Delete your walked history?", or
+"Delete walks in every region?" once two regions have walked blocks, #249 DS4.7) and gains a third action, "Export First", between Delete
 History and Cancel: it closes the dialog and opens the export confirmation, never continues to the
 delete, and is hidden while a transfer is busy. Import History… opens the system picker (single
 selection); a `.mybodegas` file opened from Files, AirDrop or Mail reaches the same sheet. The Import
@@ -1350,3 +1363,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-01 | #221 PR 1 Recap tab (eng D1, D2, E1 to E9, E13, E15; design D1, D3, D5, D7, DS1 to DS5, DS7, DS8): Your Walks gains a third segment, Recap, that plays a month of walking: a month row over every month with a walked day, the picture as the recap frame's map only (one renderer for the tab and the video, no SwiftUI `Map`), labels under it as app text and a Play button and slider over the month's N + 1 steps (the start, then each day); play time min(8, N + 1) s; "· 9 that day"; months with no new block are a still; the recap frame is 360 x 640pt over a fixed 216pt band, framed on the month's walking, its count a sixth display-register surface and "My Bodegas" on it the Shared picture's exception, both for exported media only; the new-block mark is the same cyan at double width | One renderer makes "the video shows what the tab played" true by construction; a fixed band keeps the map's shape and leaves room for Stories controls; a second tone on the trail is not allowed (#188), so the mark is shape |
 | 2026-12-01 | #221 PR 3 month-end card (eng E12, E13, E15; design D3, D4, D6, DS6): a `MapBottomCard` content under the streets banner and over "Zoom in to see your blocks.", held back during placement, the first add's whole sequence and Rewind; `play.rectangle` `.secondary`, "October is in." over the month's real numbers, Play Recap and the close; offered for the last finished month with a new block until Play Recap, Close or opening Recap at it, then never again; Play Recap plays the month once its picture is ready (not under VoiceOver, which lands on "Day") | The owner wants the month offered when it ends without a notification; a card that waits until acted on is not lost to a busy open, and a month with no new block has nothing to play |
 | 2026-12-01 | #221 PR 2 recap video (eng D3, E5, E10, E11, E15, E16; design DS1, DS3 items 5 and 6, DS5, DS7, DS8): Share Video on the Recap tab makes the whole month's recap frames as an H.264 `.mp4` (1080 x 1920, 30 fps, no audio, Rec. 709) and hands the file, "Walks, October 2026.mp4", to the system share sheet; four privacy lines above it; a determinate making state with Cancel; the failure line above the button; the app gains the add-only Photos key | The video is the recap's exported medium; the probe found the share sheet offers Save Video (and Save Image) only with the add-only key, while the app itself never asks for Photos |
+| 2026-12-04 | #249 PR 3b regions (spec PR 3 steps 3 to 5; eng A5, A9; design DS4.5 to DS4.7): distances to bodegas follow the region of the location fix, blocks in New York City only; elsewhere "Around the corner" under the same rule, miles in the same format, and "Under 0.1 miles" for what rounds to zero miles; a share outside New York City carries a version 2 link (`#2.`, the region id first) that draws from its region's street file, while New York City's links stay version 1 byte for byte; a region a build does not know reads as a newer format and a version 2 link that does not decode as damaged; the Streets Walked button's hint is "Shows your block counts." in every region and its large-content title the full place and state; Clear History asks "Delete walks in every region?" once two regions have walked blocks | Design review DS4.5 to DS4.7 and eng review A5 and A9, owner accepted all. New Yorkers measure in blocks, nobody else does; a link that names no region would read Lancaster ids against New York's streets |

@@ -116,12 +116,17 @@ struct StreetsWalkedButtonFace: Equatable {
         return AppCopy.YourBlocks.shortPlace(scope, in: region)
     }
 
-    /// The large-content viewer's place (#249 DS1): the full name outside New
-    /// York City ("Lancaster", never "AV"); New York City's label as before
-    /// ("NYC", "MN"), until DS4.6 rebuilds the title in every region.
-    var largeContentPlace: String? {
-        guard let label = scopeLabel, case .progress(.scope(let scope), _) = face else { return nil }
-        return region.id == RegionCatalog.legacyRegionID ? label : AppCopy.YourBlocks.place(scope, in: region)
+    /// The large-content viewer's title (#249 DS1, DS4.6), built from the
+    /// full place and the state, never the short label, in every region:
+    /// "Brooklyn 3.2%", "Lancaster —" while counting, "New York City 3.2%,
+    /// Recording paused" while paused; `nil` on a symbol face (the viewer
+    /// shows the VoiceOver label).
+    var largeContentTitle: String? {
+        guard case .progress(_, let percent) = face else { return nil }
+        let place = AppCopy.YourBlocks.place(scope, in: region)
+        let title = place + " " + (percent.map(AppCopy.percentText) ?? AppCopy.countingPlaceholder)
+        guard pausedProblem != nil else { return title }
+        return title + ", " + AppCopy.YourBlocks.recordingPausedValue.copy.text
     }
 
     /// "3.2%", or "—" while counting; `nil` on a symbol face.
