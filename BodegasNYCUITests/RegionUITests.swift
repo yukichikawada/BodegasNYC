@@ -24,6 +24,11 @@ final class RegionUITests: XCTestCase {
     /// As `RewindUITests.pinnedNow`: today's walk day is November 26.
     private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-27T02:18:00-05:00")!
 
+    /// Recording without a prompt; every fix the app asks for reads 1,500 m
+    /// accurate, so the distances' fix (the simulator's location, which an
+    /// earlier test may have left in New York) never picks the region.
+    private static let recordingArguments = ["-UITestLocationAlways", "-UITestLocationAccuracy", "1500"]
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -37,7 +42,7 @@ final class RegionUITests: XCTestCase {
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
             "-streetsWalked.isTrackingEnabled", recording ? "YES" : "NO",
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
-        ] + (recording ? ["-UITestLocationAlways"] : []) + extraArguments
+        ] + (recording ? Self.recordingArguments : []) + extraArguments
         app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
