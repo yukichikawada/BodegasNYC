@@ -37,7 +37,7 @@ nonisolated extension UITestFixtures {
     static let fixOnRewind: Coordinate? = coordinate(after: fixOnRewindArgument)
 
     /// A walk down the centreline of the first Lancaster block between 80
-    /// and 200 m long, ending an hour before `now`: Lancaster reads "1 of
+    /// and 200 m long, ending three hours before `now`: Lancaster reads "1 of
     /// 8,484 blocks". Empty without `-UITestLancasterWalk` or the file.
     static func lancasterWalkFixture(now: Date) -> [WalkedPointSnapshot] {
         guard seedsLancasterWalk,
@@ -45,7 +45,9 @@ nonisolated extension UITestFixtures {
               let index = (0 ..< grid.segmentCount).first(where: { (80 ... 200).contains(grid.length(of: $0)) })
         else { return [] }
         let walk = centerlineWalk(grid: grid, segment: index)
-        let start = now.addingTimeInterval(-3_600 - (walk.last?.1 ?? 0))
+        // Three hours back, clear of the New York fixtures' walks (an hour
+        // back): interleaved fixes would make every leg cross regions (A2).
+        let start = now.addingTimeInterval(-3 * 3_600 - (walk.last?.1 ?? 0))
         return walk.map { WalkedPointSnapshot(coordinate: $0.0, recordedAt: start.addingTimeInterval($0.1)) }
     }
 
