@@ -268,3 +268,30 @@ nonisolated extension StreetGrid {
         return Match(segment: segment, fraction: fraction, distance: distance, coordinate: projected)
     }
 }
+
+// MARK: - Memory (#251 PR A2)
+
+nonisolated extension StreetGrid {
+    /// The bytes each array holds, count times element stride (a
+    /// dictionary's by its capacity, keys and values only): where a grid's
+    /// memory goes, for `StreetGridMemoryTests`. Not resident bytes: the
+    /// allocator's rounding and the process's other memory are not in it.
+    var memoryBreakdown: [(name: String, bytes: Int)] {
+        func size<T>(_ array: [T]) -> Int { array.count * MemoryLayout<T>.stride }
+        return [
+            ("latitudes", size(latitudes)),
+            ("longitudes", size(longitudes)),
+            ("cumulativeMeters", size(cumulativeMeters)),
+            ("vertexSegment", size(vertexSegment)),
+            ("vertexStarts", size(vertexStarts)),
+            ("physicalIDs", size(physicalIDs)),
+            ("areaCodes", size(areaCodes)),
+            ("roadClasses", size(roadClasses)),
+            ("indexByPhysicalID", indexByPhysicalID.capacity * (MemoryLayout<UInt32>.stride + MemoryLayout<Int32>.stride)),
+            ("cells.starts", size(cells.starts)),
+            ("cells.edges", size(cells.edges)),
+            ("cells.records", size(cells.records)),
+            ("cells.kinds", size(cells.kinds))
+        ]
+    }
+}
