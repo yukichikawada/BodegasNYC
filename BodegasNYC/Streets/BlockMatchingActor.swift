@@ -27,7 +27,11 @@ import Synchronization
 /// cache clear runs after it, here, in order (#113 item 2).
 actor BlockMatchingActor {
     /// Where a test seam runs inside a pass or a cache clear.
-    nonisolated enum CommitPoint: Sendable {
+    nonisolated enum CommitPoint: Sendable, Equatable {
+        /// A chunked rebuild (#251 eng A7) is about to save its rows: 0 the
+        /// updates and deletes, then each chunk of inserts from 1. The
+        /// region's match state is already deleted.
+        case rebuildChunk(Int)
         /// A pass has staged its writes; its generation check comes next.
         case beforeCheck
         /// A pass passed its check; its `save()` comes next.
@@ -58,6 +62,8 @@ actor BlockMatchingActor {
     private let onGridLoadFailure: @Sendable (Error) -> Void
     private let activityProvider: any MotionActivityProviding
     private let willCommit: @Sendable (CommitPoint) throws -> Void
+    /// Inserts per save of a chunked rebuild, for every store (tests).
+    private let rebuildChunkSize: Int
     private let generationLock = Mutex(0)
     /// Each region's grid load, once per process, success or failure.
     private var gridLoads: [Int: Result<StreetGrid, Error>] = [:]
@@ -91,9 +97,11 @@ actor BlockMatchingActor {
         onGridLoadFailure: @escaping @Sendable (Error) -> Void = { error in
             assertionFailure("the street file did not load: \(error)")
         },
-        willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in }
+        willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in },
+        rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize
     ) {
         precondition(!catalog.regions.isEmpty, "a catalog with no region")
+        self.rebuildChunkSize = rebuildChunkSize
         self.catalog = catalog
         region = catalog.firstRun
         self.willCommit = willCommit
@@ -158,7 +166,7 @@ actor BlockMatchingActor {
     func history(regionID: Int) async -> HistoryOutcome {
         await enqueue { actor in
             guard let store = actor.prepareStore(regionID: regionID) else { return .unavailable }
-            guard let history = try? store.history() else { return .failed }
+            guard let history = try? store.history(mode: .walking) else { return .failed }
             return .ready(history)
         }
     }
@@ -353,6 +361,7 @@ actor BlockMatchingActor {
         }
         guard case .success(let grid) = gridLoads[regionID] else { return nil }
         let store = WalkedBlockStore(container: container, grid: grid, region: region)
+        store.rebuildChunkSize = rebuildChunkSize
         stores[regionID] = store
         // Once, with the grid (#213 eng R6): the map button's scope lookup,
         // and whether a coordinate has streets near it (#249 A7), over the

@@ -28,6 +28,10 @@ final class WalkRecorder {
     /// A saved fix at least this far from the last saved one (decision D2:
     /// today's `distanceFilter`, now in code since live updates have none).
     nonisolated static let minimumSpacingMeters: CLLocationDistance = 15
+    /// Above this speed a saved fix is `fastSpacingMeters` from the last
+    /// (#251 eng E2).
+    nonisolated static let fastSpeedMetersPerSecond: CLLocationSpeed = 7
+    nonisolated static let fastSpacingMeters: CLLocationDistance = 45
     nonisolated static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "BodegasNYC",
         category: "WalkRecorder"
@@ -283,7 +287,7 @@ final class WalkRecorder {
 
     private func record(_ location: CLLocation) {
         guard Self.isTrustworthy(location, now: now()),
-              Self.keepsFix(distanceFromLastSaved: lastSaved.map { location.distance(from: $0) })
+              Self.keepsFix(distanceFromLastSaved: lastSaved.map { location.distance(from: $0) }, speed: location.speed)
         else { return }
         modelContext.insert(
             WalkedPoint(
@@ -318,10 +322,16 @@ extension WalkRecorder {
             && abs(location.timestamp.timeIntervalSince(now)) <= 30
     }
 
-    /// Keeps a fix at least 15 m from the last saved one; the first fix
-    /// after launch (`nil`) is always kept.
-    nonisolated static func keepsFix(distanceFromLastSaved distance: CLLocationDistance?) -> Bool {
+    /// Keeps a fix at least 15 m from the last saved one, or 45 m when the
+    /// fix's own `speed` is above 7 m/s (#251 eng E2: one fix per 45 m at
+    /// driving speed, in every region; a negative speed is invalid and
+    /// counts as slow). The first fix after launch (`nil`) is always kept.
+    nonisolated static func keepsFix(
+        distanceFromLastSaved distance: CLLocationDistance?,
+        speed: CLLocationSpeed = -1
+    ) -> Bool {
         guard let distance else { return true }
-        return distance >= minimumSpacingMeters
+        let spacing = speed > fastSpeedMetersPerSecond ? fastSpacingMeters : minimumSpacingMeters
+        return distance >= spacing
     }
 }

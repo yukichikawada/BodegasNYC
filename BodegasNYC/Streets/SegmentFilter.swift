@@ -38,6 +38,23 @@ nonisolated struct SegmentFilter: Sendable, Equatable {
         )
     }
 
+    /// What driving may credit in `region` (#251 eng A1, A5): blocks of
+    /// either class in the areas whose modes include driving; `nil` when
+    /// no area does (New York City), so the region forms no driven leg.
+    static func driving(in region: Region) -> SegmentFilter? {
+        let codes = region.areas.filter { $0.modes.contains(.driving) }.map(\.code)
+        guard !codes.isEmpty else { return nil }
+        return SegmentFilter(areaCodes: codes, roadClasses: [StreetGrid.streetClass, StreetGrid.freewayClass])
+    }
+
+    /// The freeway blocks of `driving(in:)`: what a fast driven sample
+    /// prefers when one is within reach (eng A5). `nil` as `driving(in:)`.
+    static func freeways(in region: Region) -> SegmentFilter? {
+        let codes = region.areas.filter { $0.modes.contains(.driving) }.map(\.code)
+        guard !codes.isEmpty else { return nil }
+        return SegmentFilter(areaCodes: codes, roadClasses: [StreetGrid.freewayClass])
+    }
+
     /// One block's area and class in one value, as `StreetGridCells` keeps
     /// them per block: the area's bit low, the class's bit high. A
     /// code outside 1 to 8 or a class above 7 has no bit, so only `all`

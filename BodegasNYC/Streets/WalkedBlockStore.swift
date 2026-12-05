@@ -41,31 +41,36 @@ nonisolated final class WalkedBlockStore {
     let grid: StreetGrid
     /// The region `grid` is for: its rows, zone and areas.
     let region: Region
-    /// The mode this store matches (#249 E2): walking only in stage 1.
-    let mode = TravelMode.walking
     /// The blocks a walk may snap to (#251 eng A1): street blocks of the
     /// region's walking areas.
     let walkingFilter: SegmentFilter
+    /// The blocks a drive may snap to (#251 eng A1, A5); `nil` for a region
+    /// with no driving area, which forms no driven leg and writes no mode 1
+    /// row. There is no store-wide mode (eng A14): every read and write
+    /// names its mode.
+    let driving: BlockMatcher.DrivingFilters?
+    /// The modes this store writes, in `TravelMode` order.
+    let modes: [TravelMode]
     /// The clock `WalkedEstimate` reads (tests pin it).
     let now: @Sendable () -> Date
-    /// The saved day rows, loaded once for the first `history()` and kept
-    /// current from each saved pass's day delta from then on (eng A3);
-    /// `nil` until then.
-    var days: WalkedDayRows?
+    /// The saved day rows of each mode, loaded once for the first
+    /// `history(mode:)` and kept current from each saved pass's day delta
+    /// from then on (eng A3); `nil` until then.
+    var days: [TravelMode: WalkedDayRows]?
     /// Whether the saved day rows are at `dayIndexVersion`; `nil` until read.
     var isDayIndexCurrent: Bool?
-    /// The history of `days`, until they change.
-    var cachedHistory: WalkedHistory?
+    /// The history of each mode's `days`, until they change.
+    var cachedHistory: [TravelMode: WalkedHistory] = [:]
     /// Advanced whenever the day rows held in memory change.
     var historyVersion = 0
     /// Backfill passes saved so far (tests: a 1.0.0 store backfills once).
     private(set) var backfillCount = 0
     /// The saved masks, read in full once for the first `summary()` and
-    /// mirrored after every successful save from then on; `nil` until then.
-    /// A pass never reads it: an incremental pass merges into the rows it
-    /// fetches, so its cost follows its fixes, not the walked history
-    /// (#113 item 4).
-    private var masks: [UInt32: UInt16]?
+    /// mirrored after every successful save from then on, per mode; `nil`
+    /// until then. A pass never reads it: an incremental pass merges into
+    /// the rows it fetches, so its cost follows its fixes, not the walked
+    /// history (#113 item 4).
+    private var masks: [TravelMode: [UInt32: UInt16]]?
     /// The summary of `masks`, until they change.
     private var cachedSummary: WalkedSummary?
     /// The last summary handed out, which the next one reconciles with.
@@ -82,6 +87,9 @@ nonisolated final class WalkedBlockStore {
     var legacyCopyCount = 0
     /// Runs right before the copy's `save()` (tests make it throw).
     var beforeLegacyCopySave: () throws -> Void = {}
+    /// Inserts per save of a chunked rebuild (#251 eng A7); tests lower it
+    /// so a small history saves in several chunks.
+    var rebuildChunkSize = WalkedBlockStore.rebuildChunkSize
 
     init(
         container: ModelContainer,
@@ -94,71 +102,92 @@ nonisolated final class WalkedBlockStore {
         self.grid = grid
         self.region = region
         walkingFilter = .walking(in: region)
+        driving = BlockMatcher.DrivingFilters(region: region)
+        modes = driving == nil ? [.walking] : [.walking, .driving]
         self.now = now
     }
 
     /// What one region's step staged, mirrored in memory once the pass saves.
     struct Staged {
         let kind: WalkedPassKind
-        let masks: MaskWrite
-        let days: DayWrite
+        let masks: [TravelMode: MaskWrite]
+        let days: [TravelMode: DayWrite]
         let estimatedThroughDay: WalkedDayKey?
     }
 
-    /// Stages this region's share of `plan` (#249 A2, A11): the legs of
-    /// the plan's one history-ordered stream whose two fixes are both in
-    /// this region's bounds, written to this region's rows and state only.
-    /// A rebuild step forms legs over the whole stream, so it selects its
-    /// fixes by bounds, never by `isMatched`.
-    func stage(
-        _ step: RegionStep,
-        of plan: Plan,
-        activity: VehicleActivity,
-        evidence: [UUID: RideEvidence]
-    ) throws -> Staged {
-        let inRegion = plan.snapshots.map { region.bounds.contains($0.coordinate) }
-        let result = BlockMatcher.matchByDay(
+    /// This region's share of `plan` (#249 A2, A11; #251 eng A2): the legs
+    /// of the plan's one history-ordered stream whose two fixes are both in
+    /// this region's bounds, walked and driven. A rebuild step forms legs
+    /// over the whole stream, so it selects its fixes by bounds, never by
+    /// `isMatched`. Legs end before `plan.legEndLimit` (eng A4).
+    func match(_ step: RegionStep, of plan: Plan, activity: VehicleActivity) -> BlockMatcher.MatchResult {
+        BlockMatcher.matchByDay(
             plan.snapshots,
             grid: grid,
             activity: activity,
             firstLegEnd: step.firstLegEnd,
+            legEndLimit: plan.legEndLimit,
             timeZone: region.timeZone,
-            inRegion: inRegion,
-            filter: walkingFilter
+            inRegion: plan.snapshots.map { region.bounds.contains($0.coordinate) },
+            filter: walkingFilter,
+            driving: driving
         )
+    }
+
+    /// Stages `result`, this region's share of `plan`, in this region's
+    /// rows of every mode it has, and its state. A rebuild whose rows
+    /// `writeChunkedRebuild` already saved (`chunked`) stages its state only.
+    func stage(
+        _ step: RegionStep,
+        result: BlockMatcher.MatchResult,
+        of plan: Plan,
+        evidence: [UUID: RideEvidence],
+        chunked: ChunkedRebuild? = nil
+    ) throws -> Staged {
         // Rebuilds and backfills re-derive old days (eng E2) from this
         // region's fixes; an incremental step leaves the saved value alone.
-        let mine = zip(plan.snapshots, inRegion).compactMap { $1 ? $0 : nil }
+        let mine = plan.snapshots.filter { region.bounds.contains($0.coordinate) }
         let estimated = estimatedThroughDay(step, points: mine, found: evidence)
         let context = plan.context
-        let written: MaskWrite = switch step.kind {
-        case .rebuild: try writeRebuild(result.masks, in: context)
-        case .incremental: try writeIncrement(result.masks, in: context)
-        case .backfill: .merged([:]) // The totals stay as saved (eng A1).
+        var masks: [TravelMode: MaskWrite] = chunked?.masks ?? [:]
+        var days: [TravelMode: DayWrite] = chunked?.days ?? [:]
+        if chunked == nil {
+            for mode in modes {
+                masks[mode] = switch step.kind {
+                case .rebuild: try writeRebuild(result[mode].masks, mode: mode, in: context)
+                case .incremental: try writeIncrement(result[mode].masks, mode: mode, in: context)
+                case .backfill: .merged([:]) // The totals stay as saved (eng A1).
+                }
+                days[mode] = try stageDays(step.kind, result[mode].days, mode: mode, in: context)
+            }
         }
-        let dayWrite = try stageDays(step.kind, result.days, in: context)
         try stageState(step.kind, estimatedThroughDay: estimated, in: context)
-        return Staged(kind: step.kind, masks: written, days: dayWrite, estimatedThroughDay: estimated)
+        return Staged(kind: step.kind, masks: masks, days: days, estimatedThroughDay: estimated)
     }
 
     /// Mirrors a saved step in memory.
     func didSave(_ staged: Staged) {
-        didSave(staged.masks)
+        if staged.kind == .rebuild { rebuildCount += 1 }
         if staged.kind == .backfill { backfillCount += 1 }
+        // A rebuild replaces every mode's masks: known in full from here on.
+        if staged.kind == .rebuild, masks == nil { masks = [:] }
+        for (mode, written) in staged.masks {
+            didSave(written, mode: mode)
+        }
         didSave(staged.days, estimatedThroughDay: staged.estimatedThroughDay)
     }
 
-    /// Mirrors a saved pass's masks in memory.
-    private func didSave(_ written: MaskWrite) {
+    /// Mirrors a saved pass's masks of `mode` in memory (once they are
+    /// loaded; before that the next `summary()` reads them from disk).
+    private func didSave(_ written: MaskWrite, mode: TravelMode) {
         switch written {
         case .replaced(let all):
-            if all != masks { cachedSummary = nil }
-            masks = all
-            rebuildCount += 1
+            if all != masks?[mode] { cachedSummary = nil }
+            masks?[mode] = all
         case .merged(let changed):
             guard !changed.isEmpty else { break }
             cachedSummary = nil
-            masks?.merge(changed) { $1 }
+            masks?[mode, default: [:]].merge(changed) { $1 }
         }
     }
 
@@ -173,9 +202,9 @@ nonisolated final class WalkedBlockStore {
     /// Replaces every mask with `delta`. Rows are updated in place or
     /// deleted, never deleted and re-inserted under the same unique id in
     /// one save.
-    private func writeRebuild(_ delta: [UInt32: UInt16], in context: ModelContext) throws -> MaskWrite {
+    private func writeRebuild(_ delta: [UInt32: UInt16], mode: TravelMode, in context: ModelContext) throws -> MaskWrite {
         var remaining = delta
-        let rows = try fetchBlocks(context)
+        let rows = try fetchBlocks(context, mode: mode)
         blockRowsFetched += rows.count
         for block in rows {
             if let mask = remaining.removeValue(forKey: block.physicalID) {
@@ -194,7 +223,11 @@ nonisolated final class WalkedBlockStore {
     /// blocks `delta` touches (the merge base is what is on disk, never a
     /// copy that might be stale), writes only rows that change, and returns
     /// those.
-    private func writeIncrement(_ delta: [UInt32: UInt16], in context: ModelContext) throws -> MaskWrite {
+    private func writeIncrement(
+        _ delta: [UInt32: UInt16],
+        mode: TravelMode,
+        in context: ModelContext
+    ) throws -> MaskWrite {
         guard !delta.isEmpty else { return .merged([:]) }
         var remaining = delta
         let keys = delta.keys.map(Int.init)
@@ -227,7 +260,13 @@ nonisolated final class WalkedBlockStore {
     /// model an integer compare and the map nothing.
     func summary() throws -> WalkedSummary {
         if let cachedSummary { return cachedSummary }
-        let fresh = WalkedSummary(masks: try loadMasks(), grid: grid, region: region).reconciled(with: lastSummary)
+        let loaded = try loadMasks()
+        let fresh = WalkedSummary(
+            masks: loaded[.walking] ?? [:],
+            driven: loaded[.driving] ?? [:],
+            grid: grid,
+            region: region
+        ).reconciled(with: lastSummary)
         cachedSummary = fresh
         lastSummary = fresh
         return fresh
@@ -243,7 +282,7 @@ nonisolated final class WalkedBlockStore {
     /// Clear History in memory, for a store whose rows another region's
     /// `clear()` deleted (one save clears every region, #249).
     func didClear() {
-        masks = [:]
+        masks = Dictionary(uniqueKeysWithValues: modes.map { ($0, [UInt32: UInt16]()) })
         cachedSummary = nil
         hasCopiedLegacyRows = true
         clearDays()
@@ -261,15 +300,22 @@ nonisolated final class WalkedBlockStore {
         }
     }
 
-    private func loadMasks() throws -> [UInt32: UInt16] {
+    /// The saved masks of every mode this store writes. A region with no
+    /// match state reads as empty (#251 eng A7): rows without a state are
+    /// what an interrupted chunked rebuild leaves, never a result to show.
+    private func loadMasks() throws -> [TravelMode: [UInt32: UInt16]] {
         if let masks { return masks }
         try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
-        var loaded: [UInt32: UInt16] = [:]
-        let rows = try fetchBlocks(context)
-        blockRowsFetched += rows.count
-        for block in rows {
-            loaded[block.physicalID] = block.mask
+        var loaded = Dictionary(uniqueKeysWithValues: modes.map { ($0, [UInt32: UInt16]()) })
+        if try fetchState(context) != nil {
+            for mode in modes {
+                let rows = try fetchBlocks(context, mode: mode)
+                blockRowsFetched += rows.count
+                for block in rows {
+                    loaded[mode, default: [:]][block.physicalID] = block.mask
+                }
+            }
         }
         masks = loaded
         return loaded

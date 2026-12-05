@@ -192,7 +192,7 @@ struct RegionCopyTests {
             let store = try Self.store(second, fixture)
             #expect(try store.plan() == nil)
             _ = try store.summary()
-            _ = try store.history()
+            _ = try store.history(mode: .walking)
             #expect(store.legacyCopyCount == 0 && store.rebuildCount == 0 && store.backfillCount == 0)
         }
         #expect(try Self.everything(try Self.open(url)) == afterFirst)
@@ -218,7 +218,7 @@ struct RegionCopyTests {
             store.beforeLegacyCopySave = { throw DiskFull() }
             #expect(throws: DiskFull.self) { try store.plan() }
             #expect(throws: DiskFull.self) { try store.summary() }
-            #expect(throws: DiskFull.self) { try store.history() }
+            #expect(throws: DiskFull.self) { try store.history(mode: .walking) }
             #expect(store.legacyCopyCount == 0)
         }
         #expect(!before.legacy.blocks.isEmpty && before.region == Rows())

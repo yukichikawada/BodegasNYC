@@ -45,7 +45,7 @@ extension BlockMatchingActor {
                     outcomes[id] = .unavailable
                     continue
                 }
-                guard let history = try? store.history() else {
+                guard let history = try? store.history(mode: .walking) else {
                     outcomes[id] = .failed
                     continue
                 }
@@ -58,7 +58,7 @@ extension BlockMatchingActor {
     /// One day's walked runs in `regionID`, for its map (eng A5).
     func dayRuns(_ day: WalkedDayKey, regionID: Int) async -> [WalkedRun] {
         await enqueue { actor in
-            (try? actor.prepareStore(regionID: regionID)?.dayRuns(day)) ?? []
+            (try? actor.prepareStore(regionID: regionID)?.dayRuns(day, mode: .walking)) ?? []
         }
     }
 
@@ -67,7 +67,7 @@ extension BlockMatchingActor {
     func rewindRuns(through day: WalkedDayKey, liveIDs: Set<UInt32>?, regionID: Int) async -> WalkRewindLayer {
         await enqueue { actor in
             guard let store = actor.prepareStore(regionID: regionID),
-                  let history = try? store.history() else { return .empty(day) }
+                  let history = try? store.history(mode: .walking) else { return .empty(day) }
             let prefix = actor.rewindPrefix(regionID: regionID, history: history)
             return prefix.layer(through: day, liveIDs: liveIDs, grid: store.grid)
         }

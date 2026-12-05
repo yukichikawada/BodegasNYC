@@ -50,6 +50,13 @@ nonisolated extension WalkedBlockStore {
         /// Each region's step, by region id. A region with none is not
         /// written by this pass.
         var steps: [Int: RegionStep] = [:]
+        /// The first index of the new tail, the fixes after the newest
+        /// matched one: where a hold-back may start (#251 eng A4). `nil` for
+        /// a backfill, which flips nothing.
+        var holdableFrom: Int?
+        /// Legs end before this index; the fixes from it on are held back
+        /// (A4), set by `apply` once the pass's ride evidence is known.
+        var legEndLimit: Int?
     }
 
     /// This store's next pass, alone (tests, and every single-region use).
@@ -124,7 +131,8 @@ nonisolated extension WalkedBlockStore {
                 unmatched: new.flipped,
                 evidenceRows: new.all,
                 firstNewIndex: firstNew,
-                steps: Dictionary(uniqueKeysWithValues: stores.map { ($0.region.id, step) })
+                steps: Dictionary(uniqueKeysWithValues: stores.map { ($0.region.id, step) }),
+                holdableFrom: firstNew
             )
         }
         return try historyPlan(stores, rebuilding: states.rebuilds, new: new, in: context)
@@ -170,7 +178,7 @@ nonisolated extension WalkedBlockStore {
         var rebuilds = Set<Int>()
         var backfills: [Int: RegionStep] = [:]
         for store in stores {
-            guard let state = try store.fetchState(context), state.datasetStamp == Int(store.grid.datasetStamp) else {
+            guard let state = try store.fetchState(context), state.datasetStamp == store.savedStamp else {
                 rebuilds.insert(store.region.id)
                 continue
             }
@@ -210,7 +218,8 @@ nonisolated extension WalkedBlockStore {
             snapshots: snapshots,
             unmatched: new.flipped,
             evidenceRows: all,
-            steps: steps
+            steps: steps,
+            holdableFrom: tailStart
         )
     }
 
@@ -267,8 +276,15 @@ nonisolated extension WalkedBlockStore {
     /// `shouldCommit` immediately before the one `save()`, so the check is as
     /// late as it can be. If the work is stale (Clear History), or anything
     /// throws, the staged changes are rolled back. Returns whether it saved.
-    /// `seam` is for tests (`.beforeCheck`, `.beforeSave`). Ride evidence is
-    /// read once per fix for the whole pass, whatever the fix's region (#249).
+    /// `seam` is for tests (`.beforeCheck`, `.beforeSave`, `.rebuildChunk`).
+    /// Ride evidence is read once per fix for the whole pass, whatever the
+    /// fix's region (#249).
+    ///
+    /// #251: the trailing fixes `holdBack` names form no leg, stay
+    /// unmatched and get no evidence saved, so the next pass reads them
+    /// again (A4). A rebuild with more rows than one chunk saves them first,
+    /// in chunks (`writeChunkedRebuild`, A7); its state is written in the
+    /// one last save with everything else.
     @discardableResult
     static func apply(
         _ plan: Plan,
@@ -280,17 +296,32 @@ nonisolated extension WalkedBlockStore {
         // Only the predecessor and the new fixes of an incremental pass
         // (#192 eng E5).
         let evidence = BlockMatcher.evidence(plan.legSnapshots, activity: activity)
+        var plan = plan
+        plan.legEndLimit = holdBack(plan, stores: stores, activity: activity)
+        let held = Set(plan.snapshots.dropFirst(plan.legEndLimit ?? plan.snapshots.count).map(\.id))
         let context = plan.context
+        let matched = stores.compactMap { store -> (WalkedBlockStore, RegionStep, BlockMatcher.MatchResult)? in
+            guard let step = plan.steps[store.region.id] else { return nil }
+            return (store, step, store.match(step, of: plan, activity: activity))
+        }
         var staged: [(WalkedBlockStore, Staged)] = []
         do {
-            for store in stores {
-                guard let step = plan.steps[store.region.id] else { continue }
-                staged.append((store, try store.stage(step, of: plan, activity: activity, evidence: evidence)))
+            var chunked: [Int: ChunkedRebuild] = [:]
+            for (store, step, result) in matched
+            where step.kind == .rebuild && store.rowCount(result) > store.rebuildChunkSize {
+                chunked[store.region.id] = try store.writeChunkedRebuild(
+                    result, in: context, chunkSize: store.rebuildChunkSize, seam: seam
+                )
             }
-            for point in plan.unmatched {
+            for (store, step, result) in matched {
+                staged.append((store, try store.stage(
+                    step, result: result, of: plan, evidence: evidence, chunked: chunked[store.region.id]
+                )))
+            }
+            for point in plan.unmatched where !held.contains(point.id) {
                 point.isMatched = true
             }
-            saveEvidence(evidence, on: plan.evidenceRows)
+            saveEvidence(evidence.filter { !held.contains($0.key) }, on: plan.evidenceRows)
             try seam(.beforeCheck)
             guard shouldCommit() else {
                 context.rollback()

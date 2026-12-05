@@ -1,7 +1,8 @@
 import Foundation
 
 /// How a region travels (#249 E2): the `mode` column of the region-keyed
-/// tables. Stage 1 writes only `.walking`; nothing reads `.driving` yet.
+/// tables. From #251 PR B a region with a driving area writes both; every
+/// screen reads `.walking` only until PR C.
 nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
     case walking = 0
     case driving = 1
@@ -174,24 +175,25 @@ nonisolated extension Area {
         code: 1,
         name: AppCopy.YourBlocks.lancaster.copy.text,
         shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
-        modes: [.walking]
+        modes: [.walking, .driving]
     )
 
     /// Region 2's second area (#251 PR A): every block of
     /// `la-county-streets.bin` whose midpoint is outside Lancaster, code 2.
-    /// No modes until a later PR turns walking and driving on there (eng
-    /// E1, E5), so nothing credits it and no screen counts it yet.
+    /// Walking and driving from #251 PR B (eng E1: walking counts
+    /// county-wide; freeways are driving's only).
     static let losAngelesCounty = Area(
         code: 2,
         name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
         shortName: AppCopy.YourBlocks.losAngelesCountyShort.copy.text,
-        modes: []
+        modes: [.walking, .driving]
     )
 }
 
 nonisolated extension Region {
-    /// Region 2 (#249, #251): Los Angeles County, of which only Lancaster is
-    /// counted so far. Bounds: `la-county-streets.bin`'s vertices span
+    /// Region 2 (#249, #251): Los Angeles County, both areas walked and
+    /// driven since #251 PR B (the screens show walking only until PR C;
+    /// the short name stays "AV" until PR C picks the county's). Bounds: `la-county-streets.bin`'s vertices span
     /// longitude -118.944504 to -117.649666 and latitude 32.806278 (San
     /// Clemente Island) to 34.823277; grown by 0.01 degrees and rounded
     /// outward to 4 places. The rectangle also takes in most of Orange
