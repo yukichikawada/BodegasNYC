@@ -64,15 +64,17 @@ struct RegionCatalogTests {
     }
 
     /// protects=`region(containing:)` with two regions: a Midtown fix is in New York City, a fix in downtown
-    /// Lancaster in region 2, one in the Atlantic or in Los Angeles proper in neither, and an edge counts as
-    /// inside; fails_when=lookup ignores the bounds, returns the first region for every coordinate, or treats
-    /// an edge as outside; no_claim=whether a fix inside a box has streets near it (A7, `RegionAvailabilityTests`).
+    /// Lancaster and one in downtown Los Angeles in region 2 (the county's box since #251 PR A), one in the
+    /// Atlantic or in San Diego in neither, and an edge counts as inside; fails_when=lookup ignores the bounds,
+    /// returns the first region for every coordinate, or treats an edge as outside; no_claim=whether a fix
+    /// inside a box has streets near it (A7, `RegionAvailabilityTests`).
     @Test func regionContainingACoordinate() {
         let catalog = RegionCatalog.shipped
         #expect(catalog.region(containing: Coordinate(latitude: 40.7549, longitude: -73.9840))?.id == 1)
         #expect(catalog.region(containing: Coordinate(latitude: 34.6868, longitude: -118.1542))?.id == 2)
         #expect(catalog.region(containing: Coordinate(latitude: 40.3, longitude: -73.5)) == nil)
-        #expect(catalog.region(containing: Coordinate(latitude: 34.0522, longitude: -118.2437)) == nil)
+        #expect(catalog.region(containing: Coordinate(latitude: 34.0522, longitude: -118.2437))?.id == 2)
+        #expect(catalog.region(containing: Coordinate(latitude: 32.7157, longitude: -117.1611)) == nil)
         let bounds = Region.newYorkCity.bounds
         #expect(catalog.region(containing: Coordinate(latitude: bounds.minLatitude, longitude: bounds.maxLongitude))?.id == 1)
         let lancaster = Region.lancaster.bounds
@@ -99,12 +101,13 @@ struct RegionCatalogTests {
         #expect(!unit.overlaps(.newYorkCityBounds))
     }
 
-    /// protects=AC 6's bounds half and spec PR 2 item 3: Lancaster's catalog bounds are its street file's
-    /// vertex box grown by 0.01 degrees, written as literals rounded outward by at most 0.0001, so every
-    /// vertex is inside them; the file is region 2 with one area (code 1) and the bundled loader reads it;
-    /// fails_when=a literal drifts from the file or is rounded inward, the margin is missing, or the loader
-    /// cannot find region 2's file; no_claim=that 0.01 degrees is the right margin, or that the file's
-    /// streets are right (PR 0's satellite check).
+    /// protects=AC 6's bounds half and spec PR 2 item 3, with #251 PR A item 6: region 2's catalog bounds
+    /// are its street file's vertex box (the whole county since #251) grown by 0.01 degrees, written as
+    /// literals rounded outward by at most 0.0001, so every vertex is inside them; the file is region 2 with
+    /// two areas (Lancaster 1, the rest of the county 2) and the bundled loader reads it; fails_when=a literal
+    /// drifts from the file or is rounded inward, the margin is missing, or the loader cannot find region 2's
+    /// file; no_claim=that 0.01 degrees is the right margin, or that the file's streets are right (the
+    /// build script's report).
     @Test func lancasterBoundsAreTheFileBoxGrownByATenthOfADegree() throws {
         let grid = try StreetGridLoader.bundled(2)
         let file = grid.vertexBounds
@@ -114,25 +117,30 @@ struct RegionCatalogTests {
         #expect(bounds.maxLatitude >= file.maxLatitude + 0.01 && bounds.maxLatitude <= file.maxLatitude + 0.01 + tolerance)
         #expect(bounds.minLongitude <= file.minLongitude - 0.01 && bounds.minLongitude >= file.minLongitude - 0.01 - tolerance)
         #expect(bounds.maxLongitude >= file.maxLongitude + 0.01 && bounds.maxLongitude <= file.maxLongitude + 0.01 + tolerance)
-        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_484] && grid.datasetStamp == 0x5434_C371)
+        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_148, 2: 278_616] && grid.datasetStamp == 0x77D7_ECC2)
         #expect(throws: StreetGridLoader.LoaderError.unknownRegion(3)) { try StreetGridLoader.bundled(3) }
     }
 
-    /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1: region 2 is "Los Angeles County" in the
-    /// catalog, its short label "AV", Pacific time, miles, one walking area (code 1, "Lancaster", "AV"),
-    /// the fallback camera at its bounds' centre with NYC's span, and its file is `la-county-streets`; on
-    /// screen the region reads as its one area ("Lancaster", "AV"); fails_when=a field that day keys, saved
-    /// rows or the screens read is wrong, or "Los Angeles County" reaches a screen; no_claim=the screens
-    /// themselves (`RegionScreensTests`, `RegionUITests`).
+    /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1, with #251 PR A item 6: region 2 is "Los
+    /// Angeles County" in the catalog, its short label "AV", Pacific time, miles, two areas in order: code 1
+    /// "Lancaster" ("AV", walking) and code 2 "Los Angeles County" ("LA", no mode yet); only Lancaster is
+    /// counted, so on screen the region still reads as Lancaster ("Lancaster", "AV"); the fallback camera stays
+    /// at Lancaster's #249 centre (its old bounds' centre) with NYC's span, and its file is `la-county-streets`;
+    /// fails_when=a field that day keys, saved rows or the screens read is wrong, the county area gets a mode
+    /// before PR B, "Los Angeles County" reaches a screen, or the launch camera moves off Lancaster; no_claim=the
+    /// screens themselves (`RegionScreensTests`, `CountyStreetsTests`, `RegionUITests`).
     @Test func lancasterEntry() {
         let region = Region.lancaster
         #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "AV")
         #expect(region.placeName == "Lancaster" && region.placeShortName == "AV")
         #expect(region.timeZone.identifier == "America/Los_Angeles" && region.distanceStyle == .miles)
-        #expect(region.areas == [Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking])])
-        let bounds = region.bounds
-        #expect(abs(region.center.latitude - (bounds.minLatitude + bounds.maxLatitude) / 2) < 1e-9)
-        #expect(abs(region.center.longitude - (bounds.minLongitude + bounds.maxLongitude) / 2) < 1e-9)
+        #expect(region.areas == [
+            Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking]),
+            Area(code: 2, name: "Los Angeles County", shortName: "LA", modes: [])
+        ])
+        #expect(region.countedAreas == [.lancaster])
+        #expect(region.center == Coordinate(latitude: 34.69665, longitude: -118.12965))
+        #expect(region.bounds.contains(region.center))
         #expect(region.span == 0.2 && region.streetFile == "la-county-streets")
     }
 }

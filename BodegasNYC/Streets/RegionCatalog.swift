@@ -72,17 +72,28 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
         areas.first { $0.code == code }
     }
 
-    /// The region's name on screen (#249 design DS4.1): a region with one
-    /// area is that area ("Lancaster"; "Los Angeles County" is not shown
-    /// until a later stage adds the county), else its own ("New York City").
-    var placeName: String {
-        areas.count == 1 ? areas[0].name : name
+    /// The areas with at least one mode (#251 PR A), in display order:
+    /// what the screens count and list. An area with no mode is in the
+    /// street file but credits nothing yet (Los Angeles County outside
+    /// Lancaster until driving and county walking turn on), so it has no
+    /// row, no total and no share of the region's.
+    var countedAreas: [Area] {
+        areas.filter { !$0.modes.isEmpty }
     }
 
-    /// The map button's label for the whole region (DS1): the one area's
-    /// ("AV"), else the region's own ("NYC").
+    /// The region's name on screen (#249 design DS4.1): a region with one
+    /// counted area is that area ("Lancaster"), else its own ("New York
+    /// City").
+    var placeName: String {
+        let counted = countedAreas
+        return counted.count == 1 ? counted[0].name : name
+    }
+
+    /// The map button's label for the whole region (DS1): the one counted
+    /// area's ("AV"), else the region's own ("NYC").
     var placeShortName: String {
-        areas.count == 1 ? areas[0].shortName : shortName
+        let counted = countedAreas
+        return counted.count == 1 ? counted[0].shortName : shortName
     }
 }
 
@@ -165,26 +176,40 @@ nonisolated extension Area {
         shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
         modes: [.walking]
     )
+
+    /// Region 2's second area (#251 PR A): every block of
+    /// `la-county-streets.bin` whose midpoint is outside Lancaster, code 2.
+    /// No modes until a later PR turns walking and driving on there (eng
+    /// E1, E5), so nothing credits it and no screen counts it yet.
+    static let losAngelesCounty = Area(
+        code: 2,
+        name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
+        shortName: AppCopy.YourBlocks.losAngelesCountyShort.copy.text,
+        modes: []
+    )
 }
 
 nonisolated extension Region {
-    /// Region 2 (#249 spec PR 2 item 3): the city of Lancaster, named for
-    /// its county because stage 2 grows it to the county. Bounds:
-    /// `la-county-streets.bin`'s vertices span longitude -118.325172 to
-    /// -117.934196 and latitude 34.630947 to 34.762348; grown by 0.01
-    /// degrees and rounded outward to 4 places. The centre is the bounds'.
+    /// Region 2 (#249, #251): Los Angeles County, of which only Lancaster is
+    /// counted so far. Bounds: `la-county-streets.bin`'s vertices span
+    /// longitude -118.944504 to -117.649666 and latitude 32.806278 (San
+    /// Clemente Island) to 34.823277; grown by 0.01 degrees and rounded
+    /// outward to 4 places. The rectangle also takes in most of Orange
+    /// County and the ocean between (eng A12). The centre stays Lancaster's
+    /// (its #249 bounds' centre): it is the launch camera for someone last
+    /// in this region, and Lancaster is the one place counted.
     static let lancaster = Region(
         id: 2,
         name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
         shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
         timeZone: TimeZone(identifier: "America/Los_Angeles")!,
         bounds: RegionBounds(
-            minLatitude: 34.6209, maxLatitude: 34.7724, minLongitude: -118.3352, maxLongitude: -117.9241
+            minLatitude: 32.7962, maxLatitude: 34.8333, minLongitude: -118.9546, maxLongitude: -117.6396
         ),
         center: Coordinate(latitude: 34.69665, longitude: -118.12965),
         span: 0.2,
         distanceStyle: .miles,
         streetFile: "la-county-streets",
-        areas: [.lancaster]
+        areas: [.lancaster, .losAngelesCounty]
     )
 }

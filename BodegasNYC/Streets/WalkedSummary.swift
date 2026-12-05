@@ -66,8 +66,9 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
     }
 
     /// The summary of `masks` against `grid`: a block counts once
-    /// `BlockMatcher.isWalked`, and totals are the grid's header counts, one
-    /// row per area of `region`, in its display order.
+    /// `BlockMatcher.isWalked`, and totals are the area's street blocks
+    /// (freeways are in no percentage, #251), one row per counted area of
+    /// `region` (`Region.countedAreas`), in its display order.
     init(masks: [UInt32: UInt16], grid: StreetGrid, region: Region) {
         var walked: Set<UInt32> = []
         var perArea: [UInt8: Int] = [:]
@@ -78,8 +79,8 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
         }
         self.init(
             walkedIDs: walked,
-            progress: region.areas.map {
-                AreaProgress(area: $0, walked: perArea[$0.code] ?? 0, total: grid.blockCounts[$0.code] ?? 0)
+            progress: region.countedAreas.map {
+                AreaProgress(area: $0, walked: perArea[$0.code] ?? 0, total: grid.streetBlockCounts[$0.code] ?? 0)
             },
             runs: WalkedOverlay.runs(walkedIDs: walked, grid: grid)
         )

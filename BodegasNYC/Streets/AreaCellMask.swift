@@ -132,15 +132,21 @@ nonisolated struct AreaCellMask: Sendable, Equatable {
 }
 
 nonisolated extension StreetGridCells {
-    /// The mask over these cells, given each record's area code (`codeOf`
-    /// takes an edge record's first vertex).
-    func areaMask(areas: [Area], codeOf: (Int) -> UInt8) -> AreaCellMask {
+    /// The mask over these cells: a cell has an area's bit when one of that
+    /// area's street edges is in it. Only `areas` are marked, and only street
+    /// blocks (#251 PR A: a county-only or freeway-only cell is empty for a
+    /// mask of Lancaster, as it was when the file held Lancaster's streets
+    /// alone).
+    func areaMask(areas: [Area]) -> AreaCellMask {
         let all = areas.reduce(UInt8(0)) { $0 | AreaCellMask.bit(for: $1.code) }
+        let streets = SegmentFilter(areaCodes: areas.map(\.code), roadClasses: [StreetGrid.streetClass])
         var mask = [UInt8](repeating: 0, count: rows * columns)
         for cell in 0 ..< (rows * columns) {
             var bits: UInt8 = 0
             for slot in Int(starts[cell]) ..< Int(starts[cell + 1]) {
-                bits |= AreaCellMask.bit(for: codeOf(Int(records[Int(edges[slot])].vertex)))
+                let kind = kinds[Int(edges[slot])]
+                guard streets.admits(kind: kind) else { continue }
+                bits |= UInt8(truncatingIfNeeded: kind)
                 if bits == all { break }
             }
             mask[cell] = bits

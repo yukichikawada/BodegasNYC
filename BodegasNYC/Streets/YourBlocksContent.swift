@@ -138,12 +138,13 @@ struct YourBlocksContent: Equatable {
 /// One region's section of Your Blocks (#249 design DS4.1 to DS4.3): its own
 /// phase, so a first count in one region shows "—" while another's numbers
 /// stay, and a failure in one does not blank the other. A region with one
-/// area (Lancaster) is its total row only; New York City adds its boroughs.
+/// counted area (Lancaster) is its total row only; New York City adds its
+/// boroughs. Areas with no mode are not listed (`Region.countedAreas`).
 struct YourBlocksRegion: Equatable, Identifiable {
     var region: Region
     var phase: YourBlocksContent.Phase
     var citywide: YourBlocksContent.Row
-    /// In the region's area order; empty for a region with one area.
+    /// In the region's area order; empty for a region with one counted area.
     var areas: [YourBlocksContent.Row]
 
     var id: Int { region.id }
@@ -159,7 +160,8 @@ struct YourBlocksRegion: Equatable, Identifiable {
         self.phase = phase
         let byArea = Dictionary(progress.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
         let showsValues = phase == .zero || phase == .counted
-        areas = region.areas.count < 2 ? [] : region.areas.map { area in
+        let counted = region.countedAreas
+        areas = counted.count < 2 ? [] : counted.map { area in
             let entry = showsValues ? byArea[area] : nil
             return YourBlocksContent.Row(area: area, region: region, walked: entry?.walked, total: entry?.total)
         }

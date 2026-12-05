@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build a region's street file (format 2) from Census TIGER/Line (#249).
+"""Build a region's street file from Census TIGER/Line (#249, #251).
 
-Stage 1 builds one region: region 2 (Los Angeles County), whose only area is
-the city of Lancaster, California (area code 1), written to
+Stage 2 (#251 PR A) builds region 2, Los Angeles County, with two areas:
+code 1 "Lancaster" (the city, by its place polygon) and code 2 "Los Angeles
+County" (every other kept block in the county), written as format 3 to
 BodegasNYC/Resources/la-county-streets.bin.
 
 Usage (from the repo root; Python 3 standard library only):
@@ -10,8 +11,8 @@ Usage (from the repo root; Python 3 standard library only):
     python3 scripts/build-region-streets.py [output_path] [--details path.tsv]
 
 `--details` also writes one tab-separated row per block written (id, area,
-TLIDs, MTFCCs, names, midpoint, vertex count, length) for QA; it is never
-bundled.
+road class, route, TLIDs, MTFCCs, names, midpoint, vertex count, length) for
+QA; it is never bundled.
 
 Inputs, TIGER/Line vintage 2026 (TIGER_YEAR below; published 2026-09-24),
 downloaded once into build/region-streets-cache/ (gitignored) and read from
@@ -24,52 +25,96 @@ the zip files as they are; nothing is extracted:
     https://www2.census.gov/geo/tiger/TIGER2026/PLACE/tl_2026_06_place.zip
         Places, California. The city is looked up by NAME and STATEFP and
         must match exactly one record (Lancaster: GEOID 0640130).
+    https://www2.census.gov/geo/tiger/TIGER2026/FEATNAMES/tl_2026_06037_featnames.zip
+        Feature names, Los Angeles County: every name of every edge (TLID,
+        FULLNAME), primary and alternate. Read for freeway edges only: an
+        edge's FULLNAME in the edges file is one name ("Ventura Fwy"), and
+        its alternates carry the route numbers ("US Hwy 101", "State Rte
+        134") that tell routes sharing a name apart.
 
-Both are NAD83 longitude/latitude (EPSG:4269); they are written as they are,
-without a datum shift to WGS84 (about 1 m in California, under the
-matcher's 30 m radius).
+Edges and places are NAD83 longitude/latitude (EPSG:4269); they are written
+as they are, without a datum shift to WGS84 (about 1 m in California, under
+the matcher's 30 m radius).
 
-Rules (spec #249 PR 2 item 1, as amended by the eng review):
-- Keeps edges whose MTFCC is S1200 (secondary road) or S1400 (local street).
-  Every other edge is dropped: S1100 freeways, S1500 4WD trails, S1630
-  ramps, S1640 service drives, S1710-S1780 walkways, alleys, private and
-  service roads and parking lots, and every non-road edge (hydro, rail,
-  boundaries).
-- Chain merge: two kept edges join when they meet at a node (TNIDF/TNIDT)
-  touched by exactly two kept edges, the two are different edges, and their
-  FULLNAME is equal (two blank names are equal). Merging runs over every
-  kept edge in the county, before the boundary. A chain's id is its lowest
-  TLID; its vertices run in travel order, in the direction of that lowest
-  TLID's own edge (TNIDF to TNIDT), with each shared node written once. A
-  closed chain (every node joinable) starts at its lowest TLID's TNIDF.
-- Boundary (eng A7): a whole block is kept when the point halfway along its
-  polyline, by length, is inside the place's polygon (even-odd over every
-  ring; a point exactly on a ring counts as inside). A street crossing the
-  boundary is never cut.
+Rules (spec #249 PR 2 item 1 as amended by its eng review; #251 PR A as
+amended by its eng review, E1 and E5):
+- Streets are edges whose MTFCC is S1200 (secondary road) or S1400 (local
+  street), road class 0. Freeways are S1100 edges, road class 1. Every
+  other edge is dropped: S1630 ramps, S1500 4WD trails, S1640 service
+  drives, S1710-S1780 walkways, alleys, private and service roads and
+  parking lots, and every non-road edge (hydro, rail, boundaries).
+- Chain merge, streets and freeways apart (so a freeway touching a street
+  node never changes how streets merge): two edges join when they meet at a
+  node touched by exactly two edges of their class, the two are different
+  edges, and their merge key is equal. A street's key is its FULLNAME (two
+  blank names are equal); a freeway's is its FULLNAME and the set of routes
+  its names match (`FREEWAY_ROUTES`), so a chain never runs from one route
+  onto another under one name. A chain's id is its lowest TLID; its
+  vertices run in travel order, in the direction of that lowest TLID's own
+  edge (TNIDF to TNIDT), with each shared node written once. A closed chain
+  (every node joinable) starts at its lowest TLID's TNIDF.
+- Freeway length cap: a freeway chain is then cut, from its travel-order
+  start, at TIGER edge boundaries: a block takes the next edge only while
+  its length (`app_length`) stays within FREEWAY_BLOCK_MAX_METERS. An edge
+  longer than that is a block of its own. Each piece's id is its own lowest
+  TLID; its vertices keep the chain's travel order. Streets are never cut.
+- Areas (#249 eng A7): a block is in the first area whose place polygon
+  holds the point halfway along its polyline, by length (even-odd over
+  every ring; a point exactly on a ring counts as inside). A street
+  crossing the boundary is never cut. A block in no polygon is in the rest
+  area (`REST_AREA`, code 2) when the build has one, else dropped. Freeway
+  blocks follow the same rule.
+- Folding (#257, FOLD_METERS): after the chain merge and the areas, a street
+  block shorter than FOLD_METERS (its length as the app measures it, on the
+  Float32 vertices the file holds: `app_length`; every length here is that
+  one) is joined to the longer of the blocks that
+  continue it at a node touched by exactly two kept blocks (the lower id on
+  a tie). The joined block keeps the id of the longer of the two (the lower
+  id on a tie) and that block's direction; the shorter one's vertices are
+  added at the shared node. A join needs both blocks to be streets of the
+  same area, so it never crosses an area boundary or a road class; freeway
+  blocks are never folded. Short blocks are taken lowest id first, and a
+  joined block still under FOLD_METERS is taken again, until no block under
+  FOLD_METERS has such a neighbour. Every street block still under
+  FOLD_METERS is then dropped (a piece inside a divided-road junction, with
+  a third block at each end).
+- Freeway routes: a freeway block's names are every name (FULLNAME and
+  alternates) of every edge in it. It belongs to the first entry of
+  `FREEWAY_ROUTES` that lists one of them; a block that matches none fails
+  the build, so the table is complete by construction. A block matching
+  two entries is reported with the entry that won.
 - Fails when an id is above UInt32.max, a block has fewer than 2 vertices or
   more than 65,535, a kept edge has more than one part, or two kept edges
   disagree on the position of a node they share (an edge alone at its nodes
   has nothing to be checked against).
 - Blocks are written sorted by id.
 
-File layout (format 2), little-endian:
-    header:  b"MBRS", UInt16 format version (2), UInt32 dataset stamp,
+File layout, little-endian. Format 2 (a build with no route table) and
+format 3 (with one) share the header and segments:
+    header:  b"MBRS", UInt16 format version (2 or 3), UInt32 dataset stamp,
              UInt16 region id, UInt32 segment count, UInt8 area count,
              area count x (UInt8 area code, UInt32 block count)
-    segment: UInt32 id, UInt8 area code, UInt8 road class (0 = street),
-             UInt16 vertex count, vertex count x (Float32 lon, Float32 lat)
+    segment: UInt32 id, UInt8 area code, UInt8 road class (0 street,
+             1 freeway), UInt16 vertex count,
+             vertex count x (Float32 lon, Float32 lat)
+Format 3 adds, after the last segment:
+    routes:  UInt16 route count, then per route (sorted by id): UInt16 route
+             id, UInt8 name length, that many bytes of UTF-8 name, UInt32
+             block count, that many UInt32 block ids (ascending)
+Only routes with at least one block are written.
 
-Dataset stamp (eng A6): SHA-256 over the segment section (every byte after
-the header, to the end of the file); the stamp is the digest's first 4 bytes
-read as a little-endian UInt32. Written little-endian like every header
-field, so the file's bytes 6..<10 are exactly the digest's bytes 0..<4.
-Any change to any segment byte changes the stamp, which makes the app rebuild
-that region's walked-block cache once. The Census vintage is recorded here
-only, not in the file.
+Dataset stamp (#249 eng A6): SHA-256 over every byte after the header, to
+the end of the file (the segments, and the routes in format 3); the stamp is
+the digest's first 4 bytes read as a little-endian UInt32. Written
+little-endian like every header field, so the file's bytes 6..<10 are
+exactly the digest's bytes 0..<4. Any change to any segment or route byte
+changes the stamp, which makes the app rebuild that region's walked-block
+cache once. The Census vintage is recorded here only, not in the file.
 """
 
 import argparse
 import hashlib
+import heapq
 import math
 import os
 import struct
@@ -83,18 +128,72 @@ COUNTY_FIPS = "037"
 BASE_URL = f"https://www2.census.gov/geo/tiger/TIGER{TIGER_YEAR}"
 EDGES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}{COUNTY_FIPS}_edges"
 PLACES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}_place"
+FEATNAMES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}{COUNTY_FIPS}_featnames"
 EDGES_URL = f"{BASE_URL}/EDGES/{EDGES_NAME}.zip"
 PLACES_URL = f"{BASE_URL}/PLACE/{PLACES_NAME}.zip"
+FEATNAMES_URL = f"{BASE_URL}/FEATNAMES/{FEATNAMES_NAME}.zip"
 
 FORMAT_VERSION = 2
+FORMAT_VERSION_ROUTES = 3
 MAGIC = b"MBRS"
 REGION_ID = 2
 # (area code, place NAME) in the order the header lists them.
 AREAS = [(1, "Lancaster")]
+# (area code, name): every kept block outside the polygon areas.
+REST_AREA = (2, "Los Angeles County")
 ROAD_CLASS_STREET = 0
-KEPT_MTFCC = frozenset({"S1200", "S1400"})
+ROAD_CLASS_FREEWAY = 1
+STREET_MTFCC = frozenset({"S1200", "S1400"})
+FREEWAY_MTFCC = "S1100"
+KEPT_MTFCC = STREET_MTFCC
+COUNTY_MTFCC = STREET_MTFCC | {FREEWAY_MTFCC}
+# Short connector blocks are folded into a neighbour below this (#257).
+FOLD_METERS = 20.0
+# A freeway chain is cut into blocks no longer than this (at edge
+# boundaries), so the 6-of-10 tenths rule asks for under 500 m of it.
+FREEWAY_BLOCK_MAX_METERS = 800.0
 UINT32_MAX = 0xFFFFFFFF
 MAX_VERTICES = 0xFFFF
+
+# Freeway routes, in priority order: (route id, display name, TIGER names).
+# The route id is the route's number. A block is in the first route listing
+# one of its names. Numbered names ("I- 5", "US Hwy 101", "State Rte 14") are
+# listed for every route; a freeway's own name is listed only where the 2026
+# file uses it for that one route alone ("Pomona Fwy" is the 60 throughout;
+# "Ventura Fwy" is both the 101 and the 134, "Hollywood Fwy" the 101 and the
+# 170, "Santa Ana Fwy" the 5 and the 101, "Santa Monica Fwy" the 10 and the
+# 101, "Terminal Island Fwy" the 103 and the 47, so those are not listed).
+# Interstate and State Route 110 and 210 are one route each, by number.
+# Order where TIGER gives a carriageway two route numbers: Interstates, then
+# US 101, then State Routes with the through route of each pair first (60
+# before its concurrency with 57; 103 before 47 on the Terminal Island
+# Freeway). "State Rte 1" (on I-10 in Santa Monica) and "State Rte 138" (on
+# SR 14 in Palmdale) are signed concurrencies on another route's carriageway
+# and are not routes here.
+FREEWAY_ROUTES = [
+    (5, "I-5", ("I- 5", "Golden State Fwy")),
+    (10, "I-10", ("I- 10", "San Bernardino Fwy", "E San Bernadino Fwy", "W San Bernadino Fwy")),
+    (105, "I-105", ("I- 105", "Century Fwy", "Glenn Anderson Frwy & Transit Way",
+                    "Glenn M Anderson Freeway and Transit")),
+    (110, "I-110", ("I- 110", "State Rte 110", "Harbor Fwy", "N Harbor Fwy", "S Harbor Fwy",
+                    "Harbor Frwy & Transit Way", "Pasadena Fwy")),
+    (210, "I-210", ("I- 210", "State Rte 210", "Foothill Fwy")),
+    (405, "I-405", ("I- 405", "San Diego Fwy")),
+    (605, "I-605", ("I- 605", "San Gabriel River Fwy")),
+    (710, "I-710", ("I- 710", "Long Beach Fwy")),
+    (101, "US 101", ("US Hwy 101",)),
+    (14, "SR 14", ("State Rte 14", "Antelope Valley Fwy")),
+    (60, "SR 60", ("State Rte 60", "Pomona Fwy")),
+    (103, "SR 103", ("State Rte 103",)),
+    (2, "SR 2", ("State Rte 2", "Glendale Fwy")),
+    (47, "SR 47", ("State Rte 47", "Vincent Thomas Brg")),
+    (57, "SR 57", ("State Rte 57", "Orange Fwy")),
+    (71, "SR 71", ("State Rte 71", "Corona Fwy")),
+    (91, "SR 91", ("State Rte 91", "Artesia Fwy")),
+    (118, "SR 118", ("State Rte 118", "Ronald Reagan Fwy", "Simi Valley Fwy")),
+    (134, "SR 134", ("State Rte 134",)),
+    (170, "SR 170", ("State Rte 170",)),
+]
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CACHE_DIR = os.path.join(ROOT, "build", "region-streets-cache")
@@ -191,6 +290,24 @@ def polyline_length(vertices):
     return sum(meters_between(p, q) for p, q in zip(vertices, vertices[1:]))
 
 
+def float32(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def app_length(vertices):
+    """The block's length as the app measures it (`StreetGrid.length(of:)`):
+    on the Float32 vertices the file holds (a step of about 0.7 m in
+    longitude here), in one plane per block scaled at its first vertex's
+    latitude. Folding compares this with FOLD_METERS, so a block the file
+    holds is never shorter than FOLD_METERS by the app's own measure."""
+    points = [(float32(lon), float32(lat)) for lon, lat in vertices]
+    scale_x = math.cos(points[0][1] * math.pi / 180) * 111_320.0
+    return sum(
+        math.sqrt(((q[0] - p[0]) * scale_x) ** 2 + ((q[1] - p[1]) * 110_540.0) ** 2)
+        for p, q in zip(points, points[1:])
+    )
+
+
 def midpoint_by_length(vertices):
     """The point halfway along the polyline, by length."""
     lengths = [meters_between(p, q) for p, q in zip(vertices, vertices[1:])]
@@ -252,47 +369,80 @@ class Boundary:
 
 
 class Edge:
-    __slots__ = ("tlid", "mtfcc", "name", "from_node", "to_node", "vertices")
+    __slots__ = ("tlid", "mtfcc", "name", "from_node", "to_node", "vertices", "alternates")
 
-    def __init__(self, tlid, mtfcc, name, from_node, to_node, vertices):
+    def __init__(self, tlid, mtfcc, name, from_node, to_node, vertices, alternates=()):
         self.tlid = tlid
         self.mtfcc = mtfcc
         self.name = name
         self.from_node = from_node
         self.to_node = to_node
         self.vertices = vertices
+        # Every other name the edge carries (feature names file).
+        self.alternates = frozenset(alternates)
+
+    @property
+    def road_class(self):
+        return ROAD_CLASS_FREEWAY if self.mtfcc == FREEWAY_MTFCC else ROAD_CLASS_STREET
+
+    @property
+    def names(self):
+        return {self.name} | self.alternates
 
 
 class Block:
-    __slots__ = ("id", "edges", "vertices", "area")
+    __slots__ = ("id", "edges", "vertices", "area", "start_node", "end_node", "road_class", "length", "route")
 
-    def __init__(self, edges, vertices):
+    def __init__(self, edges, vertices, start_node=None, end_node=None):
         self.id = min(edge.tlid for edge in edges)
         self.edges = edges
         self.vertices = vertices
         self.area = None
+        self.start_node = start_node
+        self.end_node = end_node
+        self.road_class = edges[0].road_class
+        self.length = app_length(vertices)
+        self.route = None
 
 
-def load_edges(edges_zip):
+def load_edges(edges_zip, kept=KEPT_MTFCC):
     """Reads the county's edges; returns (records read, kept Edges)."""
     dbf = read_zip_member(edges_zip, f"{EDGES_NAME}.dbf")
     shp = read_zip_member(edges_zip, f"{EDGES_NAME}.shp")
-    return edges_from(dbf, shp)
+    return edges_from(dbf, shp, kept)
 
 
-def edges_from(dbf, shp):
+def edges_from(dbf, shp, kept=KEPT_MTFCC):
     rows = list(read_dbf(dbf, ["TLID", "MTFCC", "FULLNAME", "TNIDF", "TNIDT"]))
-    wanted = {i for i, row in enumerate(rows) if row["MTFCC"] in KEPT_MTFCC}
-    kept = []
+    wanted = {i for i, row in enumerate(rows) if row["MTFCC"] in kept}
+    result = []
     for index, parts in read_shp(shp, wanted):
         row = rows[index]
         vertices = [vertex for part in parts for vertex in part]
         if len(parts) != 1:
             raise BuildError(f"TLID {row['TLID']} has {len(parts)} parts")
-        kept.append(
+        result.append(
             Edge(int(row["TLID"]), row["MTFCC"], row["FULLNAME"], int(row["TNIDF"]), int(row["TNIDT"]), vertices)
         )
-    return len(rows), kept
+    return len(rows), result
+
+
+def alternate_names(dbf, tlids):
+    """Every FULLNAME the feature names table lists for each of `tlids`."""
+    names = {}
+    for row in read_dbf(dbf, ["TLID", "FULLNAME"]):
+        tlid = int(row["TLID"])
+        if tlid in tlids and row["FULLNAME"]:
+            names.setdefault(tlid, set()).add(row["FULLNAME"])
+    return names
+
+
+def with_alternates(edges, names):
+    """`edges` with their alternate names from `names` (TLID to names)."""
+    return [
+        Edge(e.tlid, e.mtfcc, e.name, e.from_node, e.to_node, e.vertices, names.get(e.tlid, set()) - {e.name})
+        for e in edges
+    ]
 
 
 def load_place(places_zip, name, state=STATE_FIPS):
@@ -325,9 +475,12 @@ def check_node_positions(edges):
                 raise BuildError(f"node {node} is at {seen} and {vertex} (TLID {edge.tlid})")
 
 
-def merge_chains(edges):
-    """Joins edges through nodes touched by exactly two different kept edges
-    with the same FULLNAME. Returns Blocks, unsorted."""
+def merge_chains(edges, key=lambda edge: edge.name, max_meters=None):
+    """Joins edges through nodes touched by exactly two different edges of
+    `edges` with the same `key` (by default FULLNAME). With `max_meters`
+    each chain is then cut at edge boundaries, from its travel-order start,
+    into blocks no longer than that (`split_pieces`). Returns Blocks,
+    unsorted."""
     incident = {}
     for edge in edges:
         incident.setdefault(edge.from_node, []).append(edge)
@@ -335,7 +488,7 @@ def merge_chains(edges):
 
     def joinable(node):
         touching = incident[node]
-        return len(touching) == 2 and touching[0] is not touching[1] and touching[0].name == touching[1].name
+        return len(touching) == 2 and touching[0] is not touching[1] and key(touching[0]) == key(touching[1])
 
     def other(node, edge):
         first, second = incident[node]
@@ -383,30 +536,58 @@ def merge_chains(edges):
                 node = far_end(following, node)
                 current = following
 
-        ordered = []  # (edge, oriented vertices)
+        ordered = []  # (edge, oriented vertices, node the edge starts at in travel order)
         for edge, exit_node in reversed(backward if not closed else []):
             # `exit_node` is where this edge meets the next one toward the seed.
-            vertices = edge.vertices if edge.to_node == exit_node else edge.vertices[::-1]
-            ordered.append((edge, vertices))
-        ordered.append((seed, seed.vertices))
+            if edge.to_node == exit_node:
+                ordered.append((edge, edge.vertices, edge.from_node))
+            else:
+                ordered.append((edge, edge.vertices[::-1], edge.to_node))
+        ordered.append((seed, seed.vertices, seed.from_node))
         node = seed.to_node
         for edge in forward:
-            vertices = edge.vertices if edge.from_node == node else edge.vertices[::-1]
+            if edge.from_node == node:
+                ordered.append((edge, edge.vertices, edge.from_node))
+            else:
+                ordered.append((edge, edge.vertices[::-1], edge.to_node))
             node = far_end(edge, node)
-            ordered.append((edge, vertices))
 
-        joined = list(ordered[0][1])
-        for _, vertices in ordered[1:]:
-            if vertices[0] != joined[-1]:
+        for previous, following in zip(ordered, ordered[1:]):
+            if following[1][0] != previous[1][-1]:
                 raise BuildError(f"chain through TLID {seed.tlid} does not connect")
-            joined.extend(vertices[1:])
-        chain = [edge for edge, _ in ordered]
-        for edge in chain:
+        for edge, _, _ in ordered:
             if edge.tlid in visited:
                 raise BuildError(f"TLID {edge.tlid} is in two chains")
             visited.add(edge.tlid)
-        blocks.append(Block(chain, joined))
+        for piece in split_pieces(ordered, max_meters):
+            joined = list(piece[0][1])
+            for _, vertices, _ in piece[1:]:
+                joined.extend(vertices[1:])
+            last_edge, _, last_start = piece[-1]
+            blocks.append(Block([edge for edge, _, _ in piece], joined, piece[0][2], far_end(last_edge, last_start)))
     return blocks
+
+
+def split_pieces(ordered, max_meters):
+    """`ordered` (a chain's edges in travel order) cut at edge boundaries so
+    no piece's length (`app_length`) passes `max_meters`: a piece takes the
+    next edge only while the joined length stays within it. An edge longer
+    than `max_meters` is a piece of its own. Without `max_meters`, one piece."""
+    if max_meters is None:
+        return [ordered]
+    pieces = []
+    current = []
+    vertices = []
+    for item in ordered:
+        candidate = vertices + item[1][1:] if current else list(item[1])
+        if current and app_length(candidate) > max_meters:
+            pieces.append(current)
+            current, vertices = [item], list(item[1])
+        else:
+            current.append(item)
+            vertices = candidate
+    pieces.append(current)
+    return pieces
 
 
 def clip(blocks, boundary, area_code):
@@ -419,6 +600,129 @@ def clip(blocks, boundary, area_code):
     return kept
 
 
+def assign_areas(blocks, boundaries, rest_area=None):
+    """Each block goes to the first area whose boundary holds its midpoint
+    by length, else to `rest_area` (a code) when given, else is dropped.
+    `boundaries` is [(code, Boundary)] in area order. Returns the kept."""
+    kept = []
+    for block in blocks:
+        middle = midpoint_by_length(block.vertices)
+        block.area = next((code for code, boundary in boundaries if boundary.contains(middle)), rest_area)
+        if block.area is not None:
+            kept.append(block)
+    return kept
+
+
+# MARK: - Folding (#257)
+
+
+def fold(blocks, fold_meters):
+    """Joins every street block under `fold_meters` to a neighbour, then drops
+    the ones left (see the module docstring). Returns (blocks, joined,
+    dropped), where joined and dropped are lists of the shorter blocks' ids,
+    with the area each was in."""
+    by_id = {block.id: block for block in blocks}
+    incident = {}
+    for block in blocks:
+        incident.setdefault(block.start_node, []).append(block.id)
+        incident.setdefault(block.end_node, []).append(block.id)
+
+    def is_short(block):
+        return block.road_class == ROAD_CLASS_STREET and block.length < fold_meters
+
+    def candidates(block):
+        """(neighbour, shared node) for each end of `block` touched by
+        exactly two kept blocks, the other a street of the same area."""
+        found = []
+        for node in (block.start_node, block.end_node):
+            touching = incident[node]
+            if len(touching) != 2 or block.id not in touching:
+                continue
+            other_id = touching[0] if touching[1] == block.id else touching[1]
+            if other_id == block.id:
+                continue  # a ring meeting itself
+            other = by_id[other_id]
+            if other.road_class == block.road_class and other.area == block.area:
+                found.append((other, node))
+        return found
+
+    def oriented_from(block, node):
+        """`block`'s vertices starting at `node`, and the node it ends at."""
+        if block.start_node == node:
+            return block.vertices, block.end_node
+        return block.vertices[::-1], block.start_node
+
+    joined = []
+    queue = [block.id for block in blocks if is_short(block)]
+    heapq.heapify(queue)
+    while queue:
+        block_id = heapq.heappop(queue)
+        block = by_id.get(block_id)
+        if block is None or not is_short(block):
+            continue
+        options = candidates(block)
+        if not options:
+            continue
+        neighbour, node = max(options, key=lambda option: (option[0].length, -option[0].id))
+        if (block.length, -block.id) > (neighbour.length, -neighbour.id):
+            survivor, absorbed = block, neighbour
+        else:
+            survivor, absorbed = neighbour, block
+        added, far = oriented_from(absorbed, node)
+        if survivor.end_node == node:
+            survivor.vertices = survivor.vertices + added[1:]
+            survivor.end_node = far
+        else:
+            survivor.vertices = added[::-1][:-1] + survivor.vertices
+            survivor.start_node = far
+        survivor.edges = sorted(survivor.edges + absorbed.edges, key=lambda e: e.tlid)
+        survivor.length = app_length(survivor.vertices)
+        incident[node] = []
+        touching = incident[far]
+        touching[touching.index(absorbed.id)] = survivor.id
+        del by_id[absorbed.id]
+        joined.append((absorbed.id, absorbed.area))
+        if is_short(survivor):
+            heapq.heappush(queue, survivor.id)
+    dropped = [(block.id, block.area) for block in by_id.values() if is_short(block)]
+    kept = [block for block in by_id.values() if not is_short(block)]
+    return kept, joined, dropped
+
+
+# MARK: - Freeway routes
+
+
+def route_ids_for(names, routes):
+    """The ids of the `routes` entries listing one of `names`, table order."""
+    return [route_id for route_id, _, listed in routes if names.intersection(listed)]
+
+
+def freeway_key(routes):
+    """A freeway edge's merge key: its FULLNAME and the routes it matches."""
+    return lambda edge: (edge.name, frozenset(route_ids_for(edge.names, routes)))
+
+
+def assign_routes(blocks, routes):
+    """Sets `route` on every freeway block to the first `routes` entry listing
+    one of its names. Returns [(block id, matched ids, winner)] for blocks
+    that matched more than one entry. Fails on a block that matches none."""
+    two_routes = []
+    for block in blocks:
+        if block.road_class != ROAD_CLASS_FREEWAY:
+            continue
+        names = set().union(*(edge.names for edge in block.edges))
+        matched = route_ids_for(names, routes)
+        if not matched:
+            raise BuildError(f"freeway block {block.id} has no route in the table; its names are {sorted(names)}")
+        block.route = matched[0]
+        if len(matched) > 1:
+            two_routes.append((block.id, matched, matched[0]))
+    return two_routes
+
+
+# MARK: - Writing
+
+
 def validate(blocks):
     for block in blocks:
         if block.id > UINT32_MAX or block.id < 0:
@@ -429,36 +733,94 @@ def validate(blocks):
             raise BuildError(f"block {block.id} has {len(block.vertices)} vertices, over {MAX_VERTICES}")
 
 
-def encode(blocks, region_id, area_codes):
-    """Returns (file bytes, stamp). `blocks` must already be validated."""
+def encode(blocks, region_id, area_codes, routes=None):
+    """Returns (file bytes, stamp). `blocks` must already be validated.
+    With `routes` (the route table; each freeway block's `route` set) the
+    file is format 3 with a route section, else format 2."""
     blocks = sorted(blocks, key=lambda b: b.id)
     ids = [b.id for b in blocks]
     if len(set(ids)) != len(ids):
         raise BuildError("duplicate block ids")
-    segments = bytearray()
+    body = bytearray()
     for block in blocks:
-        segments += struct.pack("<IBBH", block.id, block.area, ROAD_CLASS_STREET, len(block.vertices))
+        body += struct.pack("<IBBH", block.id, block.area, block.road_class, len(block.vertices))
         for lon, lat in block.vertices:
-            segments += struct.pack("<ff", lon, lat)
-    digest = hashlib.sha256(bytes(segments)).digest()
+            body += struct.pack("<ff", lon, lat)
+    version = FORMAT_VERSION
+    if routes is not None:
+        version = FORMAT_VERSION_ROUTES
+        names = {route_id: name for route_id, name, _ in routes}
+        members = {}
+        for block in blocks:
+            if block.route is not None:
+                members.setdefault(block.route, []).append(block.id)
+        body += struct.pack("<H", len(members))
+        for route_id in sorted(members):
+            name = names[route_id].encode("utf-8")
+            if route_id > 0xFFFF or len(name) > 0xFF:
+                raise BuildError(f"route {route_id} {names[route_id]!r} does not fit the route section")
+            body += struct.pack("<HB", route_id, len(name)) + name
+            body += struct.pack(f"<I{len(members[route_id])}I", len(members[route_id]), *members[route_id])
+    digest = hashlib.sha256(bytes(body)).digest()
     stamp = struct.unpack("<I", digest[:4])[0]
     header = bytearray(MAGIC)
-    header += struct.pack("<HIHIB", FORMAT_VERSION, stamp, region_id, len(blocks), len(area_codes))
+    header += struct.pack("<HIHIB", version, stamp, region_id, len(blocks), len(area_codes))
     for code in area_codes:
         header += struct.pack("<BI", code, sum(1 for b in blocks if b.area == code))
-    return bytes(header + segments), stamp
+    return bytes(header + body), stamp
 
 
-def build(edges, places, region_id=REGION_ID, areas=AREAS):
-    """`places` maps an area's name to its rings. Returns (bytes, stamp, blocks, chains)."""
+class Built:
+    """What `build_region` made: the file and what the report prints."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+
+def build_region(
+    edges, places, region_id=REGION_ID, areas=AREAS, rest_area=None, routes=None, fold_meters=None,
+    freeway_max_meters=FREEWAY_BLOCK_MAX_METERS,
+):
+    """`places` maps an area's name to its rings. Without `rest_area` blocks
+    outside every area are dropped; without `routes` freeway edges fail the
+    build and the file is format 2; without `fold_meters` nothing folds.
+    Freeway chains are cut at `freeway_max_meters` (streets never are)."""
     check_node_positions(edges)
-    chains = merge_chains(edges)
-    written = []
-    for code, name in areas:
-        written += clip(chains, Boundary(places[name]), code)
-    validate(written)
-    data, stamp = encode(written, region_id, [code for code, _ in areas])
-    return data, stamp, sorted(written, key=lambda b: b.id), chains
+    streets = [e for e in edges if e.road_class == ROAD_CLASS_STREET]
+    freeways = [e for e in edges if e.road_class == ROAD_CLASS_FREEWAY]
+    if freeways and routes is None:
+        raise BuildError(f"{len(freeways)} freeway edges and no route table")
+    chains = merge_chains(streets)
+    freeway_chains = merge_chains(freeways, freeway_key(routes), freeway_max_meters) if freeways else []
+    boundaries = [(code, Boundary(places[name])) for code, name in areas]
+    rest_code = rest_area[0] if rest_area else None
+    kept = assign_areas(chains + freeway_chains, boundaries, rest_code)
+    unfolded = sorted(kept, key=lambda b: b.id)
+    lengths = [(b.area, b.road_class, b.length) for b in unfolded]
+    joined, dropped = [], []
+    if fold_meters:
+        kept, joined, dropped = fold(kept, fold_meters)
+    validate(kept)
+    two_routes = assign_routes(kept, routes) if routes is not None else []
+    area_codes = [code for code, _ in areas] + ([rest_code] if rest_area else [])
+    data, stamp = encode(kept, region_id, area_codes, routes)
+    return Built(
+        data=data,
+        stamp=stamp,
+        blocks=sorted(kept, key=lambda b: b.id),
+        chains=chains,
+        freeway_chains=freeway_chains,
+        lengths_before_fold=lengths,
+        joined=joined,
+        dropped=dropped,
+        two_routes=two_routes,
+    )
+
+
+def build(edges, places, region_id=REGION_ID, areas=AREAS, **options):
+    """`build_region` as (bytes, stamp, blocks, street chains)."""
+    built = build_region(edges, places, region_id, areas, **options)
+    return built.data, built.stamp, built.blocks, built.chains
 
 
 def edge_level_count(edges, boundary):
@@ -489,15 +851,93 @@ def cached(url, name):
 
 def write_details(path, blocks):
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write("id\tarea\ttlids\tmtfcc\tnames\tmid_lat\tmid_lon\tvertices\tmeters\n")
+        handle.write("id\tarea\tclass\troute\ttlids\tmtfcc\tnames\tmid_lat\tmid_lon\tvertices\tmeters\n")
         for block in blocks:
             lon, lat = midpoint_by_length(block.vertices)
             names = sorted({edge.name for edge in block.edges})
             handle.write(
-                f"{block.id}\t{block.area}\t{','.join(str(e.tlid) for e in block.edges)}\t"
+                f"{block.id}\t{block.area}\t{block.road_class}\t{block.route if block.route is not None else ''}\t"
+                f"{','.join(str(e.tlid) for e in block.edges)}\t"
                 f"{','.join(sorted({e.mtfcc for e in block.edges}))}\t{'|'.join(names)}\t"
-                f"{lat:.6f}\t{lon:.6f}\t{len(block.vertices)}\t{polyline_length(block.vertices):.1f}\n"
+                f"{lat:.6f}\t{lon:.6f}\t{len(block.vertices)}\t{block.length:.1f}\n"
             )
+
+
+def length_histogram(lengths, upper, step):
+    """Counts of `lengths` in [0, step), [step, 2 step), ... below `upper`."""
+    counts = [0] * int(upper // step)
+    for length in lengths:
+        if length < upper:
+            counts[int(length // step)] += 1
+    return counts
+
+
+def print_report(built, edges, read_count, areas, rest_area, routes, fold_meters):
+    blocks = built.blocks
+    area_names = dict(areas + ([rest_area] if rest_area else []))
+    classes = {ROAD_CLASS_STREET: "street", ROAD_CLASS_FREEWAY: "freeway"}
+    print(f"edges read: {read_count}")
+    by_mtfcc = {}
+    for edge in edges:
+        by_mtfcc[edge.mtfcc] = by_mtfcc.get(edge.mtfcc, 0) + 1
+    print("edges kept by MTFCC: " + ", ".join(f"{k} {v}" for k, v in sorted(by_mtfcc.items())))
+    streets = sum(1 for e in edges if e.road_class == ROAD_CLASS_STREET)
+    print(f"street chains after merge: {len(built.chains)} ({streets - len(built.chains)} edges merged away)")
+    print(f"freeway chains after merge: {len(built.freeway_chains)}")
+
+    print(f"street blocks under 40 m before folding, by 2 m (area code: counts from [0, 2) to [38, 40)):")
+    for code in sorted(area_names):
+        under = [length for area, road, length in built.lengths_before_fold if area == code and road == 0]
+        histogram = length_histogram(under, 40, 2)
+        print(f"  {area_names[code]} ({code}): {sum(histogram)} under 40 m, "
+              f"{sum(1 for length in under if length < fold_meters)} under {fold_meters:g} m: {histogram}")
+    for code in sorted(area_names):
+        joined = sum(1 for _, area in built.joined if area == code)
+        dropped = sum(1 for _, area in built.dropped if area == code)
+        print(f"folding at {fold_meters:g} m, {area_names[code]} ({code}): {joined} joined, {dropped} dropped")
+    print(f"folding at {fold_meters:g} m, total: {len(built.joined)} joined, {len(built.dropped)} dropped")
+
+    print(f"blocks written: {len(blocks)}")
+    for code in sorted(area_names):
+        for road in sorted(classes):
+            count = sum(1 for b in blocks if b.area == code and b.road_class == road)
+            print(f"  {area_names[code]} ({code}) {classes[road]}: {count}")
+    by_class = {}
+    for block in blocks:
+        key = "+".join(sorted({e.mtfcc for e in block.edges}))
+        by_class[key] = by_class.get(key, 0) + 1
+    print("blocks by MTFCC: " + ", ".join(f"{k} {v}" for k, v in sorted(by_class.items())))
+    short = [b.id for b in blocks if b.road_class == ROAD_CLASS_STREET and b.length < fold_meters]
+    print(f"street blocks under {fold_meters:g} m written: {len(short)}")
+    print(f"unnamed blocks: {sum(1 for b in blocks if all(not e.name for e in b.edges))}")
+
+    names = {route_id: name for route_id, name, _ in routes}
+    print("routes (id, name, blocks, km, of which in each area):")
+    for route_id, _, _ in sorted(routes):
+        members = [b for b in blocks if b.route == route_id]
+        if not members:
+            print(f"  {route_id} {names[route_id]}: no blocks")
+            continue
+        per_area = ", ".join(
+            f"{code} {sum(1 for b in members if b.area == code)}" for code in sorted(area_names)
+        )
+        print(f"  {route_id} {names[route_id]}: {len(members)} blocks, "
+              f"{sum(polyline_length(b.vertices) for b in members) / 1000:.3f} km ({per_area})")
+    freeway_blocks = [b for b in blocks if b.road_class == ROAD_CLASS_FREEWAY]
+    print(f"freeway blocks: {len(freeway_blocks)}, in a route: {sum(1 for b in freeway_blocks if b.route is not None)}, "
+          f"{sum(polyline_length(b.vertices) for b in freeway_blocks) / 1000:.3f} km")
+    lengths = sorted(b.length for b in freeway_blocks)
+    if lengths:
+        print(f"freeway block lengths (m): min {lengths[0]:.1f}, median {lengths[len(lengths) // 2]:.1f}, "
+              f"90th percentile {lengths[int(len(lengths) * 0.9)]:.1f}, max {lengths[-1]:.1f}")
+        over = sorted((b for b in freeway_blocks if b.length > FREEWAY_BLOCK_MAX_METERS), key=lambda b: -b.length)
+        print(f"freeway blocks over {FREEWAY_BLOCK_MAX_METERS:g} m (one edge each): {len(over)}, "
+              f"all single edges: {all(len(b.edges) == 1 for b in over)}")
+        for block in over[:5]:
+            print(f"  block {block.id}: {block.length:.1f} m, route {block.route}, area {block.area}")
+    print(f"blocks matching two or more routes: {len(built.two_routes)}")
+    for block_id, matched, winner in built.two_routes:
+        print(f"  block {block_id}: routes {matched}, in {winner}")
 
 
 def main(argv):
@@ -510,48 +950,40 @@ def main(argv):
 
     edges_zip = cached(EDGES_URL, f"{EDGES_NAME}.zip")
     places_zip = cached(PLACES_URL, f"{PLACES_NAME}.zip")
+    featnames_zip = cached(FEATNAMES_URL, f"{FEATNAMES_NAME}.zip")
     fields = dbf_fields(read_zip_member(edges_zip, f"{EDGES_NAME}.dbf")[:8192])
     print(f"TIGER/Line {TIGER_YEAR}: {EDGES_URL}")
     print(f"TIGER/Line {TIGER_YEAR}: {PLACES_URL}")
+    print(f"TIGER/Line {TIGER_YEAR}: {FEATNAMES_URL}")
     print(f"edges fields: {', '.join(fields)}")
 
-    read_count, edges = load_edges(edges_zip)
+    read_count, edges = load_edges(edges_zip, COUNTY_MTFCC)
+    freeway_tlids = {e.tlid for e in edges if e.road_class == ROAD_CLASS_FREEWAY}
+    featnames = read_zip_member(featnames_zip, f"{FEATNAMES_NAME}.dbf")
+    edges = with_alternates(edges, alternate_names(featnames, freeway_tlids))
     places = {}
     for code, name in AREAS:
         geoid, rings = load_place(places_zip, name)
         places[name] = rings
         print(f"area {code} {name}: place GEOID {geoid}, {len(rings)} ring(s), {sum(len(r) for r in rings)} vertices")
+    print(f"area {REST_AREA[0]} {REST_AREA[1]}: every other kept block")
 
-    data, stamp, blocks, chains = build(edges, places)
-    edges_in_blocks = sum(len(b.edges) for b in blocks)
-    lons = [struct.unpack("<f", struct.pack("<f", v[0]))[0] for b in blocks for v in b.vertices]
-    lats = [struct.unpack("<f", struct.pack("<f", v[1]))[0] for b in blocks for v in b.vertices]
-
-    print(f"edges read: {read_count}")
-    print(f"edges kept (MTFCC {', '.join(sorted(KEPT_MTFCC))}): {len(edges)}")
-    print(f"county chains after merge: {len(chains)} ({len(edges) - len(chains)} edges merged away)")
-    print(f"blocks written: {len(blocks)} from {edges_in_blocks} edges ({edges_in_blocks - len(blocks)} merged away)")
-    for code, name in AREAS:
-        print(f"  {name} ({code}): {sum(1 for b in blocks if b.area == code)}")
-    by_class = {}
-    for block in blocks:
-        key = "+".join(sorted({e.mtfcc for e in block.edges}))
-        by_class[key] = by_class.get(key, 0) + 1
-    print("blocks by MTFCC: " + ", ".join(f"{k} {v}" for k, v in sorted(by_class.items())))
-    print(f"unnamed blocks: {sum(1 for b in blocks if all(not e.name for e in b.edges))}")
+    built = build_region(
+        edges, places, rest_area=REST_AREA, routes=FREEWAY_ROUTES, fold_meters=FOLD_METERS
+    )
+    print_report(built, edges, read_count, AREAS, REST_AREA, FREEWAY_ROUTES, FOLD_METERS)
+    lons = [struct.unpack("<f", struct.pack("<f", v[0]))[0] for b in built.blocks for v in b.vertices]
+    lats = [struct.unpack("<f", struct.pack("<f", v[1]))[0] for b in built.blocks for v in b.vertices]
     print(f"vertices: {len(lons)}")
     print(f"bounding box: lon {min(lons):.6f} to {max(lons):.6f}, lat {min(lats):.6f} to {max(lats):.6f}")
-    for code, name in AREAS:
-        inside, merged = edge_level_count(edges, Boundary(places[name]))
-        print(f"edge-level reading (clip edges, then merge), {name}: {inside} edges, {merged} blocks")
-    print(f"dataset stamp: {stamp} (0x{stamp:08x})")
+    print(f"dataset stamp: {built.stamp} (0x{built.stamp:08x})")
 
     os.makedirs(os.path.dirname(output), exist_ok=True)
     with open(output, "wb") as handle:
-        handle.write(data)
-    print(f"wrote {output} ({len(data)} bytes)")
+        handle.write(built.data)
+    print(f"wrote {output} ({len(built.data)} bytes)")
     if details:
-        write_details(details, blocks)
+        write_details(details, built.blocks)
         print(f"wrote {details}")
 
 

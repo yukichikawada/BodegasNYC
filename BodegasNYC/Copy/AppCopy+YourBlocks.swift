@@ -22,6 +22,9 @@ nonisolated extension AppCopy {
         /// catalog's region name and is not shown yet (design DS4.1); the
         /// screens say "Lancaster", and the map button "AV" (DS1).
         case losAngelesCounty, lancaster, lancasterShort
+        /// The county area's map-button label (#251 design DS3.3), in the
+        /// catalog from PR A and on no screen until its area has a mode.
+        case losAngelesCountyShort
         /// Your Blocks outside every region (#249 design DS3), in the status
         /// section's place for a failure; `.primary`, no symbol, no action.
         case notCountedHere
@@ -69,6 +72,7 @@ nonisolated extension AppCopy {
             case .losAngelesCounty: CopyString(kind: .value, text: "Los Angeles County")
             case .lancaster: CopyString(kind: .value, text: "Lancaster")
             case .lancasterShort: CopyString(kind: .value, text: "AV")
+            case .losAngelesCountyShort: CopyString(kind: .value, text: "LA")
             case .notCountedHere:
                 CopyString(kind: .body, text: "Blocks aren't counted here yet. Your walks are still saved.")
             case .footer:

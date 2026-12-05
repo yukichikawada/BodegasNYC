@@ -51,10 +51,10 @@ struct StreetGridFormatTwoTests {
         let errors: [StreetGrid.LoadError?] = [
             Self.error(F.binaryV2(segments: Self.segments, areaCounts: nine)),
             Self.error(F.binaryV2(segments: Self.segments, magic: Array("MBRX".utf8))),
-            Self.error(F.binaryV2(segments: Self.segments, version: 3)),
+            Self.error(F.binaryV2(segments: Self.segments, version: 4)),
             Self.error(F.binaryV2(segments: Self.segments, truncateBy: 5))
         ]
-        #expect(errors == [.tooManyAreas(9), .badMagic, .unsupportedVersion(3), .truncated])
+        #expect(errors == [.tooManyAreas(9), .badMagic, .unsupportedVersion(4), .truncated])
         #expect(Set(errors.map { "\(String(describing: $0))" }).count == 4)
         #expect(Self.error(F.binaryV2(segments: Self.segments, areaCounts: [(code: 1, count: 1)])) == .badArea(2))
         #expect(Self.error(F.binaryV2(segments: Self.segments, areaCounts: [(1, 1), (1, 1)])) == .badArea(1))
@@ -65,17 +65,19 @@ struct StreetGridFormatTwoTests {
         #expect(Self.error(F.binaryV2(segments: Self.segments) + Data([0])) == .countMismatch)
     }
 
-    /// protects=PR 0's real `la-county-streets.bin` reads through the format 2 parser: region 2, one area
-    /// (code 1) of 8,484 blocks, 8,484 street segments, the stamp equal to the first 4 bytes of the segment
-    /// section's SHA-256 recomputed here, and the vertex box PR 0 reported; fails_when=the parser misreads a
-    /// real file's header or any segment, or the file and its stamp drift apart; no_claim=that the blocks
-    /// exist on the ground (PR 0's satellite check) or match well (PR 2).
+    /// protects=PR 0's real Lancaster file (bundled until #251 PR A, kept as the test fixture
+    /// `lancaster-format-2.bin`) reads through the format 2 parser: region 2, one area (code 1) of 8,484
+    /// blocks, 8,484 street segments, no routes, the stamp equal to the first 4 bytes of the segment section's
+    /// SHA-256 recomputed here, and the vertex box PR 0 reported; fails_when=the parser misreads a real file's
+    /// header or any segment, a format 2 file stops loading once format 3 exists, or the file and its stamp
+    /// drift apart; no_claim=that the blocks exist on the ground (PR 0's satellite check) or match well (PR 2).
     @Test func readsTheRealLancasterFile() throws {
-        let url = try #require(Bundle(for: StreetGrid.self).url(forResource: "la-county-streets", withExtension: "bin"))
+        let url = try #require(Bundle(for: FakeMotionProvider.self).url(forResource: "lancaster-format-2", withExtension: "bin"))
         let data = try Data(contentsOf: url)
         #expect(data.count == 371_318)
         let grid = try StreetGrid(data: data)
         #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_484] && grid.segmentCount == 8_484)
+        #expect(grid.routes.isEmpty && grid.streetBlockCounts == [1: 8_484])
         #expect(grid.areaCodes.allSatisfy { $0 == 1 } && grid.roadClasses.allSatisfy { $0 == 0 })
         let headerSize = 17 + 5
         let digest = Array(SHA256.hash(data: data.dropFirst(headerSize)))

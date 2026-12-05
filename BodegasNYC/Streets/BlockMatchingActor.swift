@@ -355,8 +355,9 @@ actor BlockMatchingActor {
         let store = WalkedBlockStore(container: container, grid: grid, region: region)
         stores[regionID] = store
         // Once, with the grid (#213 eng R6): the map button's scope lookup,
-        // and whether a coordinate has streets near it (#249 A7).
-        areaMasks[regionID] = grid.areaMask(areas: region.areas)
+        // and whether a coordinate has streets near it (#249 A7), over the
+        // counted areas only (#251 PR A: a county street credits nothing).
+        areaMasks[regionID] = grid.areaMask(areas: region.countedAreas)
         return store
     }
 }

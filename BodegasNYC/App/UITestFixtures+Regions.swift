@@ -44,13 +44,17 @@ nonisolated extension UITestFixtures {
 
     static let fixOnRewind: Coordinate? = coordinate(after: fixOnRewindArgument)
 
-    /// A walk down the centreline of the first Lancaster block between 80
-    /// and 200 m long, ending three hours before `now`: Lancaster reads "1 of
-    /// 8,484 blocks". Empty without `-UITestLancasterWalk` or the file.
+    /// A walk down the centreline of the first Lancaster street block (area
+    /// 1, road class 0, by id) between 80 and 200 m long, ending three hours
+    /// before `now`: Lancaster reads "1 of 8,112 blocks". Empty without
+    /// `-UITestLancasterWalk` or the file.
     static func lancasterWalkFixture(now: Date) -> [WalkedPointSnapshot] {
         guard seedsLancasterWalk,
               let grid = try? StreetGridLoader.shared.grid(for: Region.lancaster.id),
-              let index = (0 ..< grid.segmentCount).first(where: { (80 ... 200).contains(grid.length(of: $0)) })
+              let index = (0 ..< grid.segmentCount).first(where: {
+                  grid.areaCode(for: $0) == Area.lancaster.code && grid.roadClass(for: $0) == StreetGrid.streetClass
+                      && (80 ... 200).contains(grid.length(of: $0))
+              })
         else { return [] }
         let walk = centerlineWalk(grid: grid, segment: index)
         // Three hours back, clear of the New York fixtures' walks (an hour
