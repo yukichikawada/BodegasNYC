@@ -225,6 +225,12 @@ struct RegionScreensTests {
             progress: [AreaProgress(area: .manhattan, walked: 0, total: 1)], isRecording: true, motion: .authorized
         )
         #expect(zeroInside.showsZeroLine && !zeroInside.isOutside, "control: inside, the zero line shows")
+        let zeroOutside = YourBlocksContent(
+            countState: .ready, hasCounted: true, region: R.south,
+            progress: [AreaProgress(area: .manhattan, walked: 0, total: 1)], isRecording: true, motion: .authorized,
+            isOutside: true
+        )
+        #expect(!zeroOutside.showsZeroLine && zeroOutside.regions.isEmpty, "outside: no zero line, no region at zero")
     }
 
     // MARK: Labels (DS1, DS4.1)
