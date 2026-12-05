@@ -239,7 +239,7 @@ enum SharedWalkCard {
             attributes: [.font: bodyFont, .foregroundColor: white]
         )
         let dates = NSAttributedString(
-            string: AppCopy.sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text,
+            string: AppCopy.sharedWalkPlacedDates(walk), // the place first outside NYC (#249 DS4.4)
             attributes: [.font: bodyFont, .foregroundColor: mutedTextColor]
         )
         let name = NSAttributedString(

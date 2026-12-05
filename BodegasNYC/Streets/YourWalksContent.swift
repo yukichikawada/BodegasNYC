@@ -158,7 +158,8 @@ struct YourWalksContent: Equatable {
             historyFailed: historyFailed
         )
         self.phase = phase
-        let today = WalkedDayKey(date: now, in: RegionCatalog.assumed.timeZone)
+        // Today in the layout's zone: the active region's (#249 A13).
+        let today = WalkedDayKey(date: now, in: layout.timeZone)
         let walked = history?.walkedDays ?? []
         walkedDays = Set(walked.map(\.day))
         let start = switch phase {
@@ -166,8 +167,13 @@ struct YourWalksContent: Equatable {
         case .noWalkedDay: history?.days.first?.day ?? today
         default: today
         }
+        // Through the last day with a row when it is after today: a calendar
+        // of every region (#249 DS2) can hold a day keyed in another zone
+        // that is already tomorrow here (a New York walk at 5 a.m. Eastern
+        // is still yesterday's 2 a.m. in Lancaster), and it must show.
+        let end = max(today, history?.days.last?.day ?? today)
         months = Self.showsGrid(phase)
-            ? WalkMonth.months(from: min(start, today), through: today, history: history, today: today, layout: layout)
+            ? WalkMonth.months(from: min(start, today), through: end, history: history, today: today, layout: layout)
             : []
         self.isRecording = isRecording
         isRecordingOff = !isRecording && pausedProblem == nil
@@ -188,11 +194,15 @@ struct YourWalksContent: Equatable {
     }
 
     /// The months the grid draws for `layout`, as `Calendar.current` with
-    /// New York's zone (eng A7). Nonisolated so `WalkProgress` can take
-    /// its first weekday as a default (#188 eng E5).
-    nonisolated static var layoutCalendar: Calendar {
+    /// the active region's zone (eng A7, #249 A13): "today" is that zone's
+    /// walk day. Nonisolated so `WalkProgress` can take its first weekday
+    /// as a default (#188 eng E5), which no zone changes.
+    nonisolated static func layoutCalendar(in zone: TimeZone) -> Calendar {
         var calendar = Calendar.current
-        calendar.timeZone = RegionCatalog.assumed.timeZone
+        calendar.timeZone = zone
         return calendar
     }
+
+    /// `Calendar.current`'s first weekday, for `WalkProgress`.
+    nonisolated static var layoutFirstWeekday: Int { Calendar.current.firstWeekday }
 }

@@ -141,6 +141,33 @@ extension MapScreenView {
         }
     }
 
+    /// Hands the settled centre to the active region's order (#249 eng A1).
+    /// The launch camera is the fallback until a settle moves its centre the
+    /// way a takeover does (`isCameraTakeover`: past 20 m, outside a
+    /// resize's layout grace); from then on the map's centre counts.
+    func regionDidSettle(center: Coordinate) {
+        var hasLeft = hasLeftFallbackCamera
+        if !hasLeft {
+            hasLeft = !Self.launchCameraIsFallback || Self.isCameraTakeover(
+                from: Coordinate(Self.fallbackCamera.center),
+                to: center,
+                secondsSinceResize: mapResizedAt.map { Date().timeIntervalSince($0) }
+            )
+            if hasLeft { hasLeftFallbackCamera = true }
+        }
+        streetsWalkedViewModel?.mapDidSettle(center: center, isFallbackCamera: !hasLeft)
+    }
+
+    /// Whether the launch camera is the fallback (always, except under the
+    /// DEBUG `-UITestMapCenter`, which stands for a map the user moved).
+    static var launchCameraIsFallback: Bool {
+        #if DEBUG
+        return UITestFixtures.mapCenter == nil
+        #else
+        return true
+        #endif
+    }
+
     /// The mask arrived (eng R6): the scope is recomputed for the last
     /// settle unless the camera is moving.
     func maskDidArrive() {
@@ -302,7 +329,7 @@ struct StreetsWalkedMapButton: View {
     }
 
     private var largeContentTitle: String {
-        [face.scopeLabel, face.percentText].compactMap { $0 }.joined(separator: " ")
+        [face.largeContentPlace, face.percentText].compactMap { $0 }.joined(separator: " ")
             .nonEmpty ?? face.accessibilityLabel
     }
 

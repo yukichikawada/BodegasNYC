@@ -57,6 +57,9 @@ nonisolated struct WalkRecap: Sendable, Equatable {
     /// Every month with a walked day, a month with no new block included
     /// (design D3, AC 2), oldest first.
     let months: [RecapMonth]
+    /// The place outside New York City ("Lancaster", #249 design DS4.4):
+    /// the picture, the video and the spoken value name it with the month.
+    var place: String?
 
     /// `nil` without a walked day: the tab shows the history states.
     init?(history: WalkedHistory, today: WalkedDayKey) {
@@ -96,7 +99,9 @@ nonisolated struct WalkRecap: Sendable, Equatable {
     }
 
     func month(_ month: RecapMonth) -> WalkRecapMonth {
-        WalkRecapMonth(month: month, history: history, today: today)
+        var recapMonth = WalkRecapMonth(month: month, history: history, today: today)
+        recapMonth.place = place
+        return recapMonth
     }
 
     static func == (lhs: WalkRecap, rhs: WalkRecap) -> Bool {
@@ -122,6 +127,8 @@ nonisolated struct WalkRecapMonth: Sendable, Equatable {
     /// Every block walked in the month, repeats included: what the picture
     /// frames (E2).
     let walkedIDs: Set<UInt32>
+    /// `WalkRecap.place`.
+    var place: String?
 
     init(month: RecapMonth, history: WalkedHistory, today: WalkedDayKey) {
         self.month = month
@@ -295,9 +302,10 @@ nonisolated struct WalkRecapText: Sendable, Equatable {
     /// The frame's month (DS1 line 3): "October 2026"; the current month's
     /// dates, "Dec 1–9, 2026", never "so far": the video is watched later.
     var bandMonth: String {
-        month.isCurrent
+        let dates = month.isCurrent
             ? AppCopy.sharedWalkDates(first: month.month.first, last: month.lastDay).text
             : AppCopy.walkMonthTitle(month.month.first).text
+        return month.place.map { $0 + AppCopy.walksSeparator + dates } ?? dates // #249 DS4.4
     }
 
     /// The one adjustable element's value (DS7).

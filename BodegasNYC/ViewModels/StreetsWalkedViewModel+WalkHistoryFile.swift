@@ -81,7 +81,8 @@ extension StreetsWalkedViewModel {
             historyTransferState = .idle
         }
         do {
-            return .exported(try await historyTransfer.export(through: tapTime))
+            // The files are named for the active region's day (#249 A13).
+            return .exported(try await historyTransfer.export(through: tapTime, zone: region.timeZone))
         } catch {
             telemetry.record(error, context: "walk_history.export")
             return .failed

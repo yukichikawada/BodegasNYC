@@ -4,7 +4,7 @@ import Foundation
 /// it is tested without a view: the dates, the walk they hold, and whether
 /// the picture on show is the one for them.
 ///
-/// Dates are New York walk days from the first walked day through today;
+/// Dates are the region's walk days from the first walked day through today;
 /// moving From past To drags To along. A picture is made for one request
 /// (the dates and the history's version) and freezes its `SharedWalk`;
 /// Share is enabled only while the picture shown is for the current
@@ -39,6 +39,8 @@ struct ShareWalkForm {
     static let maxBlocks = 5_000
 
     private(set) var history: WalkedHistory
+    /// The region the history is (#249): held for the form's life (DS4.4).
+    let regionID: Int
     let today: WalkedDayKey
     private(set) var start: WalkedDayKey
     private(set) var end: WalkedDayKey
@@ -57,14 +59,20 @@ struct ShareWalkForm {
     /// Preset to `day` (a walked day, or Your Walks' most recent one),
     /// clamped into the allowed days. `nil` when the history has no walked
     /// day, so there is nothing to share.
-    init?(history: WalkedHistory, preset day: WalkedDayKey, today: WalkedDayKey) {
+    init?(
+        history: WalkedHistory,
+        preset day: WalkedDayKey,
+        today: WalkedDayKey,
+        regionID: Int = RegionCatalog.legacyRegionID
+    ) {
         guard let first = history.walkedDays.first?.day else { return nil }
         self.history = history
+        self.regionID = regionID
         self.today = max(today, first)
         let preset = min(max(day, first), self.today)
         start = preset
         end = preset
-        walk = history.shareSummary(from: preset, to: preset)
+        walk = history.shareSummary(from: preset, to: preset, regionID: regionID)
         link = Self.link(for: walk)
     }
 
@@ -78,7 +86,7 @@ struct ShareWalkForm {
     var phase: Phase {
         if walk.blockIDs.isEmpty { return .noBlocks }
         // Over 5,000 blocks, or a link past 2,000 characters (#177 PR 2).
-        if walk.blockCount > Self.maxBlocks || link == nil { return .tooManyBlocks }
+        if walk.blockCount > Self.maxBlocks || (link == nil && Self.carriesLink(walk)) { return .tooManyBlocks }
         if pictureRequest == request, picture != nil { return .ready }
         if failedRequest == request { return .failed }
         return .making
@@ -177,14 +185,23 @@ struct ShareWalkForm {
     }
 
     private mutating func recompute() {
-        walk = history.shareSummary(from: start, to: end)
+        walk = history.shareSummary(from: start, to: end, regionID: regionID)
         link = Self.link(for: walk)
     }
 
-    /// The link for `walk`, `nil` when it has no blocks or encodes
-    /// `.tooLong` (#177 PR 2).
+    /// The link for `walk`, `nil` when it has no blocks, encodes
+    /// `.tooLong` (#177 PR 2), or is walked outside New York City.
     static func link(for walk: SharedWalk) -> URL? {
-        guard case .url(let url) = SharedWalkLink.encode(walk) else { return nil }
+        guard carriesLink(walk), case .url(let url) = SharedWalkLink.encode(walk) else { return nil }
         return url
+    }
+
+    /// Whether a share of `walk` carries a link. #249 PR 3b removes this:
+    /// a version 1 link has no region, so a recipient would read another
+    /// region's block ids against New York City's street file. Until PR 3b
+    /// writes version 2, a walk outside region 1 is shared as the picture
+    /// and its text only (`ShareWalkSheet.consequenceTexts`).
+    static func carriesLink(_ walk: SharedWalk) -> Bool {
+        walk.regionID == RegionCatalog.legacyRegionID
     }
 }

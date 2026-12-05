@@ -65,6 +65,10 @@ extension StreetsWalkedViewModel {
     func openRewind() {
         guard !rewind.isOpen, hasHistory, let walksHistory,
               let range = WalkRewind(history: walksHistory, today: rewindToday), range.isAvailable else { return }
+        holdRegion(.rewind) // a late fix or a settle never swaps the day on screen (#249 DS4.4)
+        #if DEBUG
+        deliverUITestFixOnRewind()
+        #endif
         rewind.isOpen = true
         rewind.range = range
         rewind.layer = nil
@@ -83,6 +87,7 @@ extension StreetsWalkedViewModel {
         rewind.range = nil
         rewind.layer = nil
         rewind.pending = nil
+        releaseRegion(.rewind)
     }
 
     /// Selects `day`, clamped to the range. The card follows at once; the
@@ -141,14 +146,17 @@ extension StreetsWalkedViewModel {
         rewind.availabilityReadAttempted = true
         let start = recapReadStart()
         let generation = matcher.generation
+        let shown = region.id // the read is that region's, whatever moves meanwhile (A4)
         let outcome: BlockMatchingActor.HistoryOutcome
         if let read = rewind.readHistory {
             outcome = await read()
         } else {
-            outcome = await matcher.history()
+            outcome = await matcher.history(regionID: shown)
         }
         guard matcher.generation == generation, case .ready(let history) = outcome else { return }
-        if history.version != walksHistory?.version || walksHistory == nil { walksHistory = history }
+        if history.version != regionHistories[shown]?.version || regionHistories[shown] == nil {
+            regionHistories[shown] = history
+        }
         recapHistoryLanded(readStart: start)
     }
 
@@ -170,6 +178,7 @@ extension StreetsWalkedViewModel {
         }
         let liveIDs: Set<UInt32>? = day == rewind.range?.today ? walkedBlockIDs : nil
         let load = rewind.loadLayer
+        let regionID = region.id // held while Rewind is open (#249 DS4.4)
         rewind.pending = Task { [weak self, matcher = self.matcher] in
             // A newer day asked before this task started: skip the work.
             guard self?.rewind.token == token else { return }
@@ -177,7 +186,7 @@ extension StreetsWalkedViewModel {
             if let load {
                 layer = await load(day, liveIDs)
             } else {
-                layer = await matcher.rewindRuns(through: day, liveIDs: liveIDs)
+                layer = await matcher.rewindRuns(through: day, liveIDs: liveIDs, regionID: regionID)
             }
             guard let self, self.rewind.isOpen, self.rewind.token == token else { return }
             self.rewind.layer = layer

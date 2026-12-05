@@ -91,7 +91,9 @@ extension MapScreenView {
         let frame = settledFrame(measuredHeight: measured)
         lastSettledFrame = frame
         pinMotion.cameraDidSettle(camera: context.camera) // Show on Map's landing (#150), DS6
-        // The floating button's scope, on the near field (#213 spec 3).
+        // The active region first (#249 eng A1), so the scope reads its mask;
+        // then the floating button's scope, on the near field (#213 spec 3).
+        regionDidSettle(center: Coordinate(context.region.center))
         floatingButtonScope.cameraDidSettle(
             region: frame?.dataRegion ?? context.region, mask: streetsWalkedViewModel?.areaMask
         )
@@ -157,7 +159,7 @@ extension MapScreenView {
         }
         // The near field only (design DS2): pitched, MapKit's region reaches
         // the horizon, and north-first placement would name it first.
-        let region = frame?.dataRegion ?? Self.newYorkCityDefault
+        let region = frame?.dataRegion ?? Self.fallbackCamera
         var items = viewModel.displayItems
         // The held pin outside `displayItems` is drawn by its stand-in: it is
         // both a priority candidate and an obstacle (eng F1).

@@ -61,6 +61,8 @@ final class WalkRecapSession {
     @ObservationIgnored private let recordPlayed: (Bool) -> Void
     @ObservationIgnored let snapshotTimeout: Duration
     @ObservationIgnored let pinTimeout: Duration
+    /// The zone of the region the recap is about (#249 A13): the month's 4 a.m.
+    @ObservationIgnored let timeZone: TimeZone
 
     /// Builds a month's layers (the matcher's job; tests gate it).
     typealias Layers = @MainActor @Sendable (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers?
@@ -80,8 +82,10 @@ final class WalkRecapSession {
         clock: any Clock<Duration> = ContinuousClock(),
         snapshotTimeout: Duration = SharedWalkCard.snapshotTimeout,
         pinTimeout: Duration = SharedWalkCard.snapshotTimeout,
-        video: WalkRecapVideoMaker = WalkRecapVideoMaker()
+        video: WalkRecapVideoMaker = WalkRecapVideoMaker(),
+        timeZone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
     ) {
+        self.timeZone = timeZone
         selected = month
         cardMonth = fromCard ? month : nil
         autoplay = cardMonth
@@ -106,7 +110,8 @@ final class WalkRecapSession {
             },
             recordPlayed: { [weak viewModel] fromCard in viewModel?.recapPlayed(fromCard: fromCard) },
             fromCard: fromCard,
-            video: WalkRecapVideoMaker(recordShared: { [weak viewModel] in viewModel?.recapVideoShared() })
+            video: WalkRecapVideoMaker(recordShared: { [weak viewModel] in viewModel?.recapVideoShared() }),
+            timeZone: viewModel.region.timeZone
         )
     }
 
@@ -271,12 +276,12 @@ final class WalkRecapSession {
         source: RecapBodegaSource
     ) async -> [WalkRecapOwnBodega] {
         guard let userID = request.userID else { return [] }
-        let interval = month.month.interval(in: RegionCatalog.assumed.timeZone)
+        let interval = month.month.interval(in: timeZone)
         let fetch = source.fetch
         let rows = await RecapTimeout.first(within: pinTimeout) {
             try? await fetch(userID, interval)
         }
-        return WalkRecap.ownBodegas(rows ?? [], userID: userID, month: month)
+        return WalkRecap.ownBodegas(rows ?? [], userID: userID, month: month, in: timeZone)
     }
 }
 

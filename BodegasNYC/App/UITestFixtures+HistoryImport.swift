@@ -36,7 +36,8 @@ nonisolated extension UITestFixtures {
             path: "UITestImport-\(UUID().uuidString)",
             directoryHint: .isDirectory
         )
-        let name = WalkHistoryFile.fileName(exportedAt: now, part: 1, of: 1, in: RegionCatalog.assumed.timeZone)
+        // A New York fixture: its file is named in New York time.
+        let name = WalkHistoryFile.fileName(exportedAt: now, part: 1, of: 1, in: Region.newYorkCity.timeZone)
         let url = directory.appending(path: name)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

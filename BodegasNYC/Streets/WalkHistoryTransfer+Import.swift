@@ -67,7 +67,8 @@ extension WalkHistoryTransfer {
         _ url: URL,
         request: Int,
         removingAfterRead: Bool = false,
-        now: Date = Date()
+        now: Date = Date(),
+        zone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
     ) throws -> ImportPreview {
         let data = try read(url, removingAfterRead: removingAfterRead)
         let validated: WalkHistoryFile.Validated
@@ -85,7 +86,7 @@ extension WalkHistoryTransfer {
         if request >= (pendingImport?.request ?? .min) {
             pendingImport = PendingImport(request: request, fixes: new)
         }
-        let days = Self.walkDays(validated.fixes, in: RegionCatalog.assumed.timeZone)
+        let days = Self.walkDays(validated.fixes, in: zone)
         return ImportPreview(
             request: request,
             fileName: url.deletingPathExtension().lastPathComponent,
@@ -215,16 +216,18 @@ extension WalkHistoryTransfer {
 
     /// The distinct walk days of `fixes`, in order. Sorted first, so the
     /// calendar is asked about once per day, not once per fix.
-    private static func walkDays(_ fixes: [WalkHistoryFile.Fix], in timeZone: TimeZone) -> [WalkedDayKey] {
-        var days: [WalkedDayKey] = []
-        var current: DateInterval?
-        for time in fixes.map(\.recordedAt).sorted() {
-            if let current, current.start <= time, time < current.end { continue }
-            let key = WalkedDayKey(date: time, in: timeZone)
-            days.append(key)
-            current = key.interval(in: timeZone)
+    /// The walk days the fixes fall on, each in the zone of the region it
+    /// was recorded in (#249 A13), `zone` (the active region's) for a fix
+    /// outside every region; ascending, each day once.
+    static func walkDays(_ fixes: [WalkHistoryFile.Fix], in zone: TimeZone) -> [WalkedDayKey] {
+        let catalog = RegionCatalog.shipped
+        var days = Set<WalkedDayKey>()
+        for fix in fixes {
+            let coordinate = Coordinate(latitude: fix.latitude, longitude: fix.longitude)
+            let fixZone = catalog.region(containing: coordinate)?.timeZone ?? zone
+            days.insert(WalkedDayKey(date: fix.recordedAt, in: fixZone))
         }
-        return days
+        return days.sorted()
     }
 
     // MARK: The Inbox (eng A5)

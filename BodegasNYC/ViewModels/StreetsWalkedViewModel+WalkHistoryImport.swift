@@ -122,6 +122,7 @@ extension StreetsWalkedViewModel {
             replacements: replacements
         )
         historyTransferState = .reading
+        let zone = region.timeZone // days outside every region (#249 A13)
         historyImportTask = Task { [weak self] in
             guard let self else { return }
             let phase: HistoryImportPhase
@@ -130,7 +131,8 @@ extension StreetsWalkedViewModel {
                     file.url,
                     request: request,
                     removingAfterRead: file.isInboxCopy,
-                    now: now
+                    now: now,
+                    zone: zone
                 )
                 phase = Self.phase(for: preview)
             } catch let error as WalkHistoryTransfer.ImportError {

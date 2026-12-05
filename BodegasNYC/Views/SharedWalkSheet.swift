@@ -55,9 +55,10 @@ struct SharedWalkSheet: View {
         }
     }
 
-    /// The subtitle: "Nov 3–9, 2026".
+    /// The subtitle: "Nov 3–9, 2026", the place first outside New York City
+    /// ("Lancaster · Nov 3, 2026", #249 DS4.4).
     static func dates(_ walk: SharedWalk) -> String {
-        AppCopy.sharedWalkDates(first: walk.firstDay, last: walk.lastDay).text
+        AppCopy.sharedWalkPlacedDates(walk)
     }
 
     /// What the drawing depends on: the link (each one refits) and Retry.

@@ -21,10 +21,14 @@ nonisolated struct RecapOffer: Hashable, Sendable {
     }
 
     /// The month before the one `now`'s walk day is in: walk days turn at
-    /// 4 a.m. New York time (`WalkedDayKey`), so 3:59 a.m. on November 1st
-    /// still belongs to October and the last finished month is September.
-    static func lastFinishedMonth(now: Date) -> RecapMonth {
-        RecapMonth(WalkedDayKey(date: now, in: RegionCatalog.assumed.timeZone)).previous
+    /// 4 a.m. in the region's zone (`WalkedDayKey`, #249 A13), so 3:59 a.m.
+    /// on November 1st still belongs to October and the last finished month
+    /// is September.
+    static func lastFinishedMonth(
+        now: Date,
+        in zone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
+    ) -> RecapMonth {
+        RecapMonth(WalkedDayKey(date: now, in: zone)).previous
     }
 }
 

@@ -278,6 +278,9 @@ final class WalkRecorder {
         }
     }
 
+    /// The last fix saved (#249: the active region's "last location fix").
+    var lastSavedCoordinate: Coordinate? { lastSaved.map { Coordinate($0.coordinate) } }
+
     private func record(_ location: CLLocation) {
         guard Self.isTrustworthy(location, now: now()),
               Self.keepsFix(distanceFromLastSaved: lastSaved.map { location.distance(from: $0) })

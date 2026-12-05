@@ -71,6 +71,19 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
     func area(code: UInt8) -> Area? {
         areas.first { $0.code == code }
     }
+
+    /// The region's name on screen (#249 design DS4.1): a region with one
+    /// area is that area ("Lancaster"; "Los Angeles County" is not shown
+    /// until a later stage adds the county), else its own ("New York City").
+    var placeName: String {
+        areas.count == 1 ? areas[0].name : name
+    }
+
+    /// The map button's label for the whole region (DS1): the one area's
+    /// ("AV"), else the region's own ("NYC").
+    var placeShortName: String {
+        areas.count == 1 ? areas[0].shortName : shortName
+    }
 }
 
 /// The regions the app knows (#249): a static catalog, no file and no
@@ -80,13 +93,13 @@ nonisolated struct RegionCatalog: Sendable {
     let regions: [Region]
 
     /// The catalog this build ships: New York City, and Lancaster from
-    /// #249 PR 2 (matched, not yet shown: PR 3).
+    /// #249 PR 2, shown from PR 3 (`ActiveRegion`).
     static let shipped = RegionCatalog(regions: [.newYorkCity, .lancaster])
 
-    /// The region whose zone and names every screen reads until PR 3 picks
-    /// an active region by location (#249 spec PR 3 item 1). The one place
-    /// PR 3 replaces: grep for `RegionCatalog.assumed`.
-    static var assumed: Region { .newYorkCity }
+    /// The catalog's first region: the active region on a first run (#249
+    /// spec PR 3 item 1, "else New York City"), and the one
+    /// `BlockMatchingActor` matches on every pass.
+    var firstRun: Region { regions[0] }
 
     /// Rows written before regions existed (the four old Streets Walked
     /// models) are all New York City's (#249 E1).
@@ -143,12 +156,13 @@ nonisolated extension Region {
 // MARK: - Lancaster
 
 nonisolated extension Area {
-    /// Lancaster's one area: code 1 in `la-county-streets.bin`. Its map
-    /// button label is PR 3's (design DS1); the full name stands in here.
+    /// Lancaster's one area: code 1 in `la-county-streets.bin`. The map
+    /// button says "AV" (Antelope Valley, design DS1); VoiceOver, the
+    /// large-content viewer and Your Blocks say "Lancaster".
     static let lancaster = Area(
         code: 1,
         name: AppCopy.YourBlocks.lancaster.copy.text,
-        shortName: AppCopy.YourBlocks.lancaster.copy.text,
+        shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
         modes: [.walking]
     )
 }
@@ -162,7 +176,7 @@ nonisolated extension Region {
     static let lancaster = Region(
         id: 2,
         name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
-        shortName: AppCopy.YourBlocks.lancaster.copy.text,
+        shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
         timeZone: TimeZone(identifier: "America/Los_Angeles")!,
         bounds: RegionBounds(
             minLatitude: 34.6209, maxLatitude: 34.7724, minLongitude: -118.3352, maxLongitude: -117.9241

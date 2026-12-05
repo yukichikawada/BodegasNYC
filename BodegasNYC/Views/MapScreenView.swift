@@ -13,10 +13,23 @@ import UIKit
 /// constructed here, unlike a plain single-screen view: `BrowseView` owns
 /// them alongside the search view model (#213).
 struct MapScreenView: View {
-    static let newYorkCityDefault = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 40.7128, longitude: -74.0060),
-        span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
-    )
+    /// The launch camera (#249 spec PR 3 item 6): the last active region's
+    /// centre and span, New York City's on a first run. Read once per
+    /// process. It never selects a region by itself (eng A1).
+    static let fallbackCamera: MKCoordinateRegion = {
+        #if DEBUG
+        if let center = UITestFixtures.mapCenter { return fallbackCamera(center: center, span: 0.2) }
+        #endif
+        let region = RegionCatalog.shipped.lastActiveRegion(in: .standard)
+        return fallbackCamera(center: region.center, span: region.span)
+    }()
+
+    static func fallbackCamera(center: Coordinate, span: Double) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: center.clLocationCoordinate,
+            span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+        )
+    }
     /// Extra bottom padding that keeps the card 8pt above the map's
     /// attribution row (Apple Maps logo + Legal, ~16pt measured, fixed at
     /// every text size) rather than on top of it (#58).
@@ -71,6 +84,8 @@ struct MapScreenView: View {
     /// the scope, the bottom slot's height and the map's safe size they are
     /// placed from, the rail's frame (a pin-label obstacle), and focus.
     @State var floatingButtonScope = MapButtonScope()
+    /// The user moved the map off the launch camera (#249 eng A1).
+    @State var hasLeftFallbackCamera = false
     @State var bottomSlotHeight: CGFloat = 0
     @State var floatingAreaSize: CGSize = .zero
     @State var floatingRailFrame: CGRect?
@@ -234,12 +249,12 @@ struct MapScreenView: View {
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
         .task {
-            viewModel.loadInitialIfNeeded(region: Self.newYorkCityDefault)
+            viewModel.loadInitialIfNeeded(region: Self.fallbackCamera)
             // The map showing is one of the times matching runs (eng R2).
             await streetsWalkedViewModel?.refreshWalkedBlocks()
         }
         .toolbar { topBarItems } // Your Walks and Settings, before Add (#213 PR 3)
-        .onChange(of: streetsWalkedViewModel?.areaMask != nil) { maskDidArrive() }
+        .onChange(of: streetsWalkedViewModel?.areaMaskKey) { maskDidArrive() }
     }
 
     private func map(_ proxy: MapProxy) -> some View {
@@ -308,7 +323,7 @@ struct MapScreenView: View {
     /// first settle, half the launch region.
     private func zoom(into cluster: MapDisplayItem.Cluster) {
         guard let settled = lastSettledCamera else {
-            let span = Self.newYorkCityDefault.span
+            let span = Self.fallbackCamera.span
             cameraPosition = .region(MKCoordinateRegion(
                 center: cluster.coordinate.clLocationCoordinate,
                 span: MKCoordinateSpan(latitudeDelta: span.latitudeDelta / 2, longitudeDelta: span.longitudeDelta / 2)
@@ -369,7 +384,7 @@ extension MapScreenView {
     /// visible centre only if it was never measured).
     private func confirmPlacement(_ proxy: MapProxy) {
         let underCrosshair = crosshairPoint.flatMap { proxy.convert($0, from: .global) }
-        onConfirmPlacement(underCrosshair ?? lastVisibleRegion?.center ?? Self.newYorkCityDefault.center)
+        onConfirmPlacement(underCrosshair ?? lastVisibleRegion?.center ?? Self.fallbackCamera.center)
         isPlacingBodega = false
     }
 }

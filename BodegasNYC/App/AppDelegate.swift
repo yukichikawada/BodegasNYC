@@ -114,7 +114,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// `-UITestImportFixture`, an empty in-memory one (#180 PR 2).
     private static func makeStreetsWalkedContainer(telemetry: Telemetry) -> ModelContainer? {
         #if DEBUG
-        if UITestFixtures.seedsWalkedBlocks || UITestFixtures.seedsWalkedDays || UITestFixtures.importsFixtureFile {
+        if UITestFixtures.seedsWalkedBlocks || UITestFixtures.seedsWalkedDays || UITestFixtures.importsFixtureFile
+            || UITestFixtures.seedsRegionStore {
             return UITestFixtures.makeWalkedBlocksContainer()
         }
         #endif

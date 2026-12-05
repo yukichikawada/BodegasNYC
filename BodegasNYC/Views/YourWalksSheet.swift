@@ -89,9 +89,10 @@ struct YourWalksSheet: View {
                 }
         }
         .sheet(isPresented: $isSharing, onDismiss: shareFormDidDismiss) {
-            // Opened from Your Walks: the most recent walked day (eng E4).
-            if let latest = viewModel.walksHistory?.walkedDays.last?.day {
-                ShareWalkSheet(viewModel: viewModel, preset: latest) { didShare = true }
+            // Opened from Your Walks: the most recent walked day (eng E4), in
+            // the region it was walked (#249).
+            if let latest = viewModel.latestWalk {
+                ShareWalkSheet(viewModel: viewModel, region: latest.region, preset: latest.day) { didShare = true }
             }
         }
         .presentationDetents([.large])

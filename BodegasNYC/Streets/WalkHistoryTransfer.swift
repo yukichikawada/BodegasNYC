@@ -101,7 +101,12 @@ actor WalkHistoryTransfer {
     /// file protection (eng A6: `.complete` would lock the file mid-AirDrop
     /// when the phone locks). On any failure the new directory is removed:
     /// nothing partial is left.
-    func export(through tapTime: Date, now: Date = Date()) async throws -> Export {
+    /// `zone` names the files' date (#249 A13): the active region's.
+    func export(
+        through tapTime: Date,
+        now: Date = Date(),
+        zone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
+    ) async throws -> Export {
         sweepExports()
         let fixes = try readHistory(through: tapTime)
         await willWrite()
@@ -112,7 +117,7 @@ actor WalkHistoryTransfer {
             var files: [URL] = []
             for (index, part) in parts.enumerated() {
                 let name = WalkHistoryFile.fileName(
-                    exportedAt: now, part: index + 1, of: parts.count, in: RegionCatalog.assumed.timeZone
+                    exportedAt: now, part: index + 1, of: parts.count, in: zone
                 )
                 let url = directory.appending(path: name, directoryHint: .notDirectory)
                 let data = try WalkHistoryFile.encode(part, exportedAt: now, appVersion: appVersion)

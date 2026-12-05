@@ -51,20 +51,26 @@ extension StreetsWalkedViewModel {
         scheduleRefresh(evenWithoutHistory: true)
     }
 
-    /// The region every screen shows (#249): the matcher's, which is the
-    /// catalog's only one until PR 3 picks an active region.
-    var region: Region { matcher.region }
-
-    /// What the Your Blocks sheet shows (design D7, D8, D6).
+    /// What the Your Blocks sheet shows (design D7, D8, D6): the active
+    /// region first, then every other region with walked blocks in catalog
+    /// order (#249 design DS4.2), and the outside-every-region line (DS3).
     var yourBlocks: YourBlocksContent {
-        YourBlocksContent(
+        let others = matcher.catalog.regions.compactMap { other -> YourBlocksRegion? in
+            guard other.id != region.id, let count = regionCounts[other.id], count.hasWalkedBlocks else { return nil }
+            return YourBlocksRegion(
+                region: other, countState: count.state, hasCounted: count.hasCounted, progress: count.progress
+            )
+        }
+        return YourBlocksContent(
             countState: countState,
             hasCounted: hasCounted,
             region: region,
             progress: areaProgress,
             isRecording: recordingState == .recording,
             pausedProblem: recordingState.pausedProblem,
-            motion: motionAuthorization
+            motion: motionAuthorization,
+            otherRegions: others,
+            isOutside: isOutsideEveryRegion
         )
     }
 }

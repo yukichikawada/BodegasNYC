@@ -134,7 +134,7 @@ private struct WalkMonthGrid: View {
     /// The very short weekday names from the layout calendar, starting on
     /// its first weekday.
     private static var weekdaySymbols: [String] {
-        let calendar = YourWalksContent.layoutCalendar
+        let calendar = Calendar.current // symbols and first weekday only: no zone needed
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
         let first = calendar.firstWeekday - 1
         return Array(symbols[first...] + symbols[..<first])

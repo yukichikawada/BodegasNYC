@@ -17,9 +17,13 @@ nonisolated extension AppCopy {
         /// The map button's scope labels (#213 PR 2): one borough, or the
         /// city when the camera shows none or more than one.
         case newYorkCityShort, manhattanShort, brooklynShort, queensShort, bronxShort, statenIslandShort
-        /// Region 2 and its one area (#249 PR 2): in the catalog, not on any
-        /// screen until PR 3. Its map-button label ("AV") is PR 3's.
-        case losAngelesCounty, lancaster
+        /// Region 2 and its one area (#249). "Los Angeles County" is the
+        /// catalog's region name and is not shown yet (design DS4.1); the
+        /// screens say "Lancaster", and the map button "AV" (DS1).
+        case losAngelesCounty, lancaster, lancasterShort
+        /// Your Blocks outside every region (#249 design DS3), in the status
+        /// section's place for a failure; `.primary`, no symbol, no action.
+        case notCountedHere
         /// The map button's symbol face: VoiceOver label is `StreetsWalkedIntro.title`.
         case introButtonHint
         /// Appended to the map button's VoiceOver value while paused.
@@ -63,6 +67,9 @@ nonisolated extension AppCopy {
             case .statenIsland: CopyString(kind: .value, text: "Staten Island")
             case .losAngelesCounty: CopyString(kind: .value, text: "Los Angeles County")
             case .lancaster: CopyString(kind: .value, text: "Lancaster")
+            case .lancasterShort: CopyString(kind: .value, text: "AV")
+            case .notCountedHere:
+                CopyString(kind: .body, text: "Blocks aren't counted here yet. Your walks are still saved.")
             case .footer:
                 CopyString(
                     kind: .body,
@@ -93,13 +100,13 @@ nonisolated extension AppCopy {
         /// A place's name in the sheet: the region (`nil`), or one of its
         /// areas. The catalog holds these strings' text (`RegionCatalog`).
         static func place(_ area: Area?, in region: Region) -> String {
-            area?.name ?? region.name
+            area?.name ?? region.placeName
         }
 
         /// A scope's label on the map button: MN, BK, QN, BX, SI, or the
-        /// region's own (NYC) for `nil`.
+        /// region's own (NYC, AV) for `nil`.
         static func shortPlace(_ area: Area?, in region: Region) -> String {
-            area?.shortName ?? region.shortName
+            area?.shortName ?? region.placeShortName
         }
     }
 }

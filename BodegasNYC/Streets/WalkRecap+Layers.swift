@@ -77,13 +77,19 @@ nonisolated extension WalkRecap {
     /// created inside the month's 4 a.m. instants and by its last step. Each
     /// appears from the step of `WalkedDayKey(date: createdAt)`. Signed out:
     /// none.
-    static func ownBodegas(_ bodegas: [Bodega], userID: UUID?, month: WalkRecapMonth) -> [WalkRecapOwnBodega] {
+    /// `zone` is the region's whose recap it is (#249 A13, DS4.8): its 4 a.m.
+    static func ownBodegas(
+        _ bodegas: [Bodega],
+        userID: UUID?,
+        month: WalkRecapMonth,
+        in zone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
+    ) -> [WalkRecapOwnBodega] {
         guard let userID else { return [] }
-        let interval = month.month.interval(in: RegionCatalog.assumed.timeZone)
+        let interval = month.month.interval(in: zone)
         return bodegas.compactMap { bodega in
             guard let createdBy = bodega.createdBy, createdBy == userID, !bodega.isHidden,
                   bodega.createdAt >= interval.start, bodega.createdAt < interval.end else { return nil }
-            let day = WalkedDayKey(date: bodega.createdAt, in: RegionCatalog.assumed.timeZone)
+            let day = WalkedDayKey(date: bodega.createdAt, in: zone)
             guard RecapMonth(day) == month.month, day <= month.lastDay else { return nil }
             return WalkRecapOwnBodega(
                 id: bodega.id,

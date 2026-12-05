@@ -8,12 +8,15 @@ extension StreetsWalkedViewModel {
     /// states show instead).
     func walkRecap(now: Date = AppClock.now()) -> WalkRecap? {
         guard let walksHistory else { return nil }
-        return WalkRecap(history: walksHistory, today: WalkedDayKey(date: now, in: region.timeZone))
+        var recap = WalkRecap(history: walksHistory, today: WalkedDayKey(date: now, in: region.timeZone))
+        // Named outside New York City, whose recap reads as before (#249 DS4.4).
+        recap?.place = region.id == RegionCatalog.legacyRegionID ? nil : region.placeName
+        return recap
     }
 
     /// `month`'s layers, built from `history`.
     func recapLayers(_ month: WalkRecapMonth, history: WalkedHistory) async -> WalkRecapLayers? {
-        await matcher.recapLayers(month: month, history: history)
+        await matcher.recapLayers(month: month, history: history, regionID: region.id) // held (DS4.4)
     }
 
     /// `recap_played` (eng E15): once per month shown per sheet opening,
