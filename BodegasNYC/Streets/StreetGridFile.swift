@@ -11,8 +11,7 @@ nonisolated struct ParsedStreets {
     var areaCodes: [UInt8] = []
     var roadClasses: [UInt8] = []
     var vertexStarts: [Int32] = [0]
-    var latitudes: [Double] = []
-    var longitudes: [Double] = []
+    var vertices = GridVertices()
     /// Format 3's route section; empty for formats 1 and 2.
     var routes: [StreetGrid.Route] = []
 
@@ -26,10 +25,9 @@ nonisolated struct ParsedStreets {
         areaCodes.append(segment.areaCode)
         roadClasses.append(segment.roadClass)
         for coordinate in segment.coordinates {
-            latitudes.append(coordinate.latitude)
-            longitudes.append(coordinate.longitude)
+            vertices.append(coordinate)
         }
-        vertexStarts.append(Int32(latitudes.count))
+        vertexStarts.append(Int32(vertices.count))
     }
 
     /// Format 1 (`NYCS`): New York City, five fixed borough counts, segments
@@ -75,6 +73,7 @@ nonisolated struct ParsedStreets {
         areaCodes.reserveCapacity(count)
         roadClasses.reserveCapacity(count)
         vertexStarts.reserveCapacity(count + 1)
+        vertices.reserveCapacity(Self.vertexCount(raw, from: start, count: count, fixed: fixed))
         var offset = start
         for _ in 0 ..< count {
             guard offset + fixed <= raw.count else { throw LoadError.truncated }
@@ -88,13 +87,30 @@ nonisolated struct ParsedStreets {
             roadClasses.append(roadClass)
             offset += fixed
             for vertex in 0 ..< vertexCount {
-                longitudes.append(Double(Float(bitPattern: Self.uint32(raw, offset + vertex * 8))))
-                latitudes.append(Double(Float(bitPattern: Self.uint32(raw, offset + vertex * 8 + 4))))
+                vertices.append(
+                    latitude: Float(bitPattern: Self.uint32(raw, offset + vertex * 8 + 4)),
+                    longitude: Float(bitPattern: Self.uint32(raw, offset + vertex * 8))
+                )
             }
             offset += vertexCount * 8
-            vertexStarts.append(Int32(latitudes.count))
+            vertexStarts.append(Int32(vertices.count))
         }
         return offset
+    }
+
+    /// The vertices the first `count` segments from `start` hold, read from
+    /// their counts alone, so the vertex store is allocated once at its
+    /// size. Stops early where the file is short (`readSegments` throws).
+    private static func vertexCount(_ raw: UnsafeRawBufferPointer, from start: Int, count: Int, fixed: Int) -> Int {
+        var total = 0
+        var offset = start
+        for _ in 0 ..< count {
+            guard offset + fixed <= raw.count else { break }
+            let vertices = Int(uint16(raw, offset + fixed - 2))
+            total += vertices
+            offset += fixed + vertices * 8
+        }
+        return total
     }
 
     /// Reads format 3's route section from `start`; returns the offset just

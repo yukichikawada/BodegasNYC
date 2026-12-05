@@ -14,6 +14,13 @@
 //  (`TEST_RUNNER_BODEGAS_PERF_TESTS=1`, or `TEST_RUNNER_BODEGAS_GRID_MEMORY_TESTS=1`
 //  for this class alone).
 //
+//  Measured 2026-12-05 (Debug, iPhone 17 Pro simulator, this Mac): county
+//  grid 102.1 MB added (peak 180.8 MB) and 2.35 s per load on 8c59d99's
+//  layout; 27.8 MB (peak 33.8 MB) and 2.16 s since PR A2. New York 15.4 MB
+//  and 0.44 s before, 2.9 MB and 0.40 s after. Debug load time is the
+//  unoptimized parse loop; `scripts/measure-street-grid.sh` times the same
+//  code built -O (county 0.125 s before, 0.051 s after, on this Mac).
+//
 //  protects=the county grid's resident cost after load stays under the
 //  spec's 60 MB, and a load stays inside its time ceiling, on the test host.
 //  fails_when=the footprint the county grid adds, settled, is 60 MB or more;

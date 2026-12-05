@@ -39,7 +39,7 @@ nonisolated struct SegmentFilter: Sendable, Equatable {
     }
 
     /// One block's area and class in one value, as `StreetGridCells` keeps
-    /// them beside each edge: the area's bit low, the class's bit high. A
+    /// them per block: the area's bit low, the class's bit high. A
     /// code outside 1 to 8 or a class above 7 has no bit, so only `all`
     /// admits it.
     static func kind(areaCode: UInt8, roadClass: UInt8) -> UInt16 {
