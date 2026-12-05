@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/build-region-streets.py (#249 PR 0).
+"""Tests for scripts/build-region-streets.py (#249 PR 0, #251 PR A).
 
 Run from the repo root (Python 3 standard library only):
 
@@ -377,6 +377,275 @@ class DocumentedFailureTests(unittest.TestCase):
         brs.build([straight(brs.MAX_VERTICES)], {"Lancaster": SQUARE})
         with self.assertRaises(brs.BuildError):
             brs.build([straight(brs.MAX_VERTICES + 1)], {"Lancaster": SQUARE})
+
+
+def parse3(data):
+    """Decodes a format 3 file: (header dict, [(id, area, class, vertices)],
+    [(route id, name, [block ids])])."""
+    assert data[:4] == b"MBRS"
+    version, stamp, region, count, area_count = struct.unpack_from("<HIHIB", data, 4)
+    offset = 17
+    areas = []
+    for _ in range(area_count):
+        areas.append(struct.unpack_from("<BI", data, offset))
+        offset += 5
+    header = {"version": version, "stamp": stamp, "region": region, "count": count, "areas": areas, "size": offset}
+    segments = []
+    for _ in range(count):
+        sid, area, road_class, n = struct.unpack_from("<IBBH", data, offset)
+        offset += 8
+        segments.append((sid, area, road_class, [struct.unpack_from("<ff", data, offset + 8 * k) for k in range(n)]))
+        offset += 8 * n
+    routes = []
+    (route_count,) = struct.unpack_from("<H", data, offset)
+    offset += 2
+    for _ in range(route_count):
+        route_id, name_length = struct.unpack_from("<HB", data, offset)
+        offset += 3
+        name = data[offset : offset + name_length].decode("utf-8")
+        offset += name_length
+        (block_count,) = struct.unpack_from("<I", data, offset)
+        offset += 4
+        routes.append((route_id, name, list(struct.unpack_from(f"<{block_count}I", data, offset))))
+        offset += 4 * block_count
+    assert offset == len(data), (offset, len(data))
+    return header, segments, routes
+
+
+# Pinned from the recorded sample built the county way (`build_county_sample`).
+COUNTY_SAMPLE_STAMP = 1550456475  # printed by the first run of these tests on 2026-12-05
+
+# A route table for synthetic freeways, in priority order.
+ROUTES = [
+    (5, "I-5", ("I- 5", "Golden State Fwy")),
+    (14, "SR 14", ("State Rte 14", "Antelope Valley Fwy")),
+    (138, "SR 138", ("State Rte 138",)),
+]
+
+
+def build_county_sample():
+    _, edges = brs.edges_from(read("tiger-sample-edges.dbf"), read("tiger-sample-edges.shp"), brs.COUNTY_MTFCC)
+    _, rings = sample_place("Lancaster")
+    return brs.build_region(
+        edges, {"Lancaster": rings}, rest_area=brs.REST_AREA, routes=brs.FREEWAY_ROUTES, fold_meters=brs.FOLD_METERS
+    )
+
+
+def county(edges, places=None, **options):
+    """A county-shaped build of synthetic edges: Lancaster is SQUARE, the rest is area 2."""
+    options.setdefault("rest_area", brs.REST_AREA)
+    options.setdefault("routes", ROUTES)
+    return brs.build_region(edges, places or {"Lancaster": SQUARE}, **options)
+
+
+def line(tlid, a, b, x0, x1, y=0.005, name="Main St", mtfcc="S1400", alternates=()):
+    """A straight east-west edge from x0 to x1 between nodes a and b."""
+    return brs.Edge(tlid, mtfcc, name, a, b, [(x0, y), (x1, y)], alternates)
+
+
+# One metre of longitude at y = 0.005 degrees, in degrees (the script's plane).
+METER = 1 / 111_320.0
+
+
+class CountyAreaTests(unittest.TestCase):
+    def test_blocks_outside_every_polygon_go_to_the_rest_area_by_midpoint(self):
+        # protects=#251 PR A item 1: with a rest area, a block whose midpoint by length is in Lancaster is area 1 and every other kept block is area 2, a block crossing the city line goes whole to the side of its midpoint, and the header lists both areas with their counts; fails_when=blocks outside the city are dropped, a crossing block is cut or goes by an end, or the rest area takes blocks inside the city; no_claim=a synthetic square stands in for the city polygon
+        inside = line(1, 10, 11, 0.002, 0.004)
+        crossing_in = line(2, 20, 21, -0.004, 0.006, y=0.006)  # midpoint x = 0.001
+        crossing_out = line(3, 30, 31, -0.008, 0.002, y=0.007)  # midpoint x = -0.003
+        far = line(4, 40, 41, 0.5, 0.6)
+        built = county([inside, crossing_in, crossing_out, far], fold_meters=None)
+        self.assertEqual({b.id: b.area for b in built.blocks}, {1: 1, 2: 1, 3: 2, 4: 2})
+        header, segments, routes = parse3(built.data)
+        self.assertEqual((header["version"], header["region"]), (3, 2))
+        self.assertEqual(header["areas"], [(1, 2), (2, 2)])
+        self.assertEqual({s[0]: s[1] for s in segments}, {1: 1, 2: 1, 3: 2, 4: 2})
+        self.assertAlmostEqual(segments[2][3][0][0], -0.008, places=6)  # never cut
+        self.assertEqual(routes, [])
+
+    def test_the_recorded_sample_keeps_freeways_in_their_area_and_no_ramp(self):
+        # protects=#251 PR A items 1 and 3 on real TIGER rows: S1100 edges become road class 1 blocks, areas by midpoint like streets (SR 14 through Lancaster is area 1), every freeway block is in route 14, and no block holds an S1630 ramp or any class but S1100, S1200 and S1400; fails_when=a ramp or another class is kept, a freeway is written as a street, merged with a street, or left out of its route; no_claim=two small windows (4 freeway, 8 ramp edges); the bundled file's counts are in the PR report
+        built = build_county_sample()
+        mtfcc = sample_mtfcc()
+        self.assertTrue(any(c == "S1630" for c in mtfcc.values()))
+        freeways = [b for b in built.blocks if b.road_class == brs.ROAD_CLASS_FREEWAY]
+        self.assertTrue(freeways)
+        for block in built.blocks:
+            classes = {mtfcc[e.tlid] for e in block.edges}
+            if block.road_class == brs.ROAD_CLASS_FREEWAY:
+                self.assertEqual(classes, {"S1100"})
+                self.assertEqual(block.route, 14)
+            else:
+                self.assertTrue(classes <= {"S1200", "S1400"}, classes)
+                self.assertIsNone(block.route)
+        self.assertEqual({b.area for b in freeways}, {1})
+        _, segments, routes = parse3(built.data)
+        self.assertEqual(routes, [(14, "SR 14", sorted(b.id for b in freeways))])
+        self.assertEqual({s[0] for s in segments if s[2] == 1}, {b.id for b in freeways})
+
+
+class FreewayRouteTests(unittest.TestCase):
+    def test_a_freeway_block_takes_its_route_from_any_of_its_names(self):
+        # protects=item 3: a freeway block is in the route whose table entry lists its FULLNAME or one of its alternate names, routes are written sorted by id with their names and ascending block ids, and only routes with blocks are written; fails_when=only FULLNAME is read (a "Golden State Fwy" edge whose number is an alternate is lost), a route with no block is written, or ids are out of order; no_claim=synthetic edges and a three-entry table
+        a = line(30, 1, 2, 0.1, 0.11, name="Golden State Fwy", mtfcc="S1100")
+        b = line(20, 3, 4, 0.2, 0.21, name="Some Fwy", mtfcc="S1100", alternates={"I- 5"})
+        c = line(10, 5, 6, 0.3, 0.31, name="Antelope Valley Fwy", mtfcc="S1100")
+        built = county([a, b, c])
+        self.assertEqual({blk.id: blk.route for blk in built.blocks}, {30: 5, 20: 5, 10: 14})
+        _, _, routes = parse3(built.data)
+        self.assertEqual(routes, [(5, "I-5", [20, 30]), (14, "SR 14", [10])])
+
+    def test_a_freeway_name_missing_from_the_table_fails_the_build(self):
+        # protects=item 3: the table is complete by construction, so a freeway block whose names match no entry stops the build and names the block; fails_when=the block is written with no route, or put in some default route; no_claim=a synthetic edge; the bundled build's 501 freeway blocks all matched (PR report)
+        lost = line(7, 1, 2, 0.1, 0.11, name="Unknown Fwy", mtfcc="S1100", alternates={"El Camino Real"})
+        with self.assertRaises(brs.BuildError) as raised:
+            county([lost])
+        self.assertIn("7", str(raised.exception))
+        with self.assertRaises(brs.BuildError):
+            brs.build_region([lost], {"Lancaster": SQUARE})  # no table at all
+
+    def test_two_routes_on_one_carriageway_go_by_table_order_and_are_reported(self):
+        # protects=item 3: a block whose names match two entries is in the earlier one only, and is listed with both ids and the winner; fails_when=the block is in both routes, in the later one, or the overlap goes unreported; no_claim=a synthetic concurrency (TIGER's SR 14 with SR 138 in Palmdale is the model; the real table leaves 138 out)
+        shared = line(9, 1, 2, 0.1, 0.11, name="Antelope Valley Fwy", mtfcc="S1100", alternates={"State Rte 138"})
+        built = county([shared])
+        self.assertEqual(built.blocks[0].route, 14)
+        self.assertEqual(built.two_routes, [(9, [14, 138], 14)])
+        _, _, routes = parse3(built.data)
+        self.assertEqual(routes, [(14, "SR 14", [9])])
+
+    def test_freeway_chains_never_join_streets_and_break_where_the_route_changes(self):
+        # protects=item 1 and 3: freeways merge apart from streets, so a street and a freeway with the same name meeting at a node stay two blocks of their own classes, a freeway touching a street node does not stop the street's own merge, and a freeway chain under one name stops where its route set changes; fails_when=a block mixes classes, a street chain that merged on main is split by a freeway at its node, or one block spans two routes; no_claim=synthetic edges
+        street_a = line(1, 1, 2, 0.1, 0.11, name="Artesia Blvd", mtfcc="S1200")
+        street_b = line(2, 2, 3, 0.11, 0.12, name="Artesia Blvd", mtfcc="S1200")
+        freeway = line(3, 2, 4, 0.11, 0.115, name="Artesia Blvd", mtfcc="S1100", alternates={"I- 5"})
+        freeway.vertices[-1] = (0.115, 0.006)
+        built = county([street_a, street_b, freeway])
+        self.assertEqual(sorted((b.id, b.road_class, len(b.edges)) for b in built.blocks), [(1, 0, 2), (3, 1, 1)])
+        five = line(4, 10, 11, 0.2, 0.21, name="Ventura Fwy", mtfcc="S1100", alternates={"I- 5"})
+        fourteen = line(5, 11, 12, 0.21, 0.22, name="Ventura Fwy", mtfcc="S1100", alternates={"State Rte 14"})
+        built = county([five, fourteen])
+        self.assertEqual(sorted((b.id, b.route) for b in built.blocks), [(4, 5), (5, 14)])
+
+
+class FoldingTests(unittest.TestCase):
+    """Synthetic streets on y = 0.005, far east of SQUARE (area 2) unless
+    placed in it. Node ids are the edges' ends; lengths are in metres."""
+
+    def chain(self, lengths, start_node=100, x0=0.5, names=None, area_y=0.005, mtfcc=None):
+        """Consecutive edges of `lengths` metres, each its own block (names differ)."""
+        edges = []
+        x = x0
+        for index, length in enumerate(lengths):
+            name = names[index] if names else f"Street {index}"
+            kind = mtfcc[index] if mtfcc else "S1400"
+            edges.append(line(index + 1, start_node + index, start_node + index + 1, x, x + length * METER,
+                              y=area_y, name=name, mtfcc=kind, alternates={"I- 5"} if kind == "S1100" else ()))
+            x += length * METER
+        return edges
+
+    def fold(self, edges, **options):
+        return county(edges, fold_meters=brs.FOLD_METERS, **options)
+
+    def test_a_short_block_joins_the_longer_neighbour_and_keeps_its_id(self):
+        # protects=#257: a block under 20 m joins the longer of the blocks continuing it at its two-block nodes, the joined block keeps the longer block's id and direction, the short block's vertices are added at the shared node, and it is counted as joined; fails_when=it joins the shorter neighbour, the short block's id survives, the geometry is lost or doubled, or it is dropped; no_claim=straight synthetic streets
+        edges = self.chain([50, 5, 80])  # ids 1, 2, 3
+        built = self.fold(edges)
+        self.assertEqual(sorted((b.id, round(b.length)) for b in built.blocks), [(1, 50), (3, 85)])
+        joined = next(b for b in built.blocks if b.id == 3)
+        self.assertEqual(joined.vertices[0], edges[1].vertices[0])
+        self.assertEqual(joined.vertices[-1], edges[2].vertices[-1])
+        self.assertEqual(len(joined.vertices), 3)
+        self.assertEqual(built.joined, [(2, 2)])
+        self.assertEqual(built.dropped, [])
+        self.assertEqual([s[0] for s in parse3(built.data)[1]], [1, 3])
+
+    def test_a_tie_goes_to_the_lower_id(self):
+        # protects=#257's tie rule: two neighbours of equal length, the one with the lower id takes the short block; fails_when=the higher id wins or the choice depends on the order edges were read; no_claim=lengths equal to the metre plane's rounding, synthetic
+        edges = self.chain([40, 5, 40])
+        for order in (edges, edges[::-1]):
+            built = self.fold(list(order))
+            self.assertEqual(sorted((b.id, round(b.length)) for b in built.blocks), [(1, 45), (3, 40)])
+
+    def test_joins_repeat_until_no_short_block_has_a_neighbour(self):
+        # protects=#257's repeat: three short blocks in a row collapse into one block that is then joined again, a joined block still under 20 m is taken again, and the result keeps the longest block's id; fails_when=folding stops after one pass and leaves blocks under 20 m with a neighbour, or ids of the short pieces survive; no_claim=synthetic streets
+        edges = self.chain([4, 6, 3, 100])  # ids 1..4
+        built = self.fold(edges)
+        self.assertEqual([(b.id, round(b.length)) for b in built.blocks], [(4, 113)])
+        self.assertEqual(sorted(i for i, _ in built.joined), [1, 2, 3])
+        # Shorts only: they fold into one piece still under 20 m with no neighbour left, so it is dropped.
+        built = self.fold(self.chain([4, 6, 3]))
+        self.assertEqual(built.blocks, [])
+        self.assertEqual(len(built.joined), 2)
+        self.assertEqual(len(built.dropped), 1)
+
+    def test_a_join_never_crosses_an_area_boundary(self):
+        # protects=#257 and item 1: a short block in Lancaster whose only neighbour is a county block is not joined to it (so no block straddles the city line) and is dropped; fails_when=the join crosses areas; no_claim=a synthetic square city whose east side is the line, block midpoints placed on either side
+        short_inside = line(1, 1, 2, 0.01 - 8 * METER, 0.01 - 1 * METER)  # 7 m, midpoint inside
+        county_block = line(2, 2, 3, 0.01 - 1 * METER, 0.01 + 99 * METER, name="Other St")  # midpoint outside
+        built = self.fold([short_inside, county_block])
+        self.assertEqual([(b.id, b.area) for b in built.blocks], [(2, 2)])
+        self.assertEqual(built.joined, [])
+        self.assertEqual(built.dropped, [(1, 1)])
+
+    def test_a_join_never_crosses_a_road_class_and_freeways_never_fold(self):
+        # protects=#257: a short street whose only neighbour is a freeway is dropped, not joined, and a freeway block under 20 m is neither joined nor dropped; fails_when=a street joins a freeway or a short freeway is folded or removed; no_claim=synthetic edges
+        edges = self.chain([10, 300], mtfcc=["S1400", "S1100"])
+        built = self.fold(edges)
+        self.assertEqual([(b.id, b.road_class) for b in built.blocks], [(2, 1)])
+        self.assertEqual(built.dropped, [(1, 2)])
+        short_freeway = self.chain([10, 300], mtfcc=["S1100", "S1400"])
+        built = self.fold(short_freeway)
+        self.assertEqual(sorted((b.id, b.road_class, round(b.length)) for b in built.blocks), [(1, 1, 10), (2, 0, 300)])
+
+    def test_a_short_block_with_no_two_block_node_is_dropped(self):
+        # protects=#257: a short piece between two intersections (three blocks at each end, as inside a divided-road junction) has no neighbour to join and is dropped, while the blocks around it stay whole; fails_when=it joins a block through a three-way node, or a neighbour is changed; no_claim=synthetic streets
+        piece = line(1, 1, 2, 0.5, 0.5 + 10 * METER)
+        west = line(2, 3, 1, 0.5 - 100 * METER, 0.5, name="West")
+        north_1 = line(3, 1, 4, 0.5, 0.5 + 100 * METER, y=0.006, name="North")
+        east = line(4, 2, 5, 0.5 + 10 * METER, 0.5 + 110 * METER, name="East")
+        north_2 = line(5, 2, 6, 0.5 + 10 * METER, 0.5 + 110 * METER, y=0.006, name="Other")
+        north_1.vertices[0] = piece.vertices[0]
+        north_2.vertices[0] = piece.vertices[-1]
+        built = self.fold([piece, west, north_1, east, north_2])
+        self.assertEqual(sorted(b.id for b in built.blocks), [2, 3, 4, 5])
+        self.assertEqual(built.dropped, [(1, 2)])
+        self.assertEqual(built.joined, [])
+        self.assertTrue(all(len(b.edges) == 1 for b in built.blocks))
+
+    def test_the_recorded_sample_folds_to_no_street_under_20_m(self):
+        # protects=#251 AC 2's "no street block shorter than 20 m" on real TIGER geometry, and that every street block of the county build either is written, was joined or was dropped; fails_when=a short street is written, or a block is lost without being counted; no_claim=the sample's four short blocks are all dropped (no two-block node); joins on real data are in the bundled build's report
+        built = build_county_sample()
+        written_streets = [b for b in built.blocks if b.road_class == brs.ROAD_CLASS_STREET]
+        self.assertTrue(all(b.length >= brs.FOLD_METERS for b in written_streets))
+        before = [length for _, road, length in built.lengths_before_fold if road == brs.ROAD_CLASS_STREET]
+        self.assertEqual(len(before), len(written_streets) + len(built.joined) + len(built.dropped))
+        self.assertTrue(built.dropped)
+
+    def test_the_county_build_is_deterministic(self):
+        # protects=the county-shaped build (rest area, routes, folding) writes the same bytes in every process, whatever the hash seed, and its stamp is SHA-256 over the segments and routes; fails_when=set or dict order leaks into folding order, route choice or the route section; no_claim=two seeds on the recorded sample
+        outputs = []
+        for seed in ("1", "2"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            child = subprocess.run(
+                [sys.executable, "-c", CHILD_COUNTY_BUILD, os.path.abspath(__file__)],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            outputs.append(child.stdout.split())
+        self.assertNotEqual(outputs[0][0], outputs[1][0])
+        self.assertEqual(outputs[0][1], outputs[1][1])
+        built = build_county_sample()
+        header, _, _ = parse3(built.data)
+        self.assertEqual(built.data[6:10], hashlib.sha256(built.data[header["size"] :]).digest()[:4])
+        self.assertEqual(built.stamp, COUNTY_SAMPLE_STAMP)
+
+
+CHILD_COUNTY_BUILD = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("sample_tests", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+print(hash("bodega"), module.build_county_sample().data.hex())
+"""
 
 
 class RawTigerSliceTests(unittest.TestCase):
