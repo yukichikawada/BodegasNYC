@@ -132,7 +132,7 @@ Every judgment call made in this draft without your explicit sign-off, collected
 2. **Streets-walked tracking defaults to full background tracking** with continuous, distance-filtered location updates (Section 5.1/5.2), not a foreground-only lite version — flag if you actually meant the lighter version, since the battery/permission tradeoffs differ meaningfully.
 3. **No monetization** assumed for v1 (ads, subscriptions, sponsored placement all out of scope).
 4. **Solo developer, no fixed ship date** — this PRD doesn't include a timeline/roadmap-with-dates, just MVP vs. reach-goal sequencing.
-5. **Regions, not NYC only** (reversed by #249, 2026-12-04) — Streets Walked has a region model (Section 5.1): New York City and Lancaster, California, chosen by location, with no city-selection UX. The bodega map has no geofence either.
+5. **Regions, not NYC only** (reversed by #249, 2026-12-04) — Streets Walked has a region model (Section 5.1): New York City and Lancaster, California, with no city-selection UX (the screens pick the active region by location from #249 PR 3). The bodega map has no geofence either.
 6. **Duplicate-bodega resolution** (Section 4.1) and **edit-approval flow** (Section 4.2) are both left as "immediate, no queue" for MVP, consistent with the lightweight-moderation decision — flag if you want anything stricter.
 7. **Auth provider set** (email vs. social login vs. both) is unspecified — implementation detail for later.
 
