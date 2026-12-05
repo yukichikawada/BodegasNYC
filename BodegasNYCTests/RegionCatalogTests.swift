@@ -117,7 +117,7 @@ struct RegionCatalogTests {
         #expect(bounds.maxLatitude >= file.maxLatitude + 0.01 && bounds.maxLatitude <= file.maxLatitude + 0.01 + tolerance)
         #expect(bounds.minLongitude <= file.minLongitude - 0.01 && bounds.minLongitude >= file.minLongitude - 0.01 - tolerance)
         #expect(bounds.maxLongitude >= file.maxLongitude + 0.01 && bounds.maxLongitude <= file.maxLongitude + 0.01 + tolerance)
-        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_114, 2: 276_222] && grid.datasetStamp == 0x06C8_D0C0)
+        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_148, 2: 278_616] && grid.datasetStamp == 0x77D7_ECC2)
         #expect(throws: StreetGridLoader.LoaderError.unknownRegion(3)) { try StreetGridLoader.bundled(3) }
     }
 

@@ -53,6 +53,11 @@ amended by its eng review, E1 and E5):
   vertices run in travel order, in the direction of that lowest TLID's own
   edge (TNIDF to TNIDT), with each shared node written once. A closed chain
   (every node joinable) starts at its lowest TLID's TNIDF.
+- Freeway length cap: a freeway chain is then cut, from its travel-order
+  start, at TIGER edge boundaries: a block takes the next edge only while
+  its length (`app_length`) stays within FREEWAY_BLOCK_MAX_METERS. An edge
+  longer than that is a block of its own. Each piece's id is its own lowest
+  TLID; its vertices keep the chain's travel order. Streets are never cut.
 - Areas (#249 eng A7): a block is in the first area whose place polygon
   holds the point halfway along its polyline, by length (even-odd over
   every ring; a point exactly on a ring counts as inside). A street
@@ -144,6 +149,9 @@ KEPT_MTFCC = STREET_MTFCC
 COUNTY_MTFCC = STREET_MTFCC | {FREEWAY_MTFCC}
 # Short connector blocks are folded into a neighbour below this (#257).
 FOLD_METERS = 20.0
+# A freeway chain is cut into blocks no longer than this (at edge
+# boundaries), so the 6-of-10 tenths rule asks for under 500 m of it.
+FREEWAY_BLOCK_MAX_METERS = 800.0
 UINT32_MAX = 0xFFFFFFFF
 MAX_VERTICES = 0xFFFF
 
@@ -467,9 +475,11 @@ def check_node_positions(edges):
                 raise BuildError(f"node {node} is at {seen} and {vertex} (TLID {edge.tlid})")
 
 
-def merge_chains(edges, key=lambda edge: edge.name):
+def merge_chains(edges, key=lambda edge: edge.name, max_meters=None):
     """Joins edges through nodes touched by exactly two different edges of
-    `edges` with the same `key` (by default FULLNAME). Returns Blocks,
+    `edges` with the same `key` (by default FULLNAME). With `max_meters`
+    each chain is then cut at edge boundaries, from its travel-order start,
+    into blocks no longer than that (`split_pieces`). Returns Blocks,
     unsorted."""
     incident = {}
     for edge in edges:
@@ -542,20 +552,42 @@ def merge_chains(edges, key=lambda edge: edge.name):
                 ordered.append((edge, edge.vertices[::-1], edge.to_node))
             node = far_end(edge, node)
 
-        joined = list(ordered[0][1])
-        for _, vertices, _ in ordered[1:]:
-            if vertices[0] != joined[-1]:
+        for previous, following in zip(ordered, ordered[1:]):
+            if following[1][0] != previous[1][-1]:
                 raise BuildError(f"chain through TLID {seed.tlid} does not connect")
-            joined.extend(vertices[1:])
-        chain = [edge for edge, _, _ in ordered]
-        for edge in chain:
+        for edge, _, _ in ordered:
             if edge.tlid in visited:
                 raise BuildError(f"TLID {edge.tlid} is in two chains")
             visited.add(edge.tlid)
-        last_edge, _, last_start = ordered[-1]
-        end_node = far_end(last_edge, last_start)
-        blocks.append(Block(chain, joined, ordered[0][2], end_node))
+        for piece in split_pieces(ordered, max_meters):
+            joined = list(piece[0][1])
+            for _, vertices, _ in piece[1:]:
+                joined.extend(vertices[1:])
+            last_edge, _, last_start = piece[-1]
+            blocks.append(Block([edge for edge, _, _ in piece], joined, piece[0][2], far_end(last_edge, last_start)))
     return blocks
+
+
+def split_pieces(ordered, max_meters):
+    """`ordered` (a chain's edges in travel order) cut at edge boundaries so
+    no piece's length (`app_length`) passes `max_meters`: a piece takes the
+    next edge only while the joined length stays within it. An edge longer
+    than `max_meters` is a piece of its own. Without `max_meters`, one piece."""
+    if max_meters is None:
+        return [ordered]
+    pieces = []
+    current = []
+    vertices = []
+    for item in ordered:
+        candidate = vertices + item[1][1:] if current else list(item[1])
+        if current and app_length(candidate) > max_meters:
+            pieces.append(current)
+            current, vertices = [item], list(item[1])
+        else:
+            current.append(item)
+            vertices = candidate
+    pieces.append(current)
+    return pieces
 
 
 def clip(blocks, boundary, area_code):
@@ -745,17 +777,21 @@ class Built:
         self.__dict__.update(fields)
 
 
-def build_region(edges, places, region_id=REGION_ID, areas=AREAS, rest_area=None, routes=None, fold_meters=None):
+def build_region(
+    edges, places, region_id=REGION_ID, areas=AREAS, rest_area=None, routes=None, fold_meters=None,
+    freeway_max_meters=FREEWAY_BLOCK_MAX_METERS,
+):
     """`places` maps an area's name to its rings. Without `rest_area` blocks
     outside every area are dropped; without `routes` freeway edges fail the
-    build and the file is format 2; without `fold_meters` nothing folds."""
+    build and the file is format 2; without `fold_meters` nothing folds.
+    Freeway chains are cut at `freeway_max_meters` (streets never are)."""
     check_node_positions(edges)
     streets = [e for e in edges if e.road_class == ROAD_CLASS_STREET]
     freeways = [e for e in edges if e.road_class == ROAD_CLASS_FREEWAY]
     if freeways and routes is None:
         raise BuildError(f"{len(freeways)} freeway edges and no route table")
     chains = merge_chains(streets)
-    freeway_chains = merge_chains(freeways, freeway_key(routes)) if freeways else []
+    freeway_chains = merge_chains(freeways, freeway_key(routes), freeway_max_meters) if freeways else []
     boundaries = [(code, Boundary(places[name])) for code, name in areas]
     rest_code = rest_area[0] if rest_area else None
     kept = assign_areas(chains + freeway_chains, boundaries, rest_code)
@@ -886,10 +922,19 @@ def print_report(built, edges, read_count, areas, rest_area, routes, fold_meters
             f"{code} {sum(1 for b in members if b.area == code)}" for code in sorted(area_names)
         )
         print(f"  {route_id} {names[route_id]}: {len(members)} blocks, "
-              f"{sum(b.length for b in members) / 1000:.1f} km ({per_area})")
+              f"{sum(polyline_length(b.vertices) for b in members) / 1000:.3f} km ({per_area})")
     freeway_blocks = [b for b in blocks if b.road_class == ROAD_CLASS_FREEWAY]
     print(f"freeway blocks: {len(freeway_blocks)}, in a route: {sum(1 for b in freeway_blocks if b.route is not None)}, "
-          f"{sum(b.length for b in freeway_blocks) / 1000:.1f} km")
+          f"{sum(polyline_length(b.vertices) for b in freeway_blocks) / 1000:.3f} km")
+    lengths = sorted(b.length for b in freeway_blocks)
+    if lengths:
+        print(f"freeway block lengths (m): min {lengths[0]:.1f}, median {lengths[len(lengths) // 2]:.1f}, "
+              f"90th percentile {lengths[int(len(lengths) * 0.9)]:.1f}, max {lengths[-1]:.1f}")
+        over = sorted((b for b in freeway_blocks if b.length > FREEWAY_BLOCK_MAX_METERS), key=lambda b: -b.length)
+        print(f"freeway blocks over {FREEWAY_BLOCK_MAX_METERS:g} m (one edge each): {len(over)}, "
+              f"all single edges: {all(len(b.edges) == 1 for b in over)}")
+        for block in over[:5]:
+            print(f"  block {block.id}: {block.length:.1f} m, route {block.route}, area {block.area}")
     print(f"blocks matching two or more routes: {len(built.two_routes)}")
     for block_id, matched, winner in built.two_routes:
         print(f"  block {block_id}: routes {matched}, in {winner}")

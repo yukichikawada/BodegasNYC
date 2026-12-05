@@ -36,9 +36,10 @@ struct CountyStreetsTests {
     // MARK: The bundled file
 
     /// protects=#251 AC 2 on the bundled file: region 2, two areas with the build's counts (Lancaster 8,112
-    /// streets and 2 freeway blocks, the rest of the county 275,723 and 499), road classes 0 and 1 only, every
+    /// streets and 36 freeway blocks, the rest of the county 275,723 and 2,893), road classes 0 and 1 only, every
     /// freeway block in exactly one route and every route block a freeway, the 20 routes the build reported,
-    /// no street block under 20 m by the app's own length, the stamp equal to SHA-256 over every byte after
+    /// no street block under 20 m by the app's own length, freeway blocks cut at 800 m (218 longer, each a
+    /// single TIGER edge), the stamp equal to SHA-256 over every byte after
     /// the header, and the file's size; fails_when=a ramp or other class is written, a freeway block is in no
     /// route or two, a short connector survives, the parser and the script disagree on a count, or the file
     /// and its stamp drift apart; no_claim=that the blocks exist on the ground or that the route table names
@@ -46,22 +47,22 @@ struct CountyStreetsTests {
     @Test func theCountyFileIsRegionTwoWithTwoAreasRoutedFreewaysAndNoShortStreet() throws {
         let url = try #require(Bundle(for: StreetGrid.self).url(forResource: "la-county-streets", withExtension: "bin"))
         let data = try Data(contentsOf: url)
-        #expect(data.count == 14_028_754)
+        #expect(data.count == 14_077_306)
         let grid = try StreetGrid(data: data)
-        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_114, 2: 276_222])
+        #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_148, 2: 278_616])
         #expect(grid.streetBlockCounts == [1: 8_112, 2: 275_723])
         #expect(Set(grid.roadClasses) == [StreetGrid.streetClass, StreetGrid.freewayClass])
 
         let headerSize = 17 + 2 * 5
         let digest = Array(SHA256.hash(data: data.dropFirst(headerSize)))
         let stamp = digest[0 ..< 4].enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) }
-        #expect(grid.datasetStamp == stamp && grid.datasetStamp == 0x06C8_D0C0)
+        #expect(grid.datasetStamp == stamp && grid.datasetStamp == 0x77D7_ECC2)
 
         let freeways = Set((0 ..< grid.segmentCount).filter { grid.roadClass(for: $0) == StreetGrid.freewayClass }.map {
             grid.physicalIDs[$0]
         })
         let routed = grid.routes.flatMap(\.physicalIDs)
-        #expect(freeways.count == 501 && routed.count == 501)
+        #expect(freeways.count == 2_929 && routed.count == 2_929)
         #expect(Set(routed) == freeways, "every freeway block in a route, every route block a freeway")
         #expect(grid.routes.map(\.id) == [2, 5, 10, 14, 47, 57, 60, 71, 91, 101, 103, 105, 110, 118, 134, 170, 210, 405, 605, 710])
         #expect(grid.routes.first { $0.id == 405 }?.name == "I-405")
@@ -71,6 +72,12 @@ struct CountyStreetsTests {
             grid.roadClass(for: $0) == StreetGrid.streetClass && grid.length(of: $0) < 20
         }
         #expect(short.isEmpty, "\(short.count) street blocks under 20 m, first \(short.prefix(5).map { grid.physicalIDs[$0] })")
+
+        // The 800 m freeway cap: 218 blocks are longer, each one TIGER edge (the script's report checks that).
+        let longFreeways = (0 ..< grid.segmentCount).filter {
+            grid.roadClass(for: $0) == StreetGrid.freewayClass && grid.length(of: $0) > 800
+        }
+        #expect(longFreeways.count == 218)
     }
 
     // MARK: Format 3
@@ -211,8 +218,8 @@ struct CountyStreetsTests {
 
     /// S Figueroa St between 4th and 5th, downtown Los Angeles (TLID chain 141617169, 201 m, area 2).
     private static let countyStreet: UInt32 = 141_617_169
-    /// The 27.6 km SR 14 carriageway block that runs through Lancaster (area 1, route 14).
-    private static let lancasterFreeway: UInt32 = 141_521_227
+    /// A 797 m SR 14 block in Lancaster (area 1, route 14; one piece of the carriageway under the 800 m cap).
+    private static let lancasterFreeway: UInt32 = 142_703_701
 
     /// protects=#251 PR A acceptance: through the shipped actor and store on the real county file, a made-up
     /// walk along a county street outside Lancaster leaves region 2 with no block row and no street metres,
@@ -237,7 +244,7 @@ struct CountyStreetsTests {
         #expect(try R.rows(container, region: 1).blocks.isEmpty)
     }
 
-    /// protects=#251 PR A acceptance: a made-up walk along 3 km of the SR 14 freeway block in Lancaster
+    /// protects=#251 PR A acceptance: a made-up walk along a whole SR 14 freeway block in Lancaster
     /// (walking area, freeway class) never credits the freeway, and credits exactly what the same walk credits
     /// on `main`'s Lancaster-only file (which had no freeways); with every block eligible the freeway is
     /// touched (the walk is on it); fails_when=walking credits a freeway, or the freeway's presence changes
@@ -246,7 +253,7 @@ struct CountyStreetsTests {
     @Test func aWalkAlongAFreewayCreditsNoFreeway() throws {
         let county = try Self.countyGrid()
         let old = try Self.mainLancasterGrid()
-        let walk = R.centrelineWalk([Self.lancasterFreeway], grid: county, start: F.baseDate, stopAfter: 3_000)
+        let walk = R.centrelineWalk([Self.lancasterFreeway], grid: county, start: F.baseDate)
         let filtered = BlockMatcher.match(walk, grid: county, filter: Self.walking)
         #expect(filtered[Self.lancasterFreeway] == nil)
         #expect(filtered.keys.allSatisfy { county.roadClass(for: county.index(ofPhysicalID: $0)!) == StreetGrid.streetClass })

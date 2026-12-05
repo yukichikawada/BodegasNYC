@@ -413,7 +413,7 @@ def parse3(data):
 
 
 # Pinned from the recorded sample built the county way (`build_county_sample`).
-COUNTY_SAMPLE_STAMP = 1550456475  # printed by the first run of these tests on 2026-12-05
+COUNTY_SAMPLE_STAMP = 1840998507  # printed on 2026-12-05 after the 800 m freeway cap
 
 # A route table for synthetic freeways, in priority order.
 ROUTES = [
@@ -464,7 +464,7 @@ class CountyAreaTests(unittest.TestCase):
         self.assertEqual(routes, [])
 
     def test_the_recorded_sample_keeps_freeways_in_their_area_and_no_ramp(self):
-        # protects=#251 PR A items 1 and 3 on real TIGER rows: S1100 edges become road class 1 blocks, areas by midpoint like streets (SR 14 through Lancaster is area 1), every freeway block is in route 14, and no block holds an S1630 ramp or any class but S1100, S1200 and S1400; fails_when=a ramp or another class is kept, a freeway is written as a street, merged with a street, or left out of its route; no_claim=two small windows (4 freeway, 8 ramp edges); the bundled file's counts are in the PR report
+        # protects=#251 PR A items 1 and 3 on real TIGER rows: S1100 edges become road class 1 blocks, areas by midpoint like streets (each SR 14 piece is area 1 exactly when its midpoint is in the city polygon, and pieces on both sides exist), every freeway block is in route 14, and no block holds an S1630 ramp or any class but S1100, S1200 and S1400; fails_when=a ramp or another class is kept, a freeway is written as a street, merged with a street, put in an area by anything but its midpoint, or left out of its route; no_claim=two small windows (4 freeway, 8 ramp edges) and the city polygon clipped to them; the bundled file's counts are in the PR report
         built = build_county_sample()
         mtfcc = sample_mtfcc()
         self.assertTrue(any(c == "S1630" for c in mtfcc.values()))
@@ -478,7 +478,10 @@ class CountyAreaTests(unittest.TestCase):
             else:
                 self.assertTrue(classes <= {"S1200", "S1400"}, classes)
                 self.assertIsNone(block.route)
-        self.assertEqual({b.area for b in freeways}, {1})
+        city = brs.Boundary(sample_place("Lancaster")[1])
+        for block in freeways:
+            self.assertEqual(block.area, 1 if city.contains(brs.midpoint_by_length(block.vertices)) else 2)
+        self.assertEqual({b.area for b in freeways}, {1, 2})
         _, segments, routes = parse3(built.data)
         self.assertEqual(routes, [(14, "SR 14", sorted(b.id for b in freeways))])
         self.assertEqual({s[0] for s in segments if s[2] == 1}, {b.id for b in freeways})
@@ -637,6 +640,59 @@ class FoldingTests(unittest.TestCase):
         header, _, _ = parse3(built.data)
         self.assertEqual(built.data[6:10], hashlib.sha256(built.data[header["size"] :]).digest()[:4])
         self.assertEqual(built.stamp, COUNTY_SAMPLE_STAMP)
+
+
+class FreewayCapTests(unittest.TestCase):
+    """Edges of `lengths` metres end to end on y = 0.005 from x = 0.5
+    (area 2), TLIDs in a scrambled order so a piece's lowest is not its first."""
+
+    TLIDS = [50, 20, 90, 10, 70, 30, 100, 40, 80, 60]
+
+    def edges(self, lengths, mtfcc="S1100"):
+        result = []
+        x = 0.5
+        for index, length in enumerate(lengths):
+            result.append(line(self.TLIDS[index], 200 + index, 201 + index, x, x + length * METER,
+                               name="I- 5", mtfcc=mtfcc))
+            x += length * METER
+        return result
+
+    def test_a_long_freeway_chain_splits_at_edge_boundaries_under_the_cap(self):
+        # protects=the orchestrator's 800 m cap on freeway blocks: a 3 km freeway chain of ten 300 m edges becomes five blocks of two edges, cut only at edge boundaries from the chain's travel-order start, each no longer than 800 m by the app's length, each with its own lowest TLID as id, the pieces together holding every edge once and joining end to end, all in the route; fails_when=the chain stays one block, is cut inside an edge, a piece passes 800 m while it could have stopped, a piece takes the chain's id, or an edge is lost or doubled; no_claim=straight synthetic edges
+        edges = self.edges([300] * 10)
+        built = county(edges)
+        blocks = built.blocks
+        self.assertEqual(len(blocks), 5)
+        self.assertTrue(all(b.length <= brs.FREEWAY_BLOCK_MAX_METERS for b in blocks))
+        self.assertTrue(all(len(b.edges) == 2 for b in blocks))
+        self.assertEqual(sorted(e.tlid for b in blocks for e in b.edges), sorted(self.TLIDS))
+        for block in blocks:
+            self.assertEqual(block.id, min(e.tlid for e in block.edges))
+            self.assertEqual(block.route, 5)
+        in_order = sorted(blocks, key=lambda b: b.vertices[0][0])
+        self.assertEqual([sorted(e.tlid for e in b.edges) for b in in_order],
+                         [[20, 50], [10, 90], [30, 70], [40, 100], [60, 80]])
+        for first, second in zip(in_order, in_order[1:]):
+            self.assertEqual(first.vertices[-1], second.vertices[0])
+        _, _, routes = parse3(built.data)
+        self.assertEqual(routes, [(5, "I-5", sorted(b.id for b in blocks))])
+
+    def test_a_single_edge_over_the_cap_stays_whole(self):
+        # protects=the cap never cuts inside a TIGER edge: a 1,500 m edge is one block of its own between two 300 m pieces, and alone it is one block; fails_when=a long edge is split, dropped, or merged with a neighbour past the cap; no_claim=synthetic edges
+        built = county(self.edges([300, 1500, 300]))
+        self.assertEqual(sorted((b.id, round(b.length)) for b in built.blocks), [(20, 1500), (50, 300), (90, 300)])
+        alone = county(self.edges([1500]))
+        self.assertEqual([(b.id, round(b.length)) for b in alone.blocks], [(50, 1500)])
+
+    def test_streets_never_split(self):
+        # protects=the cap is for freeways only: the same 3 km chain as a local street is one block, as on main; fails_when=street chains are cut; no_claim=synthetic edges
+        built = county(self.edges([300] * 10, mtfcc="S1400"))
+        self.assertEqual([(b.id, len(b.edges), b.road_class) for b in built.blocks], [(10, 10, 0)])
+
+    def test_the_pieces_do_not_depend_on_input_order(self):
+        # protects=determinism of the cut: the same edges read in another order give the same bytes (the cut starts from the chain's travel-order start, not from the order edges arrive); fails_when=the pieces follow the input order; no_claim=one reversal; hash-seed independence is in the county determinism test
+        edges = self.edges([300, 250, 400, 120, 700, 300, 90, 500, 260, 310])
+        self.assertEqual(county(edges).data, county(edges[::-1]).data)
 
 
 CHILD_COUNTY_BUILD = """
