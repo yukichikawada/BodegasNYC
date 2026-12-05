@@ -282,7 +282,7 @@ struct StreetsWalkedMapButton: View {
         .accessibilityHint(face.accessibilityHint)
         .accessibilityIdentifier("map.streetsWalked")
         .accessibilityShowsLargeContentViewer {
-            Label(largeContentTitle, systemImage: Self.symbolName(face))
+            Label(face.largeContentTitle ?? face.accessibilityLabel, systemImage: Self.symbolName(face))
         }
     }
 
@@ -328,11 +328,6 @@ struct StreetsWalkedMapButton: View {
         }
     }
 
-    private var largeContentTitle: String {
-        [face.largeContentPlace, face.percentText].compactMap { $0 }.joined(separator: " ")
-            .nonEmpty ?? face.accessibilityLabel
-    }
-
     private static func symbolName(_ face: StreetsWalkedButtonFace) -> String {
         switch face.face {
         case .symbol(let name): name
@@ -340,8 +335,4 @@ struct StreetsWalkedMapButton: View {
         case .progress: StreetsWalkedButtonFace.walkSymbol
         }
     }
-}
-
-private extension String {
-    var nonEmpty: String? { isEmpty ? nil : self }
 }

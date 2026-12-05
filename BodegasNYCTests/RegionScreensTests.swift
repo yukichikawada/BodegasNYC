@@ -259,7 +259,8 @@ struct RegionScreensTests {
             hasHistory: true, recordingState: .off, count: .ready, scope: nil, region: .newYorkCity, progress: []
         )
         #expect(city.scopeLabel == "NYC" && city.accessibilityValue == "New York City, 0 percent")
-        #expect(face.largeContentPlace == "Lancaster" && city.largeContentPlace == "NYC", "the large-content title")
+        // #249 PR 3b (DS4.6): the full place in every region, New York City's too.
+        #expect(face.largeContentTitle == "Lancaster 0%" && city.largeContentTitle == "New York City 0%")
         #expect(YourBlocksContent.Row(area: nil, region: .newYorkCity).accessibilityIdentifier == "yourBlocks.row.0")
     }
 

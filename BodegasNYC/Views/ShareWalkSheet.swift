@@ -36,17 +36,8 @@ struct ShareWalkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The three consequence lines, in order (DS4, DS7).
+    /// The three consequence lines, in order (DS4, DS7), in every region.
     static let consequences: [AppCopy.ShareWalk] = [.consequenceWhatGoes, .consequenceStartAndEnd, .consequencePassedOn]
-
-    /// The consequence lines for `walk`: outside New York City the first
-    /// says a picture goes and no link (#249 PR 3b removes this with
-    /// version 2 links).
-    static func consequenceTexts(_ walk: SharedWalk) -> [String] {
-        let texts = consequences.map(\.copy.text)
-        guard !ShareWalkForm.carriesLink(walk) else { return texts }
-        return [AppCopy.shareWalkPictureOnlyConsequence.text] + texts.dropFirst()
-    }
 
     /// The wait after the last date change before a picture is made.
     static let debounce: Duration = .milliseconds(300)
@@ -165,8 +156,8 @@ struct ShareWalkSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 8)
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Self.consequenceTexts(form.walk), id: \.self) {
-                Text($0)
+            ForEach(Self.consequences, id: \.self) {
+                Text($0.copy.text)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)

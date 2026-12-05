@@ -19,11 +19,13 @@ nonisolated enum SharedWalkDrawing: Equatable, Sendable {
         return .ready(runs: WalkedOverlay.runs(walkedIDs: known, grid: grid), known: known.count)
     }
 
-    /// Loads the grid through `loader` and draws `walk`, off the main actor.
+    /// Loads the street file of the walk's region through `loader` and draws
+    /// `walk`, off the main actor. An opened link is a grid load for its
+    /// region (#249 eng A5): a Lancaster link draws on a phone that never
+    /// walked there; a version 1 link is New York City's.
     @concurrent
     static func load(_ walk: SharedWalk, loader: StreetGridLoader = .shared) async -> SharedWalkDrawing {
-        // Every link this version reads names no region: New York City.
-        guard let grid = try? loader.grid(for: RegionCatalog.legacyRegionID) else { return .failed }
+        guard let grid = try? loader.grid(for: walk.regionID) else { return .failed }
         return make(ids: walk.blockIDs, grid: grid)
     }
 }

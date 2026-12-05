@@ -19,7 +19,8 @@ final class SharedWalkUITests: XCTestCase {
         + "FhVmH5uYZ5jwcqozK_DlMJ3ioN5Y-3MJYzLlzHdrH_E5zjJ_IJgwV8rAA.w"
     /// The valid link cut short, as a clipped paste would leave it.
     static var truncatedLink: String { String(validLink.dropLast(12)) }
-    static let newerLink = "https://yukichikawada.github.io/BodegasNYC/walk/#2.AAAAAAAA.w"
+    /// A future version: `#3` since #249 made `#2` a real format (eng A9).
+    static let newerLink = "https://yukichikawada.github.io/BodegasNYC/walk/#3.AAAAAAAA.w"
     static let expectedValue = "November 3 to November 9, 2026, 53 blocks, 6 new to them, 2.1 miles."
 
     override func setUpWithError() throws {

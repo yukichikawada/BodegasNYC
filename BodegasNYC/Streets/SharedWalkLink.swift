@@ -7,6 +7,15 @@ import Foundation
 ///
 /// `https://yukichikawada.github.io/BodegasNYC/walk/#1.<payload>.w`
 ///
+/// Version 2 (#249 spec PR 3 item 7, eng A5, A9), `#2.<payload>.w`, is a
+/// walk outside New York City: version 1's payload with one leading varint,
+/// the region id; its days are keyed in that region's zone and its ids are
+/// that region's street file's. A walk in New York City (region 1) is still
+/// written as version 1, byte for byte as before, so installed copies of
+/// 1.2.0 keep reading New York links. A version 2 link for a region this
+/// build does not know needs an update; a version 2 link whose payload does
+/// not decode is damaged.
+///
 /// `payload` is base64url without padding of the raw DEFLATE of these
 /// unsigned LEB128 varints, in order: the first day as `yyyymmdd`; days
 /// minus 1 (at most 3,659); metres; the new count; flags (bit 0: the range
@@ -27,7 +36,10 @@ nonisolated enum SharedWalkLink {
     static let path = "/BodegasNYC/walk/"
     static var base: String { "https://" + host + path }
 
+    /// New York City's links, which name no region.
     static let version = "1"
+    /// Links that lead with their region id (#249).
+    static let regionVersion = "2"
     static let terminator = ".w"
 
     /// The largest walk a link holds (eng E5): the most blocks measured on
@@ -79,17 +91,22 @@ nonisolated enum SharedWalkLink {
     /// written; the bundled street file has no `physicalid` 0 (its ids run
     /// 3 to 208,400, checked 2026-11-19), so a real walk never holds one,
     /// and a walk that somehow did is refused whole rather than sent with
-    /// a different block count than its picture.
-    static func encode(_ walk: SharedWalk) -> Encoded {
+    /// a different block count than its picture. A walk in a region
+    /// `catalog` does not know is refused too: its zone is unknown.
+    static func encode(_ walk: SharedWalk, catalog: RegionCatalog = .shipped) -> Encoded {
         let ids = walk.blockIDs.sorted()
-        guard let firstID = ids.first, firstID >= 1, ids.count <= maxBlocks,
-              let offset = dayOffset(from: walk.firstDay, to: walk.lastDay), (0 ... maxDayOffset).contains(offset),
+        guard let region = catalog.region(id: walk.regionID), let regionID = UInt32(exactly: region.id),
+              let firstID = ids.first, firstID >= 1, ids.count <= maxBlocks,
+              let offset = dayOffset(from: walk.firstDay, to: walk.lastDay, in: region.timeZone),
+              (0 ... maxDayOffset).contains(offset),
               isInDayRange(walk.firstDay), isInDayRange(walk.lastDay),
               (0 ... maxMeters).contains(walk.meters), (0 ... ids.count).contains(walk.newCount),
               let meters = UInt32(exactly: walk.meters), let newCount = UInt32(exactly: walk.newCount)
         else { return .tooLong }
+        let namesNoRegion = region.id == RegionCatalog.legacyRegionID
         var bytes: [UInt8] = []
         bytes.reserveCapacity(ids.count * 2 + 24)
+        if !namesNoRegion { appendVarint(regionID, to: &bytes) }
         appendVarint(UInt32(walk.firstDay.value), to: &bytes)
         appendVarint(UInt32(offset), to: &bytes)
         appendVarint(meters, to: &bytes)
@@ -103,7 +120,7 @@ nonisolated enum SharedWalkLink {
         }
         // Raw DEFLATE (RFC 1951): what `compression_stream`'s ZLIB inflates.
         guard let deflated = try? (Data(bytes) as NSData).compressed(using: .zlib) as Data else { return .tooLong }
-        let text = base + "#" + version + "." + base64URL(deflated) + terminator
+        let text = base + "#" + (namesNoRegion ? version : regionVersion) + "." + base64URL(deflated) + terminator
         guard text.count <= maxURLLength, let url = URL(string: text) else { return .tooLong }
         return .url(url)
     }
@@ -130,17 +147,18 @@ nonisolated enum SharedWalkLink {
     }
 
     /// The version comes first: a canonical decimal (ASCII digits, no
-    /// leading zero) other than `1` before the first dot is a newer format,
-    /// whatever follows. An empty, zero, zero-padded or non-digit version,
-    /// and everything else that is not a well-formed version 1 walk, is
-    /// damaged.
-    static func decode(fragment: String) -> Decoded {
+    /// leading zero) other than `1` or `2` before the first dot is a newer
+    /// format, whatever follows. An empty, zero, zero-padded or non-digit
+    /// version, and everything else that is not a well-formed version 1 or
+    /// 2 walk, is damaged; a version 2 payload that inflates but names a
+    /// region `catalog` does not know is a newer format (eng A5).
+    static func decode(fragment: String, catalog: RegionCatalog = .shipped) -> Decoded {
         guard let dot = fragment.firstIndex(of: ".") else { return .damaged }
         let versionText = fragment[..<dot]
         guard let leading = versionText.first, leading != "0", versionText.allSatisfy(\.isASCIIDigit) else {
             return .damaged
         }
-        guard versionText == version else { return .needsUpdate }
+        guard versionText == version || versionText == regionVersion else { return .needsUpdate }
         guard fragment.count <= maxFragmentLength, fragment.hasSuffix(terminator) else { return .damaged }
         let rest = fragment[fragment.index(after: dot)...]
         guard rest.count > terminator.count else { return .damaged }
@@ -148,24 +166,33 @@ nonisolated enum SharedWalkLink {
         guard let deflated = data(base64URL: payload),
               case .inflated(let bytes) = inflate(deflated, limit: maxInflatedBytes)
         else { return .damaged }
-        return walk(from: bytes).map(Decoded.walk) ?? .damaged
+        guard versionText == regionVersion else {
+            let legacy = walk(from: bytes, regionID: RegionCatalog.legacyRegionID, zone: legacyZone)
+            return legacy.map(Decoded.walk) ?? .damaged
+        }
+        var reader = VarintReader(bytes: bytes)
+        guard let id = reader.next() else { return .damaged }
+        guard let region = catalog.region(id: Int(id)) else { return .needsUpdate }
+        let walkBytes = Array(bytes[reader.index...])
+        return walk(from: walkBytes, regionID: region.id, zone: region.timeZone).map(Decoded.walk) ?? .damaged
     }
 
-    /// The varints of a version 1 payload as a walk, or `nil` when any rule
-    /// is broken: an unreal date, a day outside 2020 to 2100, a span past
-    /// 3,660 days, an unknown flag, `n` outside 1 to 5,000, more new blocks
-    /// than blocks, metres past 10,000,000, a zero delta, an id past
-    /// `UInt32`, or bytes left over.
-    static func walk(from bytes: [UInt8]) -> SharedWalk? {
+    /// The varints of a version 1 payload (a version 2 payload after its
+    /// region id) as a walk in `regionID`, its days counted in `zone`, or
+    /// `nil` when any rule is broken: an unreal date, a day outside 2020 to
+    /// 2100, a span past 3,660 days, an unknown flag, `n` outside 1 to
+    /// 5,000, more new blocks than blocks, metres past 10,000,000, a zero
+    /// delta, an id past `UInt32`, or bytes left over.
+    static func walk(from bytes: [UInt8], regionID: Int, zone: TimeZone) -> SharedWalk? {
         var reader = VarintReader(bytes: bytes)
         guard let dayValue = reader.next(), let offset = reader.next(), let meters = reader.next(),
               let newCount = reader.next(), let flags = reader.next(), let count = reader.next()
         else { return nil }
-        guard let firstDay = realDay(Int(dayValue)), isInDayRange(firstDay), offset <= UInt32(maxDayOffset),
+        guard let firstDay = realDay(Int(dayValue), in: zone), isInDayRange(firstDay), offset <= UInt32(maxDayOffset),
               flags & ~estimateFlag == 0, (1 ... UInt32(maxBlocks)).contains(count),
               newCount <= count, meters <= UInt32(maxMeters)
         else { return nil }
-        let lastDay = firstDay.advanced(by: Int(offset), in: dayZone)
+        let lastDay = firstDay.advanced(by: Int(offset), in: zone)
         guard isInDayRange(lastDay) else { return nil }
         var ids = Set<UInt32>(minimumCapacity: Int(count))
         var previous: UInt32 = 0
@@ -183,7 +210,8 @@ nonisolated enum SharedWalkLink {
             blockIDs: ids,
             meters: Int(meters),
             newCount: Int(newCount),
-            isEstimate: flags & estimateFlag != 0
+            isEstimate: flags & estimateFlag != 0,
+            regionID: regionID
         )
     }
 
@@ -248,23 +276,23 @@ nonisolated enum SharedWalkLink {
     // MARK: Pieces
 
     /// The zone a version 1 link's days are in: it names no region, so it
-    /// is New York City's (#249 A5).
-    static let dayZone = Region.newYorkCity.timeZone
+    /// is New York City's (#249 A5). A version 2 link's are its region's.
+    static let legacyZone = Region.newYorkCity.timeZone
 
-    /// Calendar days from `first` to `last` in New York, or `nil`.
-    static func dayOffset(from first: WalkedDayKey, to last: WalkedDayKey) -> Int? {
-        WalkedDayKey.calendar(in: dayZone)
-            .dateComponents([.day], from: first.noon(in: dayZone), to: last.noon(in: dayZone)).day
+    /// Calendar days from `first` to `last` in `zone`, or `nil`.
+    static func dayOffset(from first: WalkedDayKey, to last: WalkedDayKey, in zone: TimeZone = legacyZone) -> Int? {
+        WalkedDayKey.calendar(in: zone)
+            .dateComponents([.day], from: first.noon(in: zone), to: last.noon(in: zone)).day
     }
 
-    /// The key for `value` when it names a real Gregorian date.
-    static func realDay(_ value: Int) -> WalkedDayKey? {
+    /// The key for `value` when it names a real Gregorian date in `zone`.
+    static func realDay(_ value: Int, in zone: TimeZone) -> WalkedDayKey? {
         let key = WalkedDayKey(value: value)
         guard (1 ... 9_999).contains(key.year), (1 ... 12).contains(key.month), (1 ... 31).contains(key.day) else {
             return nil
         }
         let parts = DateComponents(year: key.year, month: key.month, day: key.day, hour: 12)
-        let calendar = WalkedDayKey.calendar(in: dayZone)
+        let calendar = WalkedDayKey.calendar(in: zone)
         guard let date = calendar.date(from: parts) else { return nil }
         let back = calendar.dateComponents([.year, .month, .day], from: date)
         guard back.year == key.year, back.month == key.month, back.day == key.day else { return nil }

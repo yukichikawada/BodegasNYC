@@ -11,7 +11,8 @@ nonisolated extension AppCopy {
         /// The sheet's title, and the map's Streets Walked button's VoiceOver
         /// label on its progress face (#213).
         case title
-        /// The progress face's VoiceOver hint (design D11, #213).
+        /// The progress face's VoiceOver hint (design D11, #213), the same in
+        /// every region (#249 DS4.6).
         case buttonHint
         case newYorkCity, manhattan, brooklyn, queens, bronx, statenIsland
         /// The map button's scope labels (#213 PR 2): one borough, or the
@@ -50,7 +51,7 @@ nonisolated extension AppCopy {
         var copy: CopyString {
             switch self {
             case .title: CopyString(kind: .label, text: "Your Blocks")
-            case .buttonHint: CopyString(kind: .body, text: "Shows blocks walked in each borough.")
+            case .buttonHint: CopyString(kind: .body, text: "Shows your block counts.")
             case .newYorkCityShort: CopyString(kind: .value, text: "NYC")
             case .manhattanShort: CopyString(kind: .value, text: "MN")
             case .brooklynShort: CopyString(kind: .value, text: "BK")

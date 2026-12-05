@@ -12,6 +12,14 @@ nonisolated extension UITestFixtures {
 
     static let mapCenter: Coordinate? = coordinate(after: mapCenterArgument)
 
+    /// `-UITestBodegaAt <latitude>,<longitude>` (#249 PR 3b): the fixture
+    /// bodega stands there instead of Lower Manhattan, so a test can measure
+    /// a distance from a fix in another region (design DS4.5).
+    static let bodegaAtArgument = "-UITestBodegaAt"
+
+    static let bodegaCoordinate: Coordinate =
+        coordinate(after: bodegaAtArgument) ?? Coordinate(latitude: 40.7128, longitude: -74.006)
+
     /// `-UITestLancasterWalk`: the in-memory store also holds a walk down
     /// one real Lancaster block (`lancasterWalkFixture`).
     static let lancasterWalkArgument = "-UITestLancasterWalk"

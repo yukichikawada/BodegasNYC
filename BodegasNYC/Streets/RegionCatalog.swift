@@ -7,8 +7,8 @@ nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
     case driving = 1
 }
 
-/// How a region reads a short distance (#249 spec PR 1 item 1). Nothing
-/// reads it in PR 1; `BlockDistance` does from PR 3.
+/// How a region reads a short distance (#249 spec PR 1 item 1, design
+/// DS4.5): `BlockDistance` reads the style of the region the fix is in.
 nonisolated enum DistanceStyle: Sendable, Hashable {
     case blocks
     case miles
