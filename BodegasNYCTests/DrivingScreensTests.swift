@@ -284,6 +284,36 @@ struct DrivingScreensTests {
         #expect(AppCopy.sharedWalkPlace(walk([1], region: 1)) == nil)
     }
 
+    /// protects=the recap names each month by the area walked, as a shared walk is named: a month walked only in
+    /// the listed area reads its name ("Near", as "Lancaster"), a month across both or only elsewhere the
+    /// region's ("Driving Region", as "Los Angeles County"), in the place line, the band's month and the
+    /// spoken value; without the parsed file the region's; fails_when=a month walked only in Lancaster reads
+    /// the county, or the place is the same for every month; no_claim=the drawn frames and video (same
+    /// `month.place`, not rendered here) and the real county file.
+    @Test func theRecapNamesEachMonthByTheAreaWalked() {
+        let history = WalkedHistory(days: [
+            WalkedDaySummary(day: WalkedDayKey(value: 20261015), walkedIDs: [1, 4], newCount: 2, meters: 200),
+            WalkedDaySummary(day: WalkedDayKey(value: 20261103), walkedIDs: [1, 2], newCount: 1, meters: 200),
+            WalkedDaySummary(day: WalkedDayKey(value: 20261203), walkedIDs: [4], newCount: 1, meters: 100)
+        ], cumulative: [], estimatedThroughDay: nil, version: 1)
+        var recap = try! #require(WalkRecap(history: history, today: WalkedDayKey(value: 20261205)))
+        recap.place = Self.region.placeName
+        recap.placeByArea = RecapPlace(region: Self.region, grid: Self.grid())
+        let october = recap.month(RecapMonth(WalkedDayKey(value: 20261015)))
+        let november = recap.month(RecapMonth(WalkedDayKey(value: 20261103)))
+        let december = recap.month(RecapMonth(WalkedDayKey(value: 20261203)))
+        #expect(october.place == "Driving Region" && november.place == "Near" && december.place == "Driving Region")
+        let text = WalkRecapText(month: november, presentation: .totals, bodegasAdded: 0)
+        #expect(text.bandMonth == "Near \u{00B7} November 2026")
+        #expect(AppCopy.recapSpokenValue(text).text.hasPrefix("Near, November 2026"))
+        recap.placeByArea = RecapPlace(region: Self.region, grid: nil)
+        #expect(recap.month(RecapMonth(WalkedDayKey(value: 20261103))).place == "Driving Region")
+        // Region 2's real names by the same rule.
+        #expect(Region.lancaster.walkPlaceName(areaCode: Area.lancaster.code) == "Lancaster")
+        #expect(Region.lancaster.walkPlaceName(areaCode: Area.losAngelesCounty.code) == "Los Angeles County")
+        #expect(Region.lancaster.walkPlaceName(areaCode: nil) == "Los Angeles County")
+    }
+
     /// protects=DS1, DS2: Los Angeles County takes the Pacific palette and the Southern California voice, New
     /// York keeps its own, and `voiced` returns New York's string unchanged; fails_when=a New York string or
     /// colour changes, or Los Angeles reads New York's names; no_claim=the asset values (screenshots).

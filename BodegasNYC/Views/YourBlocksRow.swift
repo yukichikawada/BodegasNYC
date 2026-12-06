@@ -78,14 +78,25 @@ struct YourBlocksRow: View {
         return Text("\(walkedText) \(Text(parts.total).foregroundStyle(Color.textMuted))")
     }
 
-    /// "212 walked · 1,904 driven" (#251 DS3.2), only with driving.
+    /// "212 walked · 1,904 driven" (#251 DS3.2), only with driving. When it
+    /// does not fit on one line (the accessibility sizes) it stacks as
+    /// "212 walked" over "1,904 driven", with no separator, so the dot never
+    /// dangles at a line's end.
     @ViewBuilder
     private var modes: some View {
         if let modes = row.modes {
-            Text(AppCopy.modeCountLine(walked: modes.walked, driven: modes.driven))
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(Color.textMuted)
+            let parts = AppCopy.modeCountParts(walked: modes.walked, driven: modes.driven)
+            ViewThatFits(in: .horizontal) {
+                Text(AppCopy.modeCountLine(walked: modes.walked, driven: modes.driven))
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(parts.walked.text)
+                    Text(parts.driven.text)
+                }
+            }
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(Color.textMuted)
         }
     }
 

@@ -131,8 +131,7 @@ nonisolated extension AppCopy {
         guard walk.regionID != RegionCatalog.legacyRegionID,
               let region = RegionCatalog.shipped.region(id: walk.regionID)
         else { return nil }
-        guard let code = walk.areaCode, let area = region.area(code: code), area.isListed else { return region.name }
-        return area.name
+        return region.walkPlaceName(areaCode: walk.areaCode)
     }
 
     /// The dates with the place first, "Lancaster · Nov 3–9, 2026"; the

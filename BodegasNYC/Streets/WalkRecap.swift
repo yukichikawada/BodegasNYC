@@ -57,9 +57,12 @@ nonisolated struct WalkRecap: Sendable, Equatable {
     /// Every month with a walked day, a month with no new block included
     /// (design D3, AC 2), oldest first.
     let months: [RecapMonth]
-    /// The place outside New York City ("Lancaster", #249 design DS4.4):
-    /// the picture, the video and the spoken value name it with the month.
+    /// The place outside New York City (#249 design DS4.4): the picture,
+    /// the video and the spoken value name it with the month.
     var place: String?
+    /// Names each month by the area walked in it (#251 PR C): "Lancaster"
+    /// for a month walked only there, else the region; over `place`.
+    var placeByArea: RecapPlace?
 
     /// `nil` without a walked day: the tab shows the history states.
     init?(history: WalkedHistory, today: WalkedDayKey) {
@@ -100,7 +103,7 @@ nonisolated struct WalkRecap: Sendable, Equatable {
 
     func month(_ month: RecapMonth) -> WalkRecapMonth {
         var recapMonth = WalkRecapMonth(month: month, history: history, today: today)
-        recapMonth.place = place
+        recapMonth.place = placeByArea?.name(for: recapMonth.walkedIDs) ?? place
         return recapMonth
     }
 

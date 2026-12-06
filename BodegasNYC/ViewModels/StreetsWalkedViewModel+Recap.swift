@@ -9,8 +9,11 @@ extension StreetsWalkedViewModel {
     func walkRecap(now: Date = AppClock.now()) -> WalkRecap? {
         guard let walksHistory else { return nil }
         var recap = WalkRecap(history: walksHistory, today: WalkedDayKey(date: now, in: region.timeZone))
-        // Named outside New York City, whose recap reads as before (#249 DS4.4).
-        recap?.place = region.id == RegionCatalog.legacyRegionID ? nil : region.placeName
+        // Named outside New York City, whose recap reads as before (#249 DS4.4),
+        // by the area walked each month (#251 PR C); the parsed file only.
+        guard region.id != RegionCatalog.legacyRegionID else { return recap }
+        recap?.place = region.placeName
+        recap?.placeByArea = RecapPlace(region: region, grid: StreetGridLoader.shared.loadedGrid(for: region.id))
         return recap
     }
 
