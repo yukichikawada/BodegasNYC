@@ -75,23 +75,28 @@ nonisolated extension WalkedBlockStore {
         }
         try seam(.rebuildChunk(0))
         try rows.save()
+        WalkedPassProfile.mark("rows: kept rows updated")
         var chunk = 1
         for start in stride(from: 0, to: inserts.count, by: max(1, chunkSize)) {
-            let chunkContext = Self.makeContext(container)
-            for row in inserts[start ..< min(start + max(1, chunkSize), inserts.count)] {
-                switch row {
-                case let .block(mode, id, mask):
-                    chunkContext.insert(RegionBlock(region: region.id, mode: mode, physicalID: id, mask: mask))
-                case let .dayBlock(mode, day, id, mask):
-                    chunkContext.insert(
-                        RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: id, mask: mask)
-                    )
-                case let .day(mode, day, meters):
-                    chunkContext.insert(RegionDay(region: region.id, mode: mode, day: day, meters: meters))
+            // Each chunk's objects go when its save is done, not when the pass ends (#251 PR B2).
+            try autoreleasepool {
+                let chunkContext = Self.makeContext(container)
+                for row in inserts[start ..< min(start + max(1, chunkSize), inserts.count)] {
+                    switch row {
+                    case let .block(mode, id, mask):
+                        chunkContext.insert(RegionBlock(region: region.id, mode: mode, physicalID: id, mask: mask))
+                    case let .dayBlock(mode, day, id, mask):
+                        chunkContext.insert(
+                            RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: id, mask: mask)
+                        )
+                    case let .day(mode, day, meters):
+                        chunkContext.insert(RegionDay(region: region.id, mode: mode, day: day, meters: meters))
+                    }
                 }
+                try seam(.rebuildChunk(chunk))
+                try chunkContext.save()
             }
-            try seam(.rebuildChunk(chunk))
-            try chunkContext.save()
+            WalkedPassProfile.mark("rows: chunk save")
             chunk += 1
         }
         return ChunkedRebuild(

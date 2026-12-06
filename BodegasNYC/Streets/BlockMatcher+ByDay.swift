@@ -41,8 +41,10 @@ nonisolated extension BlockMatcher {
     /// One mode's days as legs arrive in history order: the current day's
     /// interval is kept and recomputed only when a leg's end fix falls
     /// outside it, so a long history costs about one calendar call per day
-    /// (eng A7).
-    private struct DayAccumulator {
+    /// (eng A7). A day's metres are summed leg by leg in history order
+    /// however the legs arrive in windows (#251 PR B2), so a windowed match
+    /// gives the same `Double`s as one call over all history.
+    struct DayAccumulator {
         let timeZone: TimeZone
         var result = ModeResult()
         var current: (key: WalkedDayKey, interval: DateInterval)?
@@ -79,9 +81,8 @@ nonisolated extension BlockMatcher {
     /// context an incremental pass loaded for the standing-still look-back
     /// (#192 eng E3), and those from `legEndLimit` on are fixes it holds
     /// back (#251 eng A4), read only as the late-start recovery's look-ahead.
-    /// So the same history gives the same result in any batching. Each fix
-    /// is snapped once per mode. Days are keyed in `timeZone`, the grid's
-    /// region's (#249 A13).
+    /// So the same history gives the same result in any batching. Days are
+    /// keyed in `timeZone`, the grid's region's (#249 A13).
     ///
     /// `inRegion` routes the legs (#249 A2): when given, it holds one flag
     /// per fix (whether the grid's region's bounds hold it), and a leg
@@ -95,7 +96,8 @@ nonisolated extension BlockMatcher {
     /// `SegmentFilter.walking(in:)` for its region. The default admits every
     /// block of `grid`. `driving` is the same for driven legs (A1, A5); with
     /// `nil` (a region with no driving area, and the default) no leg is
-    /// driven. Which kind a leg is: `legKind`.
+    /// driven. Which kind a leg is: `legKind`. The work is `RegionMatcher`'s,
+    /// which a rebuild feeds window by window (#251 PR B2).
     static func matchByDay(
         _ points: [WalkedPointSnapshot],
         grid: StreetGrid,
@@ -111,68 +113,33 @@ nonisolated extension BlockMatcher {
         let endLimit = min(points.count, legEndLimit ?? points.count)
         guard endLimit > firstEnd else { return MatchResult() }
         precondition(inRegion == nil || inRegion?.count == points.count, "one region flag per fix")
-        var walked = DayAccumulator(timeZone: timeZone)
-        var driven = DayAccumulator(timeZone: timeZone)
-        let (rides, recovered) = driving == nil ? ([], []) : rideMarks(points, activity: activity)
-        func snapped(_ index: Int, _ filter: SegmentFilter?) -> Coordinate? {
-            guard let filter, inRegion?[index] != false else { return nil }
-            return snappedPosition(of: points[index].coordinate, grid: grid, filter: filter)
-        }
-        var startSnapped = snapped(firstEnd - 1, filter)
-        var startDriven = snapped(firstEnd - 1, driving?.blocks)
-        for index in firstEnd ..< endLimit {
-            let start = points[index - 1]
-            let end = points[index]
-            let endSnapped = snapped(index, filter)
-            let endDriven = snapped(index, driving?.blocks)
-            defer {
-                startSnapped = endSnapped
-                startDriven = endDriven
-            }
-            guard inRegion?[index - 1] != false, inRegion?[index] != false else { continue }
-            let drives = driving != nil
-            let kind = legKind(
-                from: start, to: end, ride: drives ? rides[index] : .unknown,
-                recovered: drives && recovered[index], drives: drives, activity: activity
-            )
-            switch kind {
-            case .neither:
-                continue
-            case .walked:
-                walked.day(of: end.recordedAt)
-                walked.delta.meters += streetMeters(points, endingAt: index, from: startSnapped, to: endSnapped)
-                creditLeg(
-                    from: start.coordinate, to: end.coordinate, grid: grid, filter: filter, into: &walked.delta.masks
-                )
-            case .driven:
-                guard let driving else { continue }
-                driven.day(of: end.recordedAt)
-                driven.delta.meters += streetMeters(points, endingAt: index, from: startDriven, to: endDriven)
-                let seconds = end.recordedAt.timeIntervalSince(start.recordedAt)
-                let fast = seconds > 0
-                    && distance(start.coordinate, end.coordinate) / seconds > freewaySpeedMetersPerSecond
-                creditDrivenLeg(
-                    from: start.coordinate, to: end.coordinate, grid: grid, filters: driving,
-                    prefersFreeway: fast, into: &driven.delta.masks
-                )
-            }
-        }
-        return MatchResult(walked: walked.finish(), driven: driven.finish())
+        var matcher = RegionMatcher(
+            grid: grid, activity: activity, timeZone: timeZone, filter: filter, driving: driving
+        )
+        let marks = driving == nil ? nil : rideMarks(points, activity: activity)
+        matcher.match(points, ends: firstEnd ..< endLimit, inRegion: inRegion, marks: marks)
+        return matcher.finish()
     }
 
     /// Each leg's effective evidence (`effectiveRide`, index 0 unused) and
-    /// whether the late-start recovery makes it driven (`recoveredLegs`).
-    private static func rideMarks(
-        _ points: [WalkedPointSnapshot],
-        activity: VehicleActivity
-    ) -> (rides: [RideEvidence], recovered: [Bool]) {
+    /// whether the late-start recovery makes it driven (`recoveredLegs`),
+    /// for a run of fixes in history order. A leg's recovery reads ahead
+    /// (eng A3), so it is right for every leg whose end is followed in the
+    /// run by a fix more than `recoveryWindowSeconds` later, and for every
+    /// leg when the run reaches the end of history.
+    struct RideMarks: Sendable {
+        var rides: [RideEvidence]
+        var recovered: [Bool]
+    }
+
+    static func rideMarks(_ points: [WalkedPointSnapshot], activity: VehicleActivity) -> RideMarks {
         guard points.count >= 2 else {
             let none = [Bool](repeating: false, count: points.count)
-            return ([RideEvidence](repeating: .unknown, count: points.count), none)
+            return RideMarks(rides: [RideEvidence](repeating: .unknown, count: points.count), recovered: none)
         }
         let rides = [.unknown] + (1 ..< points.count).map {
             effectiveRide(from: points[$0 - 1], to: points[$0], activity: activity)
         }
-        return (rides, recoveredLegs(points, rides: rides))
+        return RideMarks(rides: rides, recovered: recoveredLegs(points, rides: rides))
     }
 }

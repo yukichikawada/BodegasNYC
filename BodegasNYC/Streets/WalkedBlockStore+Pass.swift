@@ -24,6 +24,10 @@ nonisolated extension WalkedBlockStore {
         /// more) keeps the saved estimate as it is (#192 eng E4).
         var keepsSavedEstimate = false
         var savedEstimate: WalkedDayKey?
+        /// A rebuild of these walk days only (#251 PR B2, eng E3): the
+        /// days a late fix can change (`daysChanged(byLate:)`), and the
+        /// days of the new tail; `nil` rebuilds every day.
+        var days: Set<WalkedDayKey>?
     }
 
     /// One pass's input, gathered before the activity query.
@@ -57,6 +61,11 @@ nonisolated extension WalkedBlockStore {
         /// Legs end before this index; the fixes from it on are held back
         /// (A4), set by `apply` once the pass's ride evidence is known.
         var legEndLimit: Int?
+        /// A pass over history read in pages (#251 PR B2): every plan of
+        /// kind `.rebuild` that `plan(for:)` makes. Its `snapshots`,
+        /// `unmatched` and `evidenceRows` are empty; `applyHistory` reads
+        /// what it needs.
+        var history: HistoryScope?
     }
 
     /// This store's next pass, alone (tests, and every single-region use).
@@ -95,8 +104,10 @@ nonisolated extension WalkedBlockStore {
     /// day rows are behind `dayIndexVersion` backfills first, alone with any
     /// other such region, unless `allowsBackfill` is false (a backfill just
     /// failed, eng A6). An unmatched fix that sorts before the newest
-    /// matched one (a late or deferred delivery) rebuilds the regions it can
-    /// change (`regionsChanged(byLate:)`). Everything else is incremental.
+    /// matched one (a late or deferred delivery) rebuilds the days it can
+    /// change in the regions it can change (`daysChanged(byLate:)`, #251 PR
+    /// B2). Those passes, and every rebuild, read history in pages
+    /// (`historyPlan`, `applyHistory`). Everything else is incremental.
     ///
     /// `withheld` are the catalog's regions without a store this pass: a fix
     /// inside one of their bounds is read (it still breaks legs) but never
@@ -115,9 +126,10 @@ nonisolated extension WalkedBlockStore {
         if !states.backfills.isEmpty {
             return try first.backfillPlan(context, steps: states.backfills)
         }
-        let new = try newFixes(first, withheld: withheld, in: context)
-        WalkedPassProfile.mark("fetch unmatched")
-        if states.rebuilds.isEmpty, new.late.isEmpty {
+        let predecessor = try newestMatched(in: context)
+        let late = try lateFixes(behind: predecessor, withheld: withheld, in: context)
+        if states.rebuilds.isEmpty, late.isEmpty {
+            let new = try newFixes(first, predecessor: predecessor, withheld: withheld, in: context)
             guard !new.flipped.isEmpty, let oldestNew = new.ordered.first else { return nil }
             let newIDs = Set(new.ordered.map(\.id))
             let lookBack = try new.predecessor.map {
@@ -136,22 +148,55 @@ nonisolated extension WalkedBlockStore {
                 holdableFrom: firstNew
             )
         }
-        return try historyPlan(stores, rebuilding: states.rebuilds, new: new, in: context)
+        return try historyPlan(
+            stores, rebuilding: states.rebuilds,
+            scope: HistoryScope(predecessor: predecessor, withheld: withheld, late: late), in: context
+        )
     }
 
-    /// Reads the unmatched fixes and the predecessor, and sorts them out.
-    private static func newFixes(
-        _ store: WalkedBlockStore,
-        withheld: [Region],
-        in context: ModelContext
-    ) throws -> NewFixes {
-        let unmatched = try store.fetchPaged(context, predicate: #Predicate { $0.isMatched == false })
+    /// The newest matched fix: an incremental pass's predecessor.
+    private static func newestMatched(in context: ModelContext) throws -> WalkedPointSnapshot? {
         var lastMatched = FetchDescriptor<WalkedPoint>(
             predicate: #Predicate { $0.isMatched == true },
             sortBy: [SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.id, order: .reverse)]
         )
         lastMatched.fetchLimit = 1
-        let predecessor = try context.fetch(lastMatched).first.map(snapshot)
+        guard let time = try context.fetch(lastMatched).first?.recordedAt else { return nil }
+        // Every matched fix of that timestamp, so ties settle by id as history order does.
+        let group = try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate {
+            $0.isMatched == true && $0.recordedAt == time
+        }))
+        return ordered(group).last
+    }
+
+    /// The unmatched fixes sorting before `predecessor` (late or deferred
+    /// deliveries), in history order, without those inside a `withheld`
+    /// region's bounds (an earlier pass routed around them; they are
+    /// history, not new). Read as values: there are few.
+    private static func lateFixes(
+        behind predecessor: WalkedPointSnapshot?,
+        withheld: [Region],
+        in context: ModelContext
+    ) throws -> [WalkedPointSnapshot] {
+        guard let predecessor else { return [] }
+        let time = predecessor.recordedAt
+        let rows = try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate {
+            $0.isMatched == false && $0.recordedAt <= time
+        }))
+        return ordered(rows).filter { fix in
+            WalkedPointSnapshot.sortsBefore(fix, predecessor)
+                && !withheld.contains { $0.bounds.contains(fix.coordinate) }
+        }
+    }
+
+    /// Reads the unmatched fixes and sorts them out around `predecessor`.
+    private static func newFixes(
+        _ store: WalkedBlockStore,
+        predecessor: WalkedPointSnapshot?,
+        withheld: [Region],
+        in context: ModelContext
+    ) throws -> NewFixes {
+        let unmatched = try store.fetchPaged(context, predicate: #Predicate { $0.isMatched == false })
         func isWithheld(_ coordinate: Coordinate) -> Bool {
             withheld.contains { $0.bounds.contains(coordinate) }
         }
@@ -190,90 +235,6 @@ nonisolated extension WalkedBlockStore {
         return (rebuilds, backfills)
     }
 
-    /// A pass that reads all history: `rebuilding` regions (and those a
-    /// late fix changes) rebuild from every fix in their bounds; the rest
-    /// match only the fixes after the predecessor, the new tail.
-    private static func historyPlan(
-        _ stores: [WalkedBlockStore],
-        rebuilding: Set<Int>,
-        new: NewFixes,
-        in context: ModelContext
-    ) throws -> Plan {
-        let all = try stores[0].fetchPaged(context, predicate: nil)
-        WalkedPassProfile.mark("fetch all")
-        let snapshots = ordered(all)
-        WalkedPassProfile.mark("order")
-        let rebuilds = rebuilding.union(regionsChanged(byLate: new.late, in: snapshots, regions: stores.map(\.region)))
-        let tailStart = new.predecessor.map { newest in
-            snapshots.firstIndex { WalkedPointSnapshot.sortsBefore(newest, $0) } ?? snapshots.count
-        } ?? 0
-        var steps: [Int: RegionStep] = [:]
-        for store in stores {
-            if rebuilds.contains(store.region.id) {
-                steps[store.region.id] = RegionStep(kind: .rebuild)
-            } else if tailStart < snapshots.count {
-                steps[store.region.id] = RegionStep(kind: .incremental, firstLegEnd: max(1, tailStart))
-            }
-        }
-        return Plan(
-            kind: .rebuild,
-            context: context,
-            snapshots: snapshots,
-            unmatched: new.flipped,
-            evidenceRows: all,
-            steps: steps,
-            holdableFrom: tailStart
-        )
-    }
-
-    /// The regions late fixes can change (eng A2), so the ones that must
-    /// rebuild for the result to equal one pass over all history:
-    ///
-    /// - the region whose bounds hold a late fix;
-    /// - for each run of consecutive late fixes, the region whose bounds
-    ///   hold both fixes around the run (the run splits the leg between
-    ///   them, which no region may credit now);
-    /// - the region of every fix recorded within the standing-still window
-    ///   (`BlockMatcher.dwellWindowSeconds`) after a late fix, whose
-    ///   look-back now reads it (#192).
-    ///
-    /// For a history all in one region this is the rule before regions: any
-    /// late fix rebuilds it.
-    static func regionsChanged(
-        byLate late: [WalkedPointSnapshot],
-        in snapshots: [WalkedPointSnapshot],
-        regions: [Region]
-    ) -> Set<Int> {
-        guard !late.isEmpty else { return [] }
-        let lateIDs = Set(late.map(\.id))
-        var changed = Set<Int>()
-        func region(_ index: Int) -> Int? {
-            guard snapshots.indices.contains(index) else { return nil }
-            return regions.first { $0.bounds.contains(snapshots[index].coordinate) }?.id
-        }
-        var index = 0
-        while index < snapshots.count, changed.count < regions.count {
-            guard lateIDs.contains(snapshots[index].id) else {
-                index += 1
-                continue
-            }
-            var end = index
-            while end + 1 < snapshots.count, lateIDs.contains(snapshots[end + 1].id) { end += 1 }
-            if let before = region(index - 1), before == region(end + 1) { changed.insert(before) }
-            for late in index ... end {
-                if let own = region(late) { changed.insert(own) }
-                let windowEnd = snapshots[late].recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
-                var after = late + 1
-                while after < snapshots.count, snapshots[after].recordedAt <= windowEnd {
-                    if let reader = region(after) { changed.insert(reader) }
-                    after += 1
-                }
-            }
-            index = end + 1
-        }
-        return changed
-    }
-
     /// Matches `plan` in each store that has a step, stages their masks, day
     /// rows and states, the flips and the ride evidence, then asks
     /// `shouldCommit` immediately before the one `save()`, so the check is as
@@ -296,20 +257,19 @@ nonisolated extension WalkedBlockStore {
         seam: (BlockMatchingActor.CommitPoint) throws -> Void = { _ in },
         shouldCommit: () -> Bool
     ) throws -> Bool {
+        if plan.history != nil {
+            return try applyHistory(plan, stores: stores, activity: activity, seam: seam, shouldCommit: shouldCommit)
+        }
         // Only the predecessor and the new fixes of an incremental pass
         // (#192 eng E5).
         let evidence = BlockMatcher.evidence(plan.legSnapshots, activity: activity)
-        WalkedPassProfile.mark("evidence")
         var plan = plan
         plan.legEndLimit = holdBack(plan, stores: stores, activity: activity)
-        WalkedPassProfile.mark("hold-back")
         let held = Set(plan.snapshots.dropFirst(plan.legEndLimit ?? plan.snapshots.count).map(\.id))
         let context = plan.context
         let matched = stores.compactMap { store -> (WalkedBlockStore, RegionStep, BlockMatcher.MatchResult)? in
             guard let step = plan.steps[store.region.id] else { return nil }
-            let result = store.match(step, of: plan, activity: activity)
-            WalkedPassProfile.mark("match region \(store.region.id)")
-            return (store, step, result)
+            return (store, step, store.match(step, of: plan, activity: activity))
         }
         var staged: [(WalkedBlockStore, Staged)] = []
         do {
@@ -319,19 +279,16 @@ nonisolated extension WalkedBlockStore {
                 chunked[store.region.id] = try store.writeChunkedRebuild(
                     result, in: context, chunkSize: store.rebuildChunkSize, seam: seam
                 )
-                WalkedPassProfile.mark("chunked rows region \(store.region.id)")
             }
             for (store, step, result) in matched {
                 staged.append((store, try store.stage(
                     step, result: result, of: plan, evidence: evidence, chunked: chunked[store.region.id]
                 )))
-                WalkedPassProfile.mark("stage region \(store.region.id)")
             }
             for point in plan.unmatched where !held.contains(point.id) {
                 point.isMatched = true
             }
             saveEvidence(evidence.filter { !held.contains($0.key) }, on: plan.evidenceRows)
-            WalkedPassProfile.mark("flip and evidence staged")
             try seam(.beforeCheck)
             guard shouldCommit() else {
                 context.rollback()
@@ -339,7 +296,6 @@ nonisolated extension WalkedBlockStore {
             }
             try seam(.beforeSave)
             try context.save()
-            WalkedPassProfile.mark("save")
         } catch {
             context.rollback()
             throw error

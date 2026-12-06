@@ -32,6 +32,10 @@ actor BlockMatchingActor {
         /// updates and deletes, then each chunk of inserts from 1. The
         /// region's match state is already deleted.
         case rebuildChunk(Int)
+        /// A history pass of more than one page (#251 PR B2) is about to
+        /// save: 0 the deletion of the states of the regions it rebuilds,
+        /// then each page's ride evidence and flips from 1.
+        case historyPage(Int)
         /// A pass has staged its writes; its generation check comes next.
         case beforeCheck
         /// A pass passed its check; its `save()` comes next.
@@ -64,6 +68,8 @@ actor BlockMatchingActor {
     private let willCommit: @Sendable (CommitPoint) throws -> Void
     /// Inserts per save of a chunked rebuild, for every store (tests).
     private let rebuildChunkSize: Int
+    /// Fixes per page of a history pass, for every store (tests).
+    private let historyPageSize: Int
     private let generationLock = Mutex(0)
     /// Each region's grid load, once per process, success or failure.
     private var gridLoads: [Int: Result<StreetGrid, Error>] = [:]
@@ -98,10 +104,12 @@ actor BlockMatchingActor {
             assertionFailure("the street file did not load: \(error)")
         },
         willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in },
-        rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize
+        rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize,
+        historyPageSize: Int = WalkedBlockStore.pageSize
     ) {
         precondition(!catalog.regions.isEmpty, "a catalog with no region")
         self.rebuildChunkSize = rebuildChunkSize
+        self.historyPageSize = historyPageSize
         self.catalog = catalog
         region = catalog.firstRun
         self.willCommit = willCommit
@@ -142,6 +150,10 @@ actor BlockMatchingActor {
 
     /// Full rebuilds saved so far in the region `regionID` (tests).
     func rebuildCount(regionID: Int) -> Int { stores[regionID]?.rebuildCount ?? 0 }
+
+    /// The days of each rebuild of some days saved so far in the region
+    /// `regionID` (#251 PR B2, tests).
+    func scopedRebuilds(regionID: Int) -> [Set<WalkedDayKey>] { stores[regionID]?.scopedRebuilds ?? [] }
 
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.
@@ -267,6 +279,10 @@ actor BlockMatchingActor {
             let saved = try await run(plan, on: stores, generation: startGeneration)
             return saved ? .updated(try display.summary(), display.grid) : .cancelled
         } catch {
+            // A history pass that failed after saving pages (#251 PR B2) can
+            // leave a region with no state and no unmatched fix: scan again,
+            // so the next pass still finds its history.
+            scannedRegions.removeAll()
             return .failed(error.localizedDescription)
         }
     }
@@ -362,6 +378,7 @@ actor BlockMatchingActor {
         guard case .success(let grid) = gridLoads[regionID] else { return nil }
         let store = WalkedBlockStore(container: container, grid: grid, region: region)
         store.rebuildChunkSize = rebuildChunkSize
+        store.historyPageSize = historyPageSize
         stores[regionID] = store
         // Once, with the grid (#213 eng R6): the map button's scope lookup,
         // and whether a coordinate has streets near it (#249 A7), over the

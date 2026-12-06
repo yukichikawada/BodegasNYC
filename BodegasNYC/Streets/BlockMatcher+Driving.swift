@@ -135,12 +135,18 @@ nonisolated extension BlockMatcher {
         prefersFreeway: Bool,
         into masks: inout [UInt32: UInt16]
     ) {
+        // One read of each sample's cells gives both answers (#251 PR B2).
+        var lookup = grid.legLookup(
+            from: start, to: end, within: matchRadiusMeters, filter: filters.blocks,
+            preferring: prefersFreeway ? filters.freeways : nil
+        )
         credit(from: start, to: end, grid: grid, into: &masks) { sample in
-            let nearest = grid.nearestSegment(to: sample, within: matchRadiusMeters, filter: filters.blocks)
-            guard prefersFreeway, let nearest, grid.roadClass(for: nearest.segment) != StreetGrid.freewayClass else {
-                return nearest
+            let found = grid.nearestSegments(to: sample, in: &lookup)
+            guard prefersFreeway, let nearest = found.nearest,
+                  grid.roadClass(for: nearest.segment) != StreetGrid.freewayClass else {
+                return found.nearest
             }
-            return grid.nearestSegment(to: sample, within: matchRadiusMeters, filter: filters.freeways) ?? nearest
+            return found.preferred ?? nearest
         }
     }
 }

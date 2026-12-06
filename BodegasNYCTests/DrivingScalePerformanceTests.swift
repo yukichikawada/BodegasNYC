@@ -23,9 +23,11 @@
 //  only reports, and asserts what a rebuild must leave (a state, driven rows).
 //
 //  protects=E3's measurement: the rebuild of a long made-up driving history
-//  is timed and its peak footprint reported, so the 60 s / 300 MB bar can be
-//  judged; fails_when=the rebuild fails or credits nothing (no state, no
-//  driven row); no_claim=device timings (simulator, Debug: matching runs far
+//  is timed and its peak footprint reported, stage by stage (#251 PR B2), so
+//  the 60 s / 300 MB bar can be judged; then one late fix a year back, whose
+//  pass must rebuild days, not the region (E3's required follow-up);
+//  fails_when=the rebuild fails or credits nothing (no state, no driven row),
+//  or the late fix rebuilds the region whole or stays unmatched; no_claim=device timings (simulator, Debug: matching runs far
 //  slower at -Onone than in Release); a random route is not a person's
 //  driving (real repeats would give fewer rows).
 //
@@ -196,12 +198,46 @@ final class DrivingScalePerformanceTests: XCTestCase {
                 + "rows: \(rows.blocks(.driving).count) driven blocks (\(rows.walked(.driving).count) at 6 of 10), "
                 + "\(rows.blocks(.walking).count) walked blocks, \(rows.dayBlocks.count) day blocks, \(rows.days.count) days"
                 + "\nstages:\n" + ScaleStageMeter.table(stages)
+            report += "\n" + (try await Self.lateFix(fixes, days: days, actor: actor, container: container))
         }
         if ProcessInfo.processInfo.environment["BODEGAS_SCALE_SPLIT"] == "1" {
             report += "\n" + Self.matcherSplit(fixes, grid: grid)
         }
         print(report)
         XCTContext.runActivity(named: report) { _ in }
+    }
+
+    /// #251 PR B2 (eng E3): one late fix a year back (or half way, in a shorter history), 5 m off the fix it
+    /// follows by a second and marked automotive, then a pass: its time, footprint and the days it rebuilt.
+    private static func lateFix(
+        _ fixes: [WalkedPointSnapshot], days: Int, actor: BlockMatchingActor, container: ModelContainer
+    ) async throws -> String {
+        let target = F.baseDate.addingTimeInterval(Double(min(365, days / 2)) * 86_400 + 13 * 3_600 + 600)
+        let index = fixes.firstIndex { $0.recordedAt >= target } ?? fixes.count / 2
+        let after = fixes[index]
+        let late = WalkedPoint(
+            latitude: after.coordinate.latitude + 5 / StreetGrid.metersPerDegreeLatitude,
+            longitude: after.coordinate.longitude, recordedAt: after.recordedAt.addingTimeInterval(0.5)
+        )
+        late.ride = .automotive
+        let context = WalkedBlockStore.makeContext(container)
+        context.insert(late)
+        try context.save()
+        let settle = await PeakFootprint.settle()
+        let meter = ScaleStageMeter()
+        let clock = ContinuousClock()
+        let began = clock.now
+        let outcome = await actor.catchUp()
+        let elapsed = clock.now - began
+        let (stages, peak) = meter.stop()
+        if case .failed(let message) = outcome { XCTFail("the late pass failed: \(message)") }
+        let scoped = await actor.scopedRebuilds(regionID: 2)
+        XCTAssertEqual(scoped.count, 1, "the late fix rebuilt days, not the region")
+        let unmatched = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched }))
+        XCTAssertEqual(unmatched, 0)
+        return "late fix at \(after.recordedAt): pass \(elapsed), peak +\(peak / 1_000_000) MB over "
+            + "\(settle.footprint / 1_000_000) MB settled; days rebuilt \(scoped.last.map { $0.map(\.value).sorted() } ?? [])"
+            + "\nstages:\n" + ScaleStageMeter.table(stages)
     }
 
     /// The matcher's time on `fixes` in memory, split (#251 PR B2): walking

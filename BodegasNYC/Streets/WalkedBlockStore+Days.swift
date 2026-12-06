@@ -25,6 +25,24 @@ nonisolated struct WalkedDayRows: Sendable, Equatable {
         self.estimatedThroughDay = estimatedThroughDay
     }
 
+    /// A rebuild of `scope`'s days: their rows become `rows`, and the
+    /// estimate the rebuild recorded.
+    mutating func replace(
+        _ scope: Set<WalkedDayKey>,
+        with rows: [WalkedDayKey: BlockMatcher.DayDelta],
+        estimatedThroughDay: WalkedDayKey?
+    ) {
+        for day in scope {
+            masks[day] = nil
+            meters[day] = nil
+        }
+        for (day, delta) in rows {
+            if !delta.masks.isEmpty { masks[day] = delta.masks }
+            meters[day] = delta.meters
+        }
+        self.estimatedThroughDay = estimatedThroughDay
+    }
+
     /// An incremental pass's delta: masks ORed, meters added.
     mutating func merge(_ days: [WalkedDayKey: BlockMatcher.DayDelta]) {
         for (day, delta) in days {
@@ -43,6 +61,9 @@ nonisolated extension WalkedBlockStore {
         case replaced([WalkedDayKey: BlockMatcher.DayDelta])
         /// An incremental pass's per-day delta.
         case merged([WalkedDayKey: BlockMatcher.DayDelta])
+        /// A rebuild of some days (#251 PR B2): those days' rows, every
+        /// other day as it was.
+        case replacedDays(Set<WalkedDayKey>, [WalkedDayKey: BlockMatcher.DayDelta])
     }
 
     /// Stages a pass's day rows: a rebuild replaces them, an incremental
@@ -208,6 +229,12 @@ nonisolated extension WalkedBlockStore {
             case .merged(let delta):
                 guard !delta.isEmpty else { continue }
                 days?[mode, default: WalkedDayRows()].merge(delta)
+                changed = true
+            case let .replacedDays(scope, rows):
+                // Mirrored only once the day rows are read (else the next read has them).
+                guard days != nil else { continue }
+                days?[mode, default: WalkedDayRows()]
+                    .replace(scope, with: rows, estimatedThroughDay: estimatedThroughDay)
                 changed = true
             }
         }
