@@ -4,7 +4,7 @@
 //
 //  The Bay Area's words and colours (#252 PR B; eng E3, items 3 and 11;
 //  design DS1, DS2): its table over `AppCopy.SoCal`, the voiced strings
-//  through the paths the screens read, freeway names by voice, and the Iron
+//  through the paths the screens read, freeway names by voice, and the
 //  and Gold palette; plus New York's and Southern California's strings
 //  pinned so the Bay Area table cannot move them.
 //
@@ -122,23 +122,24 @@ struct BayAreaVoiceTests {
     private static let pinnedCount = 279
     private static let pinnedDigest: UInt64 = 0xE435_C9FD_4D6D_999E
 
-    /// protects=design DS1, DS1.2: the Bay Area's walked marks take the `walkedIron` asset (#1F2933 light,
-    /// #E3E7EC dark, #000000 / #FFFFFF under Increase Contrast), drives the shared `driven` gold, and the
+    /// protects=design DS1 as amended by the owner (2026-12-06), DS1.2: the Bay Area's walked marks take the
+    /// `walkedBay` asset (#1D4ED8 light, Los Angeles's blue; #E3E7EC dark, pale iron; #1E3A8A / #FFFFFF under
+    /// Increase Contrast), drives the shared `driven` gold, and the
     /// always-dark pictures draw a Bay Area walk in #E3E7EC; a region id 3 link reads the Bay Area palette;
     /// New York's and Los Angeles's colours are unchanged; fails_when=a slot of the asset is wrong, the Bay
-    /// Area draws in blue or cyan, or another region's colour moves; no_claim=contrast on real tiles (the
+    /// Area draws in cyan or in iron by day, or another region's colour moves; no_claim=contrast on real tiles (the
     /// PR's captures, spec AC 14).
-    @Test func theBayAreaWalksInIronAndDrivesInGold() {
+    @Test func theBayAreaWalksInBlueByDayIronByNightAndDrivesInGold() {
         func hex(_ color: UIColor, _ style: UIUserInterfaceStyle, contrast: UIAccessibilityContrast = .normal) -> String {
             let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.accessibilityContrast = contrast }
             var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
             color.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
             return String(format: "#%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
         }
-        let iron = UIColor(named: "walkedIron")!
-        #expect(hex(iron, .light) == "#1F2933" && hex(iron, .dark) == "#E3E7EC")
-        #expect(hex(iron, .light, contrast: .high) == "#000000" && hex(iron, .dark, contrast: .high) == "#FFFFFF")
-        #expect(RegionPalette.bayArea.walkedColor == Color.walkedIron)
+        let bay = UIColor(named: "walkedBay")!
+        #expect(hex(bay, .light) == "#1D4ED8" && hex(bay, .dark) == "#E3E7EC")
+        #expect(hex(bay, .light, contrast: .high) == "#1E3A8A" && hex(bay, .dark, contrast: .high) == "#FFFFFF")
+        #expect(RegionPalette.bayArea.walkedColor == Color.walkedBay)
         #expect(RegionPalette.bayArea.drivenColor == Color.driven)
         #expect(hex(RegionPalette.bayArea.pictureTrailColor, .light) == "#E3E7EC")
         #expect(hex(RegionPalette.losAngeles.pictureTrailColor, .light) == "#6EA8FF")

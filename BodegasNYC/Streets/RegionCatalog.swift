@@ -23,8 +23,9 @@ nonisolated enum RegionVoice: Sendable, Hashable {
 
 /// Whose colours a region's marks take (#251 design DS1): New York City's
 /// `walked` cyan; Los Angeles County's `walkedPacific` blue for walks and
-/// `driven` gold for drives; the Bay Area's `walkedIron` for walks and the
-/// same gold for drives (#252 design DS1, Iron and Gold)
+/// `driven` gold for drives; the Bay Area's `walkedBay` for walks (Pacific
+/// blue in light, pale iron in dark) and the same gold for drives (#252
+/// design DS1, amended by the owner 2026-12-06)
 /// (`RegionPalette+Colors.swift`).
 nonisolated enum RegionPalette: Sendable, Hashable {
     case newYork
@@ -306,7 +307,7 @@ nonisolated extension Area {
 nonisolated extension Region {
     /// Region 3 (#252): San Francisco, San Mateo, Santa Clara, Alameda and
     /// Contra Costa counties, walked and driven, freeways by route, in the
-    /// Bay Area voice and the Iron and Gold palette (design DS1, DS2). The
+    /// Bay Area voice and its palette (design DS1 as amended, DS2). The
     /// map button says "BAY", or "SF" / "CV" with that city in view (DS3).
     /// Bounds: `bay-area-streets.bin`'s vertices span longitude -122.519135
     /// to -121.209610 and latitude 36.917393 to 38.099651; grown by 0.01

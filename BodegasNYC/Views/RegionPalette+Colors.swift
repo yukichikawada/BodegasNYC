@@ -5,7 +5,8 @@ import UIKit
 /// carries its voice. New York City keeps the `walked` cyan and nothing
 /// there changes by a pixel; Los Angeles County walks in the `walkedPacific`
 /// blue and drives in the `driven` gold; the Bay Area walks in the
-/// `walkedIron` and drives in the same gold (#252 DS1, Iron and Gold). Each
+/// `walkedBay` asset (Pacific blue in light, pale iron in dark: #252 DS1 as
+/// amended by the owner) and drives in the same gold. Each
 /// asset has Increase Contrast slots, which the system resolves on its own.
 extension RegionPalette {
     /// A walk's trail and every mark of walked history in the region.
@@ -13,7 +14,7 @@ extension RegionPalette {
         switch self {
         case .newYork: .walked
         case .losAngeles: .walkedPacific
-        case .bayArea: .walkedIron
+        case .bayArea: .walkedBay
         }
     }
 
@@ -29,7 +30,7 @@ extension RegionPalette {
         switch self {
         case .newYork: UIColor(red: 0x5A / 255, green: 0xE3 / 255, blue: 0xFF / 255, alpha: 1)
         case .losAngeles: UIColor(red: 0x6E / 255, green: 0xA8 / 255, blue: 0xFF / 255, alpha: 1)
-        // #252 DS1.2: iron's dark value on the always-dark pictures.
+        // #252 DS1.2: the asset's dark value, pale iron, on the always-dark pictures.
         case .bayArea: UIColor(red: 0xE3 / 255, green: 0xE7 / 255, blue: 0xEC / 255, alpha: 1)
         }
     }

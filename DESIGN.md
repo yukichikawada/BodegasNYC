@@ -21,7 +21,7 @@ colors:
   star: "#FFCC00"             # systemYellow; dark #FFD60A. Rating stars only
   walked: "#0891B2"           # walked asset (#154); dark #5AE3FF, Increase Contrast #066A85 / #A0F0FF. Walked trail and walked-history marks only (#170), New York City's palette
   walkedPacific: "#1D4ED8"    # walkedPacific asset (#251 DS1); dark #6EA8FF, Increase Contrast #1E3A8A / #A9CBFF. Los Angeles County's walked trail and every mark of a walk there
-  walkedIron: "#1F2933"       # walkedIron asset (#252 DS1); dark #E3E7EC, Increase Contrast #000000 / #FFFFFF. The Bay Area's walked trail and every mark of a walk there
+  walkedBay: "#1D4ED8"        # walkedBay asset (#252 DS1, owner amendment 2026-12-06): light the Pacific blue, dark #E3E7EC (pale iron), Increase Contrast #1E3A8A / #FFFFFF. The Bay Area's walked trail and every mark of a walk there
   driven: "#9A6700"           # driven asset (#251 DS1); dark #FFD60A, Increase Contrast #7A5200 / #FFE98A. The driven line in Los Angeles County and the Bay Area (#252 DS1: gold means driven in every region), the stripes' gold and the calendar's drive dash; never on a control
   error: "#FF3B30"            # systemRed as text only (form errors, destructive actions); dark #FF453A. The only red in the app (#154)
 typography:
@@ -187,9 +187,10 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   yellow, shared-walk violet (#177 DS1), and the walked region's palette (#251 DS1). A region carries
   its palette as it carries its voice: New York City's is the walked cyan alone; Los Angeles County's
   is the `walkedPacific` blue for walks and the `driven` gold for drives, a block walked and driven
-  drawn as stripes (the gold line under the blue in dashes). The Bay Area's is Iron and Gold (#252
-  DS1, after San Francisco City FC): the `walkedIron` near-black (near-white at night) for walks and
-  the same `driven` gold for drives, stripes as in Los Angeles; gold means driven in every region.
+  drawn as stripes (the gold line under the blue in dashes). The Bay Area's started as Iron and Gold (#252
+  DS1, after San Francisco City FC) and was amended by the owner on real tiles: the `walkedBay` asset,
+  Los Angeles's Pacific blue in light and pale iron at night, for walks, and the same `driven` gold for
+  drives, stripes as in Los Angeles; gold means driven in every region.
   No region's palette changes another's marks, and a region never shows two palettes on its map. Red
   is errors only (#154).
 - Violet is a walk someone sent you and nothing else. Where it ever shares a map with cyan, the
@@ -263,12 +264,15 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
   (#251 DS1): the trail, the calendar's dots, Rewind's ruler and new-block line, the Progress line and
   bars, the recap's frames and the shared picture (#6EA8FF, the asset's dark value, on those always-dark
-  images). In the Bay Area the same marks take the `walkedIron` asset (#252 DS1: #1F2933 light,
-  #E3E7EC dark, Increase Contrast #000000 / #FFFFFF with no track) and the always-dark pictures draw
-  a Bay Area walk in #E3E7EC (DS1.2). Iron is close to the map's own lettering and to `.primary` text
-  (DS1.3): on the map the walked mark keeps its form (8pt dots on a 35% track), which no map feature
-  has; on the calendar, the bars and the Progress chart the walked marks read as plain ink, accepted
-  with the palette. Iron is the Bay Area's walked marks only (DS1.4). A drive there is a solid `driven` gold line, 4pt and 3pt at the breadcrumb bands and the
+  images). In the Bay Area the same marks take the `walkedBay` asset (#252 DS1 as amended 2026-12-06:
+  #1D4ED8 light, the Pacific blue; #E3E7EC dark, pale iron; Increase Contrast #1E3A8A / #FFFFFF with no
+  track) and the always-dark pictures draw a Bay Area walk in #E3E7EC (DS1.2). In light the Bay Area's
+  walks are Los Angeles's blue: on real light tiles iron's solid line at far zoom read as a map road
+  carrying the street's lettering (DS1.3 as amended). At night pale iron stays close to the map's light
+  lettering and to `.primary` text: on the map the walked mark keeps its form (8pt dots on a 35%
+  track), which no map feature has; on the calendar, the bars and the Progress chart the walked marks
+  read as plain ink at night, accepted with the palette. `walkedBay` is the Bay Area's walked marks
+  only (DS1.4). A drive there is a solid `driven` gold line, 4pt and 3pt at the breadcrumb bands and the
   walked widths at the line bands, freeways included, under the walked trail; a block walked and driven
   is stripes at the walked width: the gold line with the blue over it in dashes, flat ends, at every
   band. The code passes a dash and a gap of twice the line's width each (the design review's value);
@@ -1407,3 +1411,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-05 | #251 PR C Los Angeles screens (design DS1, DS2, DS3.1 to DS3.9; eng E1, A11, A12, A14): a region carries a palette and a voice; Los Angeles County walks in the `walkedPacific` blue (#1D4ED8 / #6EA8FF; Increase Contrast #1E3A8A / #A9CBFF) and drives in the `driven` gold (#9A6700 / #FFD60A; #7A5200 / #FFE98A), a block walked and driven as stripes, driven under walked; the feature is "Your Streets" and the calendar "Walks and Drives" there, freeways "the 405"; Your Blocks lists a Los Angeles County total and a Lancaster row, each blocks walked or driven counted once with "212 walked · 1,904 driven" under it, a Freeways section by route ("31 of 96 miles", by driven tenths, driven routes first, "Each direction counts."), the Motion row's "Drives aren't counted without Motion & Fitness." and, off every street inside the rectangle, "Blocks aren't counted here yet. Your history is still saved."; the map button says AV while the map's centre is on Lancaster's streets, else LA; a driven calendar day gets a gold dash and opens; Rewind says "Walks only for now.", Progress and the bars "Blocks walked", and Rewind hides the driven layer; a shared walk, and each recap month (its place line, VoiceOver value, picture and video), names the area walked: "Lancaster" for a walk only there, else "Los Angeles County" | Owner's choice on the third colour board (Pacific blue and gold) and the design review's decisions; New York City changes by no pixel and no character |
 | 2026-12-06 | #251 PR D texts driving makes untrue (design DS2, DS3.8; spec PR D): in Los Angeles County the recorder card says "Your Streets needs location set to Always.", Import "Your Streets isn't available right now." and walks and drives from its menu hint to its last line, the calendar's footer "Miles count walking and driving on streets and freeways", its estimates "Rides may count as walks.", the failure lines "Your history is still saved.", the loading line "Finding walks and drives…", the day map "Map of this day.", and the calendar and Export hints walks and drives; the outside-every-region line, "This isn't a walk history file." and the walks-only surfaces keep their words; the purpose strings become one text true for both regions (Always "Fills in the streets you walk, and in some places drive, ...", full accuracy "Blocks only count with full accuracy location.", Motion "Tells walks, drives and bike rides apart, ..."); from 1.4.0 the privacy policy describes drives, freeways, Your Streets, the 15 m / 45 m spacing and Motion's three answers (held on `release-1-4-0-privacy-policy`, merged on release day; until then only two corrections true for 1.3.0 land: the export exception and Clear History under Settings); the stripes keep MapKit's drawn dashes, about four to five times the line's width, not the review's twice | Design review DS2 and DS3.8: change only what driving makes untrue, New York by no character; a purpose string is one per app, so it is written for both. Owner, 2026-12-06: the Los Angeles copy table and the three purpose strings taken as written, the stripes kept as built, the policy held for the 1.4.0 release |
 | 2026-12-06 | #252 PR B the Bay Area as region 3 (design DS1 to DS3, DS1.1 to DS1.4, DS2.1, DS2.2, DS3.1; eng E3): the Bay Area's palette is Iron and Gold, after San Francisco City FC: walks in a new `walkedIron` asset (#1F2933 / #E3E7EC; Increase Contrast #000000 / #FFFFFF, no track), drives in the existing `driven` gold, a block walked and driven as stripes (the gold line with iron over it in dashes), a Bay Area walk drawn in #E3E7EC on the always-dark pictures; the region is "The Bay" (its total row, the share form's place, Clear History's list), the map button BAY, SF or CV; Your Blocks lists the total and two city rows, San Francisco then Castro Valley; freeways are bare numbers ("280", "101", "880"); the empty state "Walk or drive somewhere. Hella blocks to go."; the freeways footer stays "Each direction counts." (DS2.1); every other string is Los Angeles's | The owner asked for the club as the inspiration and picked Iron and Gold from a board of club palettes; gold means driven in every region, so only the walked colour is the Bay Area's own. Iron sits near the map's ink, so the walked mark's form carries it on the map and the real-tile captures beside street names go to the owner |
+| 2026-12-06 | #252 PR B palette amended (owner, after real-tile captures on a board): the Bay Area's walked asset becomes `walkedBay`, Los Angeles's Pacific blue in light (#1D4ED8, Increase Contrast #1E3A8A) and pale iron at night (#E3E7EC, Increase Contrast #FFFFFF); driven stays the `driven` gold, the stripes keep their form, the always-dark pictures keep #E3E7EC | The owner saw iron on real light tiles, where the solid walked line at far zoom read like a map road with the street's lettering on it, and chose the Pacific blue for light mode; pale iron tested well on real dark tiles and stays |
