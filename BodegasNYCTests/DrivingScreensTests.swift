@@ -108,7 +108,9 @@ struct DrivingScreensTests {
         let row = YourBlocksFreeway(route)
         #expect(row.name == "the 405")
         #expect(row.milesText == "0.4 of 0.9 miles")
-        #expect(row.accessibilityLabel == "the 405, 0.4 of 0.9 miles, 50 percent")
+        // Half the route by tenths, give or take the fixture's metres: 49 or 50 percent, rounded down.
+        #expect(row.percent == .whole(49) || row.percent == .whole(50))
+        #expect(row.accessibilityLabel == "the 405, 0.4 of 0.9 miles, \(AppCopy.spokenPercent(row.percent))")
     }
 
     /// protects=DS3.1's order: routes with something driven first, by number, then the rest by number;

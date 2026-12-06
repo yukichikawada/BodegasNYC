@@ -40,7 +40,7 @@ nonisolated extension UITestFixtures {
               let plan = LosAngelesFixturePlan(grid: grid)
         else { return nil }
         // For the tile checks' location dot (`simctl location set`).
-        print("UITestLosAngelesCorner \(plan.corner.latitude),\(plan.corner.longitude)")
+        fputs("UITestLosAngelesCorner \(plan.corner.latitude),\(plan.corner.longitude)\n", stderr)
         return plan.corner
     }()
 
