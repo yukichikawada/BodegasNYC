@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Tests for scripts/build-region-streets.py (#249 PR 0, #251 PR A).
+"""Tests for scripts/build-region-streets.py (#249 PR 0, #251 PR A, #252 PR A).
 
 Run from the repo root (Python 3 standard library only):
 
     python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+`BundledFileTests` are slow (about 10 s each) and cache-dependent: they
+rebuild each bundled region file from build/region-streets-cache/ and
+compare bytes, and skip when the cached TIGER files are absent.
 
 The recorded sample lives in BodegasNYCTests/Fixtures/tiger-sample/ (see
 tiger-sample.md there). It was cut from the TIGER/Line 2026 files the build
@@ -498,14 +502,17 @@ class FreewayRouteTests(unittest.TestCase):
         _, _, routes = parse3(built.data)
         self.assertEqual(routes, [(5, "I-5", [20, 30]), (14, "SR 14", [10])])
 
-    def test_a_freeway_name_missing_from_the_table_fails_the_build(self):
-        # protects=item 3: the table is complete by construction, so a freeway block whose names match no entry stops the build and names the block; fails_when=the block is written with no route, or put in some default route; no_claim=a synthetic edge; the bundled build's 501 freeway blocks all matched (PR report)
-        lost = line(7, 1, 2, 0.1, 0.11, name="Unknown Fwy", mtfcc="S1100", alternates={"El Camino Real"})
-        with self.assertRaises(brs.BuildError) as raised:
-            county([lost])
-        self.assertIn("7", str(raised.exception))
+    def test_a_numbered_route_missing_from_the_table_fails_the_build(self):
+        # protects=item 3 with #252 E1: the table is complete by construction, so a freeway chain carrying a route number no entry lists ("State Rte 99", or "I-80 Hov" style) stops the build and names the chain, and a build with freeways and no table fails; fails_when=the chain is written with no route, put in some default route, or quietly built as a street; no_claim=synthetic edges; a chain with no number at all is built as a street (UnroutedFreewayTests)
+        for number in ("State Rte 99", "I- 8", "I-8 Hov", "US Hwy 395"):
+            lost = line(7, 1, 2, 0.1, 0.11, name="Unknown Fwy", mtfcc="S1100", alternates={number})
+            with self.assertRaises(brs.BuildError) as raised:
+                county([lost])
+            self.assertIn("7", str(raised.exception))
+            self.assertIn(number, str(raised.exception))
+        plain = line(7, 1, 2, 0.1, 0.11, name="Unknown Fwy", mtfcc="S1100", alternates={"El Camino Real"})
         with self.assertRaises(brs.BuildError):
-            brs.build_region([lost], {"Lancaster": SQUARE})  # no table at all
+            brs.build_region([plain], {"Lancaster": SQUARE})  # no table at all
 
     def test_two_routes_on_one_carriageway_go_by_table_order_and_are_reported(self):
         # protects=item 3: a block whose names match two entries is in the earlier one only, and is listed with both ids and the winner; fails_when=the block is in both routes, in the later one, or the overlap goes unreported; no_claim=a synthetic concurrency (TIGER's SR 14 with SR 138 in Palmdale is the model; the real table leaves 138 out)
@@ -740,6 +747,210 @@ class RawTigerSliceTests(unittest.TestCase):
             [(e.tlid, e.name, e.from_node, e.to_node, len(e.vertices)) for e in kept],
             [(141641697, "Laurel Dr", 24469700, 24469701, 2), (636336687, "Pier Ave", 24456496, 24456648, 7)],
         )
+
+
+# MARK: - Regions and several counties (#252)
+
+
+class CountyCombineTests(unittest.TestCase):
+    def test_an_edge_in_two_county_files_is_read_once(self):
+        # protects=#252 spec item 2 and AC 3: an edge on a county line, listed in both counties' files under one TLID, is kept once (the first county's copy), the records read add up over the counties, and the dropped copies are listed; fails_when=the shared edge is kept twice (two blocks, or a chain that cannot merge), the later copy replaces the earlier, or the count is lost; no_claim=synthetic edges; the five Bay Area counties' 132 shared edges are in the build report
+        shared = line(5, 2, 3, 0.11, 0.12, name="County Line Rd")
+        west = [line(1, 1, 2, 0.10, 0.11, name="County Line Rd"), shared]
+        east = [brs.Edge(5, "S1400", "County Line Rd", 2, 3, list(shared.vertices)),
+                line(9, 3, 4, 0.12, 0.13, name="County Line Rd")]
+        read_total, edges, repeated = brs.combine_counties([(10, west), (20, east)])
+        self.assertEqual(read_total, 30)
+        self.assertEqual([e.tlid for e in edges], [1, 5, 9])
+        self.assertIs(edges[1], shared)
+        self.assertEqual(repeated, [5])
+        built = county(edges, fold_meters=None)
+        self.assertEqual([(b.id, sorted(e.tlid for e in b.edges)) for b in built.blocks], [(1, [1, 5, 9])])
+
+    def test_two_copies_that_differ_fail_the_build(self):
+        # protects=#252 spec item 2: the dropped copy must be the same edge (class, name, nodes, vertices), so a TLID reused for different geometry is caught instead of one copy silently winning; fails_when=a differing copy is dropped without a word; no_claim=synthetic edges; the 2026 Bay Area files have no such pair (the build passes)
+        first = line(5, 2, 3, 0.11, 0.12)
+        for other in (line(5, 2, 3, 0.11, 0.121), line(5, 2, 3, 0.11, 0.12, name="Other St"),
+                      line(5, 2, 4, 0.11, 0.12), line(5, 2, 3, 0.11, 0.12, mtfcc="S1200")):
+            with self.assertRaises(brs.BuildError) as raised:
+                brs.combine_counties([(1, [first]), (1, [other])])
+            self.assertIn("5", str(raised.exception))
+
+    def test_alternate_names_are_merged_over_every_county(self):
+        # protects=#252 spec item 2: a freeway edge's alternates are the union of every county's feature names file, so a route number listed only in the neighbouring county's file still routes the edge; fails_when=only the first or last county's names are used; no_claim=synthetic name tables
+        names = brs.merge_names([{5: {"Bayshore Fwy"}, 6: {"I- 80"}}, {5: {"US Hwy 101"}}])
+        self.assertEqual(names, {5: {"Bayshore Fwy", "US Hwy 101"}, 6: {"I- 80"}})
+        edge5 = line(5, 1, 2, 0.1, 0.11, name="Bayshore Fwy", mtfcc="S1100")
+        (routed,) = brs.with_alternates([edge5], names)
+        self.assertEqual(routed.alternates, {"US Hwy 101"})
+
+    def test_a_chain_merges_across_a_county_line(self):
+        # protects=#252 spec item 2: TIGER node ids are national, so a street running from one county's file into the next is one block through the shared node, a freeway likewise one chain (then cut at 800 m), and the block's id is its lowest TLID whichever county it came from; fails_when=a chain stops at the county line, or the county order changes the bytes; no_claim=synthetic edges, two "counties" of one edge each
+        def counties(first, second):
+            return brs.combine_counties([(1, first), (1, second)])[1]
+
+        west = line(30, 1, 2, 0.10, 0.11, name="El Camino Real", mtfcc="S1200")
+        east = line(20, 2, 3, 0.11, 0.12, name="El Camino Real", mtfcc="S1200")
+        built = county(counties([west], [east]), fold_meters=None)
+        self.assertEqual([(b.id, len(b.edges)) for b in built.blocks], [(20, 2)])
+        self.assertEqual(county(counties([east], [west]), fold_meters=None).data, built.data)
+        fw_west = line(31, 11, 12, 0.200, 0.201, name="I- 5", mtfcc="S1100")
+        fw_east = line(21, 12, 13, 0.201, 0.202, name="I- 5", mtfcc="S1100")
+        built = county(counties([fw_west], [fw_east]))
+        self.assertEqual([(b.id, len(b.edges), b.route) for b in built.blocks], [(21, 2, 5)])
+
+
+class RegionTableTests(unittest.TestCase):
+    def test_los_angeles_entry_is_the_constants_from_before_regions(self):
+        # protects=#252 T1: `--region la` (the default) reads exactly what the script read before regions: county 037, region 2, Lancaster as area 1, rest area 2, the Los Angeles route table, la-county-streets.bin; fails_when=the default region or one of its constants changes; no_claim=the table only; the bytes are checked by the cache-dependent byte-identity test
+        la = brs.REGIONS["la"]
+        self.assertEqual((la.region_id, la.counties, la.areas, la.rest_area, la.output),
+                         (2, ("037",), [(1, "Lancaster")], (2, "Los Angeles County"), "la-county-streets.bin"))
+        self.assertIs(la.routes, brs.FREEWAY_ROUTES)
+        self.assertEqual(brs.EDGES_NAME, "tl_2026_06037_edges")
+        self.assertEqual(brs.FEATNAMES_NAME, "tl_2026_06037_featnames")
+
+    def test_bay_area_entry(self):
+        # protects=#252 O1-O3 and AC 2: region 3 reads the five counties (SF, San Mateo, Santa Clara, Alameda, Contra Costa), lists San Francisco as area 1 and Castro Valley as area 2, the rest is area 3, and the file is bay-area-streets.bin; area codes are distinct and fit the app's 8; fails_when=a county, code or name moves; no_claim=the table only; what the file holds is in the PR report
+        bay = brs.REGIONS["bay"]
+        self.assertEqual(bay.region_id, 3)
+        self.assertEqual(bay.counties, ("075", "081", "085", "001", "013"))
+        self.assertEqual(bay.areas, [(1, "San Francisco"), (2, "Castro Valley")])
+        self.assertEqual(bay.rest_area, (3, "Bay Area"))
+        self.assertEqual(bay.output, "bay-area-streets.bin")
+        for region in brs.REGIONS.values():
+            codes = [code for code, _ in region.areas] + [region.rest_area[0]]
+            self.assertEqual(len(set(codes)), len(codes))
+            self.assertTrue(all(1 <= code <= 8 for code in codes))
+
+    def test_route_tables_are_well_formed(self):
+        # protects=the route tables' own rules: ids unique and fitting UInt16, display names fitting the file's one-byte length, no TIGER name listed under two routes (a shared name would put one carriageway in two routes by table order instead of by its numbers), and in the Bay Area the order picks each documented through route: I-80 over I-580, I-580 over I-880, I-280 over SR 1, I-880 and I-680 over SR 84, US 101 over SR 1 and SR 84; fails_when=a name is listed twice, an id repeats, or the order is changed so a concurrency goes to the joining route; no_claim=the tables only; the stretches themselves are in the build report
+        for region in brs.REGIONS.values():
+            ids = [route_id for route_id, _, _ in region.routes]
+            self.assertEqual(len(set(ids)), len(ids))
+            self.assertTrue(all(0 < i <= 0xFFFF for i in ids))
+            self.assertTrue(all(len(name.encode()) <= 0xFF for _, name, _ in region.routes))
+            listed = [n for _, _, names in region.routes for n in names]
+            self.assertEqual(len(set(listed)), len(listed), region.key)
+        bay = brs.REGIONS["bay"].routes
+        for names, winner in [({"I- 80", "I- 580"}, 80), ({"I- 580", "I- 880"}, 580), ({"I- 280", "State Rte 1"}, 280),
+                              ({"I- 880", "State Rte 84"}, 880), ({"I- 680", "State Rte 84"}, 680),
+                              ({"US Hwy 101", "State Rte 1"}, 101), ({"US Hwy 101", "State Rte 84"}, 101)]:
+            self.assertEqual(brs.route_ids_for(names, bay)[0], winner, names)
+        self.assertEqual(brs.route_ids_for({"I-80 Hov"}, bay), [80])
+        self.assertEqual(brs.route_ids_for({"Guadalupe Pkwy"}, bay), [87])
+        for concurrency in ("State Rte 35", "State Rte 152", "Richmond Pkwy"):
+            self.assertEqual(brs.route_ids_for({concurrency}, bay), [], concurrency)
+
+
+class UnroutedFreewayTests(unittest.TestCase):
+    def test_a_chain_with_no_route_number_becomes_a_street(self):
+        # protects=#252 E1: an S1100 chain none of whose names matches the table or carries a route number (Richmond Pkwy) is written as road class 0, in no route, merged with the same-named street that continues it, never cut at 800 m, and its edges are still S1100 in the block; fails_when=the build fails on it, it is written as an unrouted freeway, put in a route, cut, or kept out of the street merge; no_claim=synthetic edges
+        parkway = [line(10 + i, 100 + i, 101 + i, 0.5 + i * 300 * METER, 0.5 + (i + 1) * 300 * METER,
+                        name="Richmond Pkwy", mtfcc="S1100") for i in range(4)]
+        street = line(9, 104, 105, 0.5 + 1200 * METER, 0.5 + 1300 * METER, name="Richmond Pkwy", mtfcc="S1200")
+        built = county(parkway + [street], fold_meters=brs.FOLD_METERS)
+        self.assertEqual([(b.id, b.road_class, b.route, len(b.edges)) for b in built.blocks], [(9, 0, None, 5)])
+        self.assertEqual([c.id for c in built.unrouted], [10])
+        _, segments, routes = parse3(built.data)
+        self.assertEqual([(s[0], s[2]) for s in segments], [(9, 0)])
+        self.assertEqual(routes, [])
+        self.assertEqual({e.mtfcc for e in built.blocks[0].edges}, {"S1100", "S1200"})
+
+    def test_an_unrouted_chain_folds_as_a_street(self):
+        # protects=#252 eng finding 4: the reclassifying happens before areas and folding, so a short unrouted piece joins the longer street continuing it, as any street would; fails_when=it is left as a short block or dropped while it has a two-block neighbour; no_claim=synthetic edges
+        stub = line(3, 1, 2, 0.5, 0.5 + 8 * METER, name="Connector", mtfcc="S1100")
+        road = line(4, 2, 3, 0.5 + 8 * METER, 0.5 + 200 * METER, name="Other St", mtfcc="S1400")
+        built = county([stub, road], fold_meters=brs.FOLD_METERS)
+        self.assertEqual([(b.id, b.road_class, round(b.length)) for b in built.blocks], [(4, 0, 200)])
+        self.assertEqual(built.joined, [(3, 2)])
+
+    def test_a_routed_name_keeps_a_numberless_edge_a_freeway(self):
+        # protects=#252 E1's listing of the one numberless "Guadalupe Pkwy" edge under SR 87: an S1100 edge with no number whose name the table lists for one route stays a freeway in that route and joins that route's chain; only a chain matching no entry becomes a street; fails_when=every numberless edge is made a street, or it is left unrouted; no_claim=synthetic edges with the Bay Area table
+        routes = brs.REGIONS["bay"].routes
+        numbered = line(1, 1, 2, 0.5, 0.501, name="Guadalupe Pkwy", mtfcc="S1100", alternates={"State Rte 87"})
+        bare = line(2, 2, 3, 0.501, 0.502, name="Guadalupe Pkwy", mtfcc="S1100")
+        built = county([numbered, bare], routes=routes)
+        self.assertEqual([(b.id, b.road_class, b.route, len(b.edges)) for b in built.blocks], [(1, 1, 87, 2)])
+        self.assertEqual(built.unrouted, [])
+
+    def test_an_unrouted_chain_leaves_the_routed_freeways_as_they_would_be_without_it(self):
+        # protects=#252 E1 as documented: the routed freeways merge without the unrouted chain, so two I-5 edges meeting at a node the unrouted chain also touches join into one block; fails_when=the street-built chain still splits the freeway chain there; no_claim=synthetic edges; Los Angeles County has no unrouted chain, so its file is unaffected (byte-identity test)
+        a = line(1, 1, 2, 0.5, 0.501, name="I- 5", mtfcc="S1100")
+        b = line(2, 2, 3, 0.501, 0.502, name="I- 5", mtfcc="S1100")
+        spur = brs.Edge(3, "S1100", "Spur Pkwy", 2, 4, [(0.501, 0.005), (0.501, 0.006)])
+        built = county([a, b, spur])
+        self.assertEqual(sorted((blk.id, blk.road_class, len(blk.edges)) for blk in built.blocks), [(1, 1, 2), (3, 0, 1)])
+
+    def test_numbered_names(self):
+        # protects=what counts as a route number for E1's fail-safe: Interstate ("I- 80", "I-80 Hov"), US Highway and State Route names followed by a digit, and nothing else; fails_when=a street or freeway's own name ("Interstate Ave", "US Hwy Frontage", "Ivy St") counts, which would fail the build on a chain E1 makes a street, or "I-80 Hov" does not, which would build it as a street; no_claim=the TIGER spellings seen in the 2026 Los Angeles and Bay Area files
+        for name in ("I- 80", "I- 5", "I-80 Hov", "US Hwy 101", "State Rte 1", "State Rte 242"):
+            self.assertTrue(brs.is_numbered_route(name), name)
+        for name in ("Richmond Pkwy", "Interstate Ave", "I- Street", "US Hwy Frontage", "State Rte",
+                     "Ivy St", "Bayshore Fwy", ""):
+            self.assertFalse(brs.is_numbered_route(name), name)
+
+
+class EveryEdgeOnceTests(unittest.TestCase):
+    def test_a_lost_or_doubled_edge_fails(self):
+        # protects=#252 AC 3 as reworded by its eng review: every kept edge is in exactly one written block or a dropped block's list, so the build fails when an edge is in none or in two; fails_when=the check passes a lost or doubled edge; no_claim=synthetic blocks given to the check directly; a full build that folds and drops is checked by FoldingTests and the bundled builds' reports
+        a = line(1, 1, 2, 0.5, 0.501)
+        b = line(2, 3, 4, 0.6, 0.601)
+        block_a = brs.Block([a], a.vertices)
+        block_b = brs.Block([b], b.vertices)
+        brs.check_every_edge_once([a, b], [block_a], [(2, [2])], [])
+        brs.check_every_edge_once([a, b], [block_a], [], [block_b])
+        with self.assertRaises(brs.BuildError):
+            brs.check_every_edge_once([a, b], [block_a], [], [])
+        with self.assertRaises(brs.BuildError):
+            brs.check_every_edge_once([a, b], [block_a, block_b], [(2, [2])], [])
+        with self.assertRaises(brs.BuildError):
+            brs.check_every_edge_once([a, a], [block_a], [], [])
+
+    def test_folded_and_dropped_edges_are_listed(self):
+        # protects=the dropped list a build reports holds every edge of a dropped block, including edges folded into it before it was dropped; fails_when=only the dropped block's own first edge is listed; no_claim=synthetic shorts (three pieces folding into one piece still under 20 m)
+        built = county(FoldingTests().chain([4, 6, 3]), fold_meters=brs.FOLD_METERS)
+        self.assertEqual(built.blocks, [])
+        self.assertEqual(len(built.dropped_edges), 1)
+        self.assertEqual(sorted(built.dropped_edges[0][1]), [1, 2, 3])
+
+
+def cache_has(region):
+    names = [f"{brs.PLACES_NAME}.zip"]
+    for code in region.counties:
+        names += [f"{brs.edges_name(code)}.zip", f"{brs.featnames_name(code)}.zip"]
+    return all(os.path.exists(os.path.join(brs.CACHE_DIR, name)) for name in names)
+
+
+class BundledFileTests(unittest.TestCase):
+    """Slow (about 10 s each) and cache-dependent: each runs the script on
+    the TIGER/Line 2026 files in build/region-streets-cache/ and skips when
+    they are not there. Output goes to build/region-streets-test/."""
+
+    def rebuild(self, region_key, arguments):
+        region = brs.REGIONS[region_key]
+        if not cache_has(region):
+            self.skipTest(f"build/region-streets-cache/ lacks region {region_key}'s TIGER files")
+        out_dir = os.path.join(ROOT, "build", "region-streets-test")
+        os.makedirs(out_dir, exist_ok=True)
+        output = os.path.join(out_dir, region.output)
+        subprocess.run([sys.executable, os.path.join(HERE, "build-region-streets.py"), output] + arguments,
+                       check=True, capture_output=True)
+        with open(output, "rb") as handle:
+            built = handle.read()
+        with open(os.path.join(ROOT, "BodegasNYC", "Resources", region.output), "rb") as handle:
+            committed = handle.read()
+        return built, committed
+
+    def test_los_angeles_is_byte_identical(self):
+        # protects=#252 AC 1, the refactor guard: the command line from before regions (no --region) writes exactly the committed la-county-streets.bin; fails_when=the region table, the county reading, E1 or the edge check changes one Los Angeles byte; no_claim=skips without the cache; the 2026 vintage only
+        built, committed = self.rebuild("la", [])
+        self.assertEqual(hashlib.sha256(built).hexdigest(), hashlib.sha256(committed).hexdigest())
+
+    def test_bay_area_rebuilds_byte_identical(self):
+        # protects=#252 AC 2: `--region bay` reproduces the committed bay-area-streets.bin from the cached files, so the bundled file is the script's output; fails_when=the committed file was built by other code, or the build is not reproducible; no_claim=skips without the cache; it does not judge the file's content (the PR report and satellite sample do)
+        built, committed = self.rebuild("bay", ["--region", "bay"])
+        self.assertEqual(hashlib.sha256(built).hexdigest(), hashlib.sha256(committed).hexdigest())
 
 
 # MARK: - Recording the sample
