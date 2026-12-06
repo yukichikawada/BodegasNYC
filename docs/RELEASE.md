@@ -311,14 +311,15 @@ promise):
   when submitting.
 - Note anything the reviewer asked for in this file so the next release
   does not re-learn it.
-- **1.4.0 only: publish the privacy policy for driving (#251).** The policy
+- **1.4.0 only: publish the privacy policy for driving (#251, #252).** The policy
   on `main` describes 1.3.0; the 1.4.0 text waits on the branch
   `release-1-4-0-privacy-policy` (owner decision 2026-12-06). On the day
   1.4.0 goes live, open a PR from that branch (rebase it on `main` first if
   `docs/PRIVACY.md` or `docs/index.md` changed since), merge it, then open
   https://yukichikawada.github.io/BodegasNYC/privacy/ once GitHub Pages has
   rebuilt (a minute or two) and check that it now describes drives and
-  freeways in Los Angeles County, Your Streets, the 15 m / 45 m spacing and
+  freeways in Los Angeles County and the Bay Area, Your Streets, the 15 m /
+  45 m spacing and
   what Motion & Fitness tells apart, with the new "Last updated" date.
 
 ## When dependencies change

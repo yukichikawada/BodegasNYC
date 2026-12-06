@@ -162,98 +162,58 @@ attached; `docs/RELEASE.md` step 8):
 >
 > The blocks toggle is now called Show Blocks.
 
-**What's New for 1.4.0** (#249 and #251 ship together, engineering review E4:
-Lancaster's walking and Los Angeles County's driving in one release; pasted
-when its build is attached, `docs/RELEASE.md` step 8; 908 of 4000):
+**What's New for 1.4.0** (#249, #251 and #252 ship together: Lancaster's
+walking and Los Angeles County's driving (engineering review E4), and the
+San Francisco Bay Area (owner decision 2026-12-06); pasted when its build is
+attached, `docs/RELEASE.md` step 8; 1,374 of 4000):
 
-> Los Angeles County. Streets Walked reaches past New York: in Los Angeles County it's called Your Streets, and it counts the streets you drive as well as the ones you walk. Walks draw in blue, drives in gold, and a street you've done both ways in stripes.
+> Los Angeles County and the Bay Area. Streets Walked reaches past New York: in Los Angeles County and the San Francisco Bay Area it's called Your Streets, and it counts the streets you drive as well as the ones you walk. In Los Angeles County walks draw in blue, drives in gold, and a street you've done both ways in stripes.
 >
-> Your Blocks shows the county and Lancaster, each block walked or driven counted once, and a Freeways list: the 5, the 405, the 101 and the rest, with the miles you've driven of each. Each direction counts.
+> In Los Angeles County, Your Blocks shows the county and Lancaster, each block walked or driven counted once, and a Freeways list: the 5, the 405, the 101 and the rest, with the miles you've driven of each. Each direction counts.
 >
-> Walks and Drives, the calendar in Los Angeles County, marks a day you drove with a gold dash and opens it on its map. Rewind, Recap and Share a Walk stay walks only for now.
+> The Bay covers San Francisco, San Mateo, Santa Clara, Alameda and Contra Costa counties. Walks there draw in a colour of their own, drives in the same gold, and a street you've done both ways in stripes. Your Blocks shows The Bay, San Francisco and Castro Valley, and a Freeways list: 101, 280, 880 and the rest.
+>
+> Walks and Drives, the calendar in both places, marks a day you drove with a gold dash and opens it on its map. Rewind, Recap and Share a Walk stay walks only for now.
 >
 > Drives count with Motion & Fitness on: it's how a drive is told from a walk. New York City still counts walking only.
+>
+> Walks you recorded in either place before this update count too.
 >
 > Outside New York City, distances to bodegas read in miles.
 >
 > Recording saves fewer points at driving speed, so long drives take less room on your phone.
 
-What else changes for 1.4.0 (#251 PR D):
+What else changes for 1.4.0 (#251 PR D, #252 PR C):
 
 - **Description:** the STREETS WALKED paragraph below gains the Los Angeles
-  sentence ("In Los Angeles County it's called Your Streets ..."). Nothing
-  else in the description changes; it stays "Made for New York", since the
-  bodegas are.
+  and Bay Area sentence ("In Los Angeles County and the Bay Area it's called
+  Your Streets ..."). Nothing else in the description changes; it stays
+  "Made for New York", since the bodegas are.
 - **Promotional text:** unchanged (it is about the bodegas).
 - **Keywords:** unchanged. "walk,streets,map" already cover the feature and
-  the field is at 97 of 100; adding "los angeles" means dropping a borough.
-  The owner's call; nothing here assumes it.
+  the field is at 97 of 100; adding "los angeles", "san francisco" or "bay
+  area" means dropping a borough. The owner's call; nothing here assumes it.
 - **App Privacy:** unchanged. Drives are recorded and counted on the device
   like walks and are never sent to us, so they are not "collected" in
-  Apple's sense; the purpose strings say what is recorded, and so does the
-  privacy policy from 1.4.0: its driving text waits on the branch
+  Apple's sense; the purpose strings say what is recorded ("in some places
+  drive", true in both regions), and so does the privacy policy from 1.4.0:
+  its driving text, Los Angeles County and the Bay Area, waits on the branch
   `release-1-4-0-privacy-policy` and is merged on release day
   (`docs/RELEASE.md`, After approval; owner decision 2026-12-06).
 - **App Review notes:** the Location paragraph below says drives in Los
-  Angeles County, what Motion & Fitness tells apart, and where blocks count.
+  Angeles County and the San Francisco Bay Area, what Motion & Fitness tells
+  apart, and where blocks count. Cupertino, where the simulator's built-in
+  City Run and Freeway Drive run, is inside the Bay Area.
 - **Screenshots:** none need retaking. All six frames (#219,
   `neon-awning-trail-1.3.0`) are New York City screens whose strings and
-  colours do not change. Optional: one Los Angeles frame (the blue, gold
-  and striped map, or Your Blocks with its Freeways list), owner's call.
+  colours do not change. Optional: one Los Angeles or Bay Area frame (the
+  walked, driven and striped map, or Your Blocks with its Freeways list),
+  owner's call.
+- **Size:** the download grows by about 16 MB for the Bay Area's street file
+  (`bay-area-streets.bin`, 15,958,807 bytes, bundled), on top of Los Angeles
+  County's (`la-county-streets.bin`, 14,077,306 bytes, about 14 MB).
 
-**What's New for the release after 1.4.0** (#252, the San Francisco Bay
-Area; not in 1.4.0 unless the owner decides otherwise, so the version number
-is set when it is planned; pasted when its build is attached,
-`docs/RELEASE.md` step 8; 587 of 4000):
-
-> The Bay. Your Streets now counts in the San Francisco Bay Area: San Francisco, San Mateo, Santa Clara, Alameda and Contra Costa counties. As in Los Angeles County, it counts the streets you drive as well as the ones you walk. Walks draw in iron, drives in gold, and a street you've done both ways in stripes.
->
-> Your Blocks shows The Bay, San Francisco and Castro Valley, each block walked or driven counted once, and a Freeways list: 101, 280, 880 and the rest, with the miles you've driven of each. Each direction counts.
->
-> Walks you recorded in the Bay Area before this update count too.
-
-What else changes for that release (#252 PR C). The Description and the App
-Review notes below are the 1.4.0 text and stay as they are until then; on
-release day, make these changes to them:
-
-- **Description:** in the STREETS WALKED paragraph, the Los Angeles sentence
-  becomes "In Los Angeles County and the Bay Area it's called Your Streets,
-  and it counts the streets you drive too, freeways by route." Nothing else
-  changes; it stays "Made for New York", since the bodegas are.
-- **Promotional text:** unchanged (it is about the bodegas).
-- **Keywords:** unchanged, at 97 of 100. Adding "san francisco" or "bay
-  area" means dropping a borough; the owner's call, as with "los angeles".
-- **App Privacy:** unchanged. Bay Area walks and drives are recorded and
-  counted on the device like Los Angeles County's and are never sent to us.
-  The purpose strings are region-neutral ("in some places drive") and need
-  no change. The privacy policy does: its 1.4.0 text (branch
-  `release-1-4-0-privacy-policy`) says "In Los Angeles County" in two
-  places, the Your Streets sentence and the Motion sentence, and both
-  become "In Los Angeles County and the Bay Area"; the same branch's
-  `docs/index.md` says "(and, in Los Angeles County, driven)", which
-  becomes "(and, in Los Angeles County and the Bay Area, driven)". If the
-  Bay Area ships in 1.4.0, those changes go on that branch before it is
-  merged.
-- **App Review notes:** in the Location paragraph, "in Los Angeles County
-  the streets and freeways they drive" becomes "in Los Angeles County and
-  the San Francisco Bay Area the streets and freeways they drive", and the
-  simulator sentence becomes: "walk, or on a simulator play a GPX route
-  that moves along streets in New York City, Los Angeles County or the San
-  Francisco Bay Area (a single fixed location never fills in a block; the
-  built-in City Run and Freeway Drive are in Cupertino, which is inside the
-  Bay Area, so only their legs at walking pace count, as walks), then
-  reopen the app." The 1.4.0 text's "outside both, where nothing is counted
-  and Your Blocks says so" is no longer true once the Bay Area ships.
-- **Screenshots:** none need retaking; the six frames are New York City
-  screens, unchanged. Optional: one Bay Area frame, owner's call.
-- **Size:** the download grows by about 16 MB (`bay-area-streets.bin`,
-  15,958,807 bytes, bundled).
-
-If the owner ships the Bay Area in 1.4.0 instead, the three paragraphs
-above follow the 1.4.0 What's New text (its count becomes about 1,500 of
-4000), and the list above applies to 1.4.0.
-
-**Description** (4000 max; this one is about 1,880):
+**Description** (4000 max; this one is about 1,920):
 
 > New York runs on bodegas, and the big map apps treat them as an afterthought: a pin, a wrong closing time, a photo of the awning. My Bodegas is a map of the city's corner stores built by the people who actually use them.
 >
@@ -264,7 +224,7 @@ above follow the 1.4.0 What's New text (its count becomes about 1,500 of
 > Drop a pin or use your location to add a bodega. The app checks for duplicates before it saves. Sign in with Apple to add photos, write a review, or flag a listing that closed or changed. Photos are resized on your phone before upload, so no camera or location metadata leaves it.
 >
 > STREETS WALKED
-> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. In New York City, Motion & Fitness filters out rides, so the cab home doesn't count. In Los Angeles County it's called Your Streets, and it counts the streets you drive too, freeways by route. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. Rewind takes the map back day by day, and Recap turns a month of walks into a video you can share. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
+> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. In New York City, Motion & Fitness filters out rides, so the cab home doesn't count. In Los Angeles County and the San Francisco Bay Area it's called Your Streets, and it counts the streets you drive too, freeways by route. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. Rewind takes the map back day by day, and Recap turns a month of walks into a video you can share. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
 >
 > MADE FOR NEW YORK
 > Search by name or address, pins that cluster when you zoom out and label themselves at block level, directions to the door, and a map that reads at night as well as it does at noon.
@@ -303,7 +263,7 @@ bodega,deli,new york,manhattan,brooklyn,queens,bronx,cat,hot food,beer,lotto,atm
 
 > Browsing the map works without signing in. Adding bodegas, photos, reviews and flags uses Sign in with Apple only, so no demo account is needed; your own Apple Account works.
 >
-> Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks, and in Los Angeles County the streets and freeways they drive, so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. The monthly Recap video is made on the device and handed to the system share sheet the same way; the add-only Photos key is there only so the share sheet can offer Save Video and Save Image, and the app never reads the photo library. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk, or on a simulator play a GPX route that moves along streets in New York City or Los Angeles County (a single fixed location never fills in a block, and the built-in City Run and Freeway Drive are in Cupertino, outside both, where nothing is counted and Your Blocks says so), then reopen the app. Motion & Fitness is used only to tell walking from driving and cycling; a drive counts only when it says driving, so a simulator, which has no motion data, shows walks only.
+> Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks, and in Los Angeles County and the San Francisco Bay Area the streets and freeways they drive, so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. The monthly Recap video is made on the device and handed to the system share sheet the same way; the add-only Photos key is there only so the share sheet can offer Save Video and Save Image, and the app never reads the photo library. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk, or on a simulator play a GPX route that moves along streets in New York City, Los Angeles County or the San Francisco Bay Area (a single fixed location never fills in a block; the built-in City Run and Freeway Drive are in Cupertino, which is inside the Bay Area, so only their legs at walking pace count, as walks), then reopen the app. Motion & Fitness is used only to tell walking from driving and cycling; a drive counts only when it says driving, so a simulator, which has no motion data, shows walks only.
 >
 > User-generated content: every bodega, review and photo has a "Flag an Issue" action. Three flags hide the item automatically, and the owner reviews flags. The privacy policy (linked in the app's Settings menu, the gear, and in the listing) carries the contact email. Account deletion is in the app: Settings (the gear) → Your Account → Delete Account. It removes the account, its data and the Sign in with Apple grant.
 >
