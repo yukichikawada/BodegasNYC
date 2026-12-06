@@ -84,8 +84,12 @@ struct DrivingStoreTests {
         #expect(summary.walkedIDs == [20] && summary.drivenIDs == [20, 21, 30])
         #expect(summary.modeCounts == [AreaModeCounts(area: D.bothModes, walked: 1, driven: 2, either: 2, total: 2)])
         #expect(summary.progress == [AreaProgress(area: D.bothModes, walked: 1, total: 2)])
-        #expect(summary.routes == [RouteProgress(routeID: 405, name: "I-405", drivenMeters: summary.routes[0].totalMeters,
-                                                 totalMeters: summary.routes[0].totalMeters)])
+        // #251 PR C adds the driven tenths' metres; a whole driven block's equal its length.
+        var route = RouteProgress(routeID: 405, name: "I-405", drivenMeters: summary.routes[0].totalMeters,
+                                  totalMeters: summary.routes[0].totalMeters)
+        route.drivenTenthMeters = summary.routes[0].drivenTenthMeters
+        #expect(summary.routes == [route])
+        #expect(abs(route.drivenTenthMeters - route.totalMeters) < 1)
         #expect(abs(summary.routes[0].totalMeters - 280) < 1)
     }
 

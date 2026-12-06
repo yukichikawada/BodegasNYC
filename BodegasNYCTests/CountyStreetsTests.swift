@@ -380,8 +380,10 @@ struct CountyStreetsTests {
             AreaProgress(area: .losAngelesCounty, walked: 0, total: 275_723)
         ])
         let section = YourBlocksRegion(region: .lancaster, countState: .ready, hasCounted: true, progress: summary.progress)
-        #expect(section.areas.map(\.area) == [.lancaster, .losAngelesCounty] && section.citywide.total == 8_112 + 275_723)
-        #expect(AppCopy.YourBlocks.shortPlace(nil, in: .lancaster) == "AV")
+        // #251 PR C (DS3.2, DS3.3): Lancaster is the one area row under the county total, and the
+        // region's own label is "LA".
+        #expect(section.areas.map(\.area) == [.lancaster] && section.citywide.total == 8_112 + 275_723)
+        #expect(AppCopy.YourBlocks.shortPlace(nil, in: .lancaster) == "LA")
 
         let actor = R.shippedActor(try makeInMemoryModelContainer(), loader: StreetGridLoader { id in
             id == 1 ? F.cornerGrid() : try StreetGridLoader.shared.grid(for: id)
@@ -390,7 +392,8 @@ struct CountyStreetsTests {
         #expect(await actor.isAvailable(at: downtown))
         let mask = try #require(await actor.areaMask(regionID: 2))
         let span = MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-        #expect(mask.scope(for: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == .losAngelesCounty)
+        // #251 DS3.3: the county area is the region's own scope ("LA"), not an area scope.
+        #expect(mask.scope(for: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == nil)
         #expect(mask.areas(in: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == [.losAngelesCounty])
         let lancaster = CLLocationCoordinate2D(latitude: 34.6868, longitude: -118.1542)
         #expect(mask.scope(for: MKCoordinateRegion(center: lancaster, span: span)) == .lancaster)

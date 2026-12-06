@@ -131,12 +131,14 @@ struct RegionCatalogTests {
     /// no_claim=the screens themselves (`RegionScreensTests`, `CountyStreetsTests`, `RegionUITests`).
     @Test func lancasterEntry() {
         let region = Region.lancaster
-        #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "AV")
-        #expect(region.placeName == "Los Angeles County" && region.placeShortName == "AV")
+        // #251 PR C (DS3.3): the county's own label is "LA"; DS1, DS2: its palette and voice.
+        #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "LA")
+        #expect(region.placeName == "Los Angeles County" && region.placeShortName == "LA")
+        #expect(region.palette == .losAngeles && region.voice == .southernCalifornia)
         #expect(region.timeZone.identifier == "America/Los_Angeles" && region.distanceStyle == .miles)
         #expect(region.areas == [
             Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking, .driving]),
-            Area(code: 2, name: "Los Angeles County", shortName: "LA", modes: [.walking, .driving])
+            Area(code: 2, name: "Los Angeles County", shortName: "LA", modes: [.walking, .driving], isListed: false)
         ])
         #expect(region.countedAreas == [.lancaster, .losAngelesCounty])
         #expect(region.center == Coordinate(latitude: 34.69665, longitude: -118.12965))

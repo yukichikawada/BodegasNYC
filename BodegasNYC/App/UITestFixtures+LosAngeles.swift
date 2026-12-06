@@ -39,6 +39,8 @@ nonisolated extension UITestFixtures {
               let grid = try? StreetGridLoader.shared.grid(for: Region.lancaster.id),
               let plan = LosAngelesFixturePlan(grid: grid)
         else { return nil }
+        // For the tile checks' location dot (`simctl location set`).
+        print("UITestLosAngelesCorner \(plan.corner.latitude),\(plan.corner.longitude)")
         return plan.corner
     }()
 

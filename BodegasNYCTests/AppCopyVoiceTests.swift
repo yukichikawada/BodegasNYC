@@ -138,6 +138,7 @@ struct AppCopyVoiceTests {
         + AppCopy.HistoryImport.allCases.map(\.copy)
         + [1, 2, 84, 1_204].map(AppCopy.historyImportDays)
         + AppCopy.Rewind.allCases.map(\.copy)
+        + AppCopy.SoCal.allCases.map(\.copy) // #251 PR C
         + rewindCopy
         + yourBlocksFixtures.flatMap { walked, total in
             [
