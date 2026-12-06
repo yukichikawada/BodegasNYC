@@ -165,11 +165,13 @@ nonisolated extension AppCopy {
     }
 
     /// `newYork` in the New York voice, `soCal`'s text in the Southern
-    /// California one: a string driving makes untrue changes only there.
+    /// California one and its Bay Area text (`SoCal.bayArea`, #252 eng E3)
+    /// in the Bay Area's: a string driving makes untrue changes only there.
     static func voiced(_ newYork: CopyString, _ soCal: SoCal, in voice: RegionVoice) -> CopyString {
         switch voice {
         case .newYork: newYork
         case .southernCalifornia: soCal.copy
+        case .bayArea: soCal.bayArea
         }
     }
 
@@ -210,11 +212,16 @@ nonisolated extension AppCopy {
         return parts.walked.text + walksSeparator + parts.driven.text
     }
 
-    /// A freeway the Southern California way (DS2): "the 5", "the 405".
-    /// Lowercase mid-list by design, so a plain template held to the five
-    /// global voice rules, not a value.
-    static func freewayName(_ routeID: UInt16) -> String {
-        "the \(routeID)"
+    /// A freeway in a region's voice: the Southern California way (DS2),
+    /// "the 5", "the 405"; in the Bay Area the bare number (#252 design
+    /// DS2), "280", "101". New York City has no freeways; it reads the
+    /// Southern California form, never shown. Lowercase mid-list by design,
+    /// so a plain template held to the five global voice rules, not a value.
+    static func freewayName(_ routeID: UInt16, in voice: RegionVoice = .southernCalifornia) -> String {
+        switch voice {
+        case .newYork, .southernCalifornia: "the \(routeID)"
+        case .bayArea: "\(routeID)"
+        }
     }
 
     /// A freeway row's count (DS3.1): "31 of 96 miles", "0 of 96 miles",
@@ -232,13 +239,15 @@ nonisolated extension AppCopy {
     }
 
     /// The row's one VoiceOver element (DS3.9): "the 405, 31 of 96 miles,
-    /// 32 percent".
-    static func freewayRowLabel(_ routeID: UInt16, drivenMeters: Double, totalMeters: Double) -> String {
+    /// 32 percent"; "280, 31 of 96 miles, 32 percent" in the Bay Area.
+    static func freewayRowLabel(
+        _ routeID: UInt16, drivenMeters: Double, totalMeters: Double, in voice: RegionVoice = .southernCalifornia
+    ) -> String {
         // Mid-list, so "under 0.1", as "less than 0.1 percent".
         let shown = freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters)
         let miles = shown.hasPrefix("Under ") ? "under " + shown.dropFirst(6) : shown
         let percent = AreaProgress.percent(walked: Int(drivenMeters.rounded(.down)), total: Int(totalMeters.rounded()))
-        return "\(freewayName(routeID)), \(miles), \(spokenPercent(percent))"
+        return "\(freewayName(routeID, in: voice)), \(miles), \(spokenPercent(percent))"
     }
 
     private static func freewayMilesText(_ miles: Double, rule: FloatingPointRoundingRule) -> String {

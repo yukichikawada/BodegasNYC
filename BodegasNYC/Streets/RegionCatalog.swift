@@ -10,19 +10,26 @@ nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
 
 /// Whose words a region's screens use (#251 design DS2): New York City
 /// keeps its voice and the word "walks"; Los Angeles County says "Your
-/// Streets", "Walks and Drives" and "the 405". The strings are `AppCopy`'s
-/// (`AppCopy.SoCal`); New York's never change by a character.
+/// Streets", "Walks and Drives" and "the 405". The Bay Area (#252 design
+/// DS2) says Los Angeles's words but for its own: freeways as bare numbers
+/// ("280") and "Hella blocks to go." The strings are `AppCopy`'s
+/// (`AppCopy.SoCal`, its Bay Area table `bayArea`); New York's and
+/// Southern California's never change by a character.
 nonisolated enum RegionVoice: Sendable, Hashable {
     case newYork
     case southernCalifornia
+    case bayArea
 }
 
 /// Whose colours a region's marks take (#251 design DS1): New York City's
 /// `walked` cyan; Los Angeles County's `walkedPacific` blue for walks and
-/// `driven` gold for drives (`RegionPalette+Colors.swift`).
+/// `driven` gold for drives; the Bay Area's `walkedIron` for walks and the
+/// same gold for drives (#252 design DS1, Iron and Gold)
+/// (`RegionPalette+Colors.swift`).
 nonisolated enum RegionPalette: Sendable, Hashable {
     case newYork
     case losAngeles
+    case bayArea
 }
 
 /// How a region reads a short distance (#249 spec PR 1 item 1, design
@@ -144,9 +151,9 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
 nonisolated struct RegionCatalog: Sendable {
     let regions: [Region]
 
-    /// The catalog this build ships: New York City, and Lancaster from
-    /// #249 PR 2, shown from PR 3 (`ActiveRegion`).
-    static let shipped = RegionCatalog(regions: [.newYorkCity, .lancaster])
+    /// The catalog this build ships: New York City, Los Angeles County
+    /// (`lancaster`, #249, #251) and the Bay Area (#252).
+    static let shipped = RegionCatalog(regions: [.newYorkCity, .lancaster, .bayArea])
 
     /// The catalog's first region: the active region on a first run (#249
     /// spec PR 3 item 1, "else New York City"), and the one
@@ -260,5 +267,70 @@ nonisolated extension Region {
         areas: [.lancaster, .losAngelesCounty],
         voice: .southernCalifornia,
         palette: .losAngeles
+    )
+}
+
+// MARK: - The Bay Area
+
+nonisolated extension Area {
+    /// The Bay Area's listed areas (#252 spec O3, design DS3): codes 1 and 2
+    /// in `bay-area-streets.bin`, by the block-midpoint rule against the
+    /// Census places. The map button says "SF" and "CV"; VoiceOver, the
+    /// large-content viewer and Your Blocks say the full names.
+    static let sanFrancisco = Area(
+        code: 1,
+        name: AppCopy.YourBlocks.sanFrancisco.copy.text,
+        shortName: AppCopy.YourBlocks.sanFranciscoShort.copy.text,
+        modes: [.walking, .driving]
+    )
+
+    static let castroValley = Area(
+        code: 2,
+        name: AppCopy.YourBlocks.castroValley.copy.text,
+        shortName: AppCopy.YourBlocks.castroValleyShort.copy.text,
+        modes: [.walking, .driving]
+    )
+
+    /// Every other block of the five counties, code 3: walked and driven,
+    /// counted in the region's total ("The Bay", "BAY"), with no row and no
+    /// button scope of its own, as Los Angeles County outside Lancaster.
+    static let bayAreaRest = Area(
+        code: 3,
+        name: AppCopy.YourBlocks.theBay.copy.text,
+        shortName: AppCopy.YourBlocks.theBayShort.copy.text,
+        modes: [.walking, .driving],
+        isListed: false
+    )
+}
+
+nonisolated extension Region {
+    /// Region 3 (#252): San Francisco, San Mateo, Santa Clara, Alameda and
+    /// Contra Costa counties, walked and driven, freeways by route, in the
+    /// Bay Area voice and the Iron and Gold palette (design DS1, DS2). The
+    /// map button says "BAY", or "SF" / "CV" with that city in view (DS3).
+    /// Bounds: `bay-area-streets.bin`'s vertices span longitude -122.519135
+    /// to -121.209610 and latitude 36.917393 to 38.099651; grown by 0.01
+    /// degrees and rounded outward to 4 places. The rectangle also takes in
+    /// southern Marin, Vallejo and Benicia, northern Santa Cruz County and
+    /// the west edge of San Joaquin County, where the file has no streets
+    /// and nothing is credited (spec, accepted limit). Fixes saved inside it
+    /// before this region existed are matched by the retroactive pass
+    /// (`WalkedBlockStore.hasWork(scanningHistory:)`): the region has no
+    /// match state, so its first pass rebuilds it from every fix in bounds.
+    static let bayArea = Region(
+        id: 3,
+        name: AppCopy.YourBlocks.theBay.copy.text,
+        shortName: AppCopy.YourBlocks.theBayShort.copy.text,
+        timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+        bounds: RegionBounds(
+            minLatitude: 36.9073, maxLatitude: 38.1097, minLongitude: -122.5292, maxLongitude: -121.1996
+        ),
+        center: Coordinate(latitude: 37.7749, longitude: -122.4194),
+        span: 0.2,
+        distanceStyle: .miles,
+        streetFile: "bay-area-streets",
+        areas: [.sanFrancisco, .castroValley, .bayAreaRest],
+        voice: .bayArea,
+        palette: .bayArea
     )
 }

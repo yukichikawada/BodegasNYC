@@ -59,7 +59,8 @@ struct RegionCatalogTests {
         #expect(region.timeZone.identifier == "America/New_York")
         #expect(region.center == Coordinate(latitude: 40.7128, longitude: -74.0060) && region.span == 0.2)
         #expect(region.distanceStyle == .blocks && region.streetFile == "nyc-streets")
-        #expect(RegionCatalog.shipped.regions.map(\.id) == [1, 2])
+        // #252 PR B: the Bay Area is region 3.
+        #expect(RegionCatalog.shipped.regions.map(\.id) == [1, 2, 3])
         #expect(RegionCatalog.shipped.firstRun == region, "New York City on a first run (spec PR 3 item 1)")
     }
 
@@ -79,7 +80,9 @@ struct RegionCatalogTests {
         #expect(catalog.region(containing: Coordinate(latitude: bounds.minLatitude, longitude: bounds.maxLongitude))?.id == 1)
         let lancaster = Region.lancaster.bounds
         #expect(catalog.region(containing: Coordinate(latitude: lancaster.maxLatitude, longitude: lancaster.minLongitude))?.id == 2)
-        #expect(catalog.region(id: 1) == .newYorkCity && catalog.region(id: 2) == .lancaster && catalog.region(id: 3) == nil)
+        #expect(catalog.region(id: 1) == .newYorkCity && catalog.region(id: 2) == .lancaster)
+        // #252 PR B: region 3 is the Bay Area; 4 is unknown.
+        #expect(catalog.region(id: 3) == .bayArea && catalog.region(id: 4) == nil)
     }
 
     /// protects=spec item 1: no two regions of the shipped catalog overlap, so a coordinate is in one region at
@@ -88,7 +91,7 @@ struct RegionCatalogTests {
     /// continent apart, so the catalog half is a guard for later regions (the Bay Area, LA County in stage 2).
     @Test func regionBoundsNeverOverlap() {
         let regions = RegionCatalog.shipped.regions
-        #expect(regions.count == 2)
+        #expect(regions.count == 3) // #252 PR B: the Bay Area
         for (index, region) in regions.enumerated() {
             for other in regions.dropFirst(index + 1) {
                 #expect(!region.bounds.overlaps(other.bounds), "\(region.id) overlaps \(other.id)")
@@ -118,7 +121,8 @@ struct RegionCatalogTests {
         #expect(bounds.minLongitude <= file.minLongitude - 0.01 && bounds.minLongitude >= file.minLongitude - 0.01 - tolerance)
         #expect(bounds.maxLongitude >= file.maxLongitude + 0.01 && bounds.maxLongitude <= file.maxLongitude + 0.01 + tolerance)
         #expect(grid.regionID == 2 && grid.blockCounts == [1: 8_148, 2: 278_616] && grid.datasetStamp == 0x77D7_ECC2)
-        #expect(throws: StreetGridLoader.LoaderError.unknownRegion(3)) { try StreetGridLoader.bundled(3) }
+        // #252 PR B: region 3 is the Bay Area's file; 4 is unknown.
+        #expect(throws: StreetGridLoader.LoaderError.unknownRegion(4)) { try StreetGridLoader.bundled(4) }
     }
 
     /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1, with #251 PR A item 6 and PR B (eng E1):
@@ -144,6 +148,58 @@ struct RegionCatalogTests {
         #expect(region.center == Coordinate(latitude: 34.69665, longitude: -118.12965))
         #expect(region.bounds.contains(region.center))
         #expect(region.span == 0.2 && region.streetFile == "la-county-streets")
+    }
+
+    // MARK: The Bay Area (#252 PR B)
+
+    /// protects=spec AC 7: region 3's catalog bounds are `bay-area-streets.bin`'s vertex box grown by 0.01
+    /// degrees, written as literals rounded outward by at most 0.0001, so every vertex is inside them; the file
+    /// is region 3 with three areas (San Francisco 1, Castro Valley 2, the rest 3) and its PR A stamp, and the
+    /// bundled loader reads it; and the box overlaps neither New York City's nor Los Angeles County's (the
+    /// county ends at latitude 34.8333); fails_when=a literal drifts from the file or is rounded inward, the
+    /// margin is missing, the loader cannot find region 3's file, or the boxes meet; no_claim=that the file's
+    /// streets are right (PR A's build report and satellite sample).
+    @Test func bayAreaBoundsAreTheFileBoxGrownByATenthOfADegree() throws {
+        let grid = try StreetGridLoader.bundled(3)
+        let file = grid.vertexBounds
+        let bounds = Region.bayArea.bounds
+        let tolerance = 0.000_1
+        #expect(bounds.minLatitude <= file.minLatitude - 0.01 && bounds.minLatitude >= file.minLatitude - 0.01 - tolerance)
+        #expect(bounds.maxLatitude >= file.maxLatitude + 0.01 && bounds.maxLatitude <= file.maxLatitude + 0.01 + tolerance)
+        #expect(bounds.minLongitude <= file.minLongitude - 0.01 && bounds.minLongitude >= file.minLongitude - 0.01 - tolerance)
+        #expect(bounds.maxLongitude >= file.maxLongitude + 0.01 && bounds.maxLongitude <= file.maxLongitude + 0.01 + tolerance)
+        #expect(grid.regionID == 3 && grid.blockCounts == [1: 15_308, 2: 2_266, 3: 201_668])
+        #expect(grid.datasetStamp == 1_922_283_487)
+        #expect(!bounds.overlaps(Region.newYorkCity.bounds) && !bounds.overlaps(Region.lancaster.bounds))
+    }
+
+    /// protects=the spec's region 3 table as amended by design DS2 and DS3: id 3, "The Bay" and "BAY",
+    /// Pacific time, miles, centre San Francisco with NYC's span, the `bay-area-streets` file, the Bay Area
+    /// voice and palette, and three areas in order, all walked and driven: San Francisco (1, "SF") and
+    /// Castro Valley (2, "CV") listed, the rest (3, "The Bay", "BAY") not; both listed cities have a row and
+    /// the region's own place is "The Bay"; fails_when=a field that day keys, saved rows, the screens or the
+    /// map button read is wrong, an area lacks a mode, or the rest of the region gets a row;
+    /// no_claim=the screens themselves (`BayAreaMatchingTests`, `RegionUITests`).
+    @Test func bayAreaEntry() {
+        let region = Region.bayArea
+        #expect(region.id == 3 && region.name == "The Bay" && region.shortName == "BAY")
+        #expect(region.placeName == "The Bay" && region.placeShortName == "BAY")
+        #expect(region.palette == .bayArea && region.voice == .bayArea)
+        #expect(region.timeZone.identifier == "America/Los_Angeles" && region.distanceStyle == .miles)
+        #expect(region.areas == [
+            Area(code: 1, name: "San Francisco", shortName: "SF", modes: [.walking, .driving]),
+            Area(code: 2, name: "Castro Valley", shortName: "CV", modes: [.walking, .driving]),
+            Area(code: 3, name: "The Bay", shortName: "BAY", modes: [.walking, .driving], isListed: false)
+        ])
+        #expect(region.listedAreas == [.sanFrancisco, .castroValley] && region.hasDriving)
+        #expect(region.center == Coordinate(latitude: 37.7749, longitude: -122.4194) && region.span == 0.2)
+        #expect(region.bounds.contains(region.center) && region.streetFile == "bay-area-streets")
+        let catalog = RegionCatalog.shipped
+        #expect(catalog.region(containing: Coordinate(latitude: 37.7749, longitude: -122.4194))?.id == 3)
+        #expect(catalog.region(containing: Coordinate(latitude: 37.6941, longitude: -122.0864))?.id == 3)
+        #expect(catalog.region(containing: Coordinate(latitude: 37.3382, longitude: -121.8863))?.id == 3)
+        // Sacramento, outside every region.
+        #expect(catalog.region(containing: Coordinate(latitude: 38.5816, longitude: -121.4944)) == nil)
     }
 }
 

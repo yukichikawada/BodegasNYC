@@ -190,8 +190,10 @@ struct YourWalksContent: Equatable {
     /// The one line under the title (DS8.2), if any.
     var statusLine: String? {
         switch phase {
-        case .loading where voice == .southernCalifornia: AppCopy.SoCal.findingDays.withTrailingEllipsis
-        case .loading: AppCopy.YourWalks.findingWalks.withTrailingEllipsis
+        // In the region's voice (#252 eng item 3): "Finding your walks…" in
+        // New York City, "Finding walks and drives…" where it drives.
+        case .loading:
+            AppCopy.voiced(AppCopy.YourWalks.findingWalks.copy, .findingDays, in: voice).text + "\u{2026}"
         case .noWalkedDay: AppCopy.YourWalks.noBlocksYet.copy.text
         default: nil
         }

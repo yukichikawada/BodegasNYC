@@ -44,6 +44,8 @@ nonisolated extension UITestFixtures {
         }
         fixes += lancasterWalkFixture(now: now) // -UITestLancasterWalk (#249)
         fixes += losAngelesFixture(now: now) // -UITestLosAngeles (#251 PR C)
+        fixes += bayAreaWalkFixture(now: now) // -UITestBayAreaWalk (#252 PR B)
+        fixes += bayAreaFixture(now: now) // -UITestBayArea (#252 PR B)
         for fix in fixes {
             let point = WalkedPoint(
                 id: fix.id,

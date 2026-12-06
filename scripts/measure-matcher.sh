@@ -7,7 +7,8 @@
 # and neither is the owner's phone. SwiftData (the reads and saves of a
 # rebuild) is not in it.
 #
-# Usage: scripts/measure-matcher.sh [fixes ...]   (default 100000 250000 1000000)
+# Usage: scripts/measure-matcher.sh [--bay] [fixes ...]   (default 100000 250000 1000000)
+#   --bay times region 3, the Bay Area's file (#252 PR B), instead of region 2.
 # Builds into build/matcher-measure (gitignored). Runs swiftc, not
 # xcodebuild, and boots no simulator.
 set -euo pipefail

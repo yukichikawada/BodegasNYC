@@ -239,7 +239,7 @@ struct YourBlocksRegion: Equatable, Identifiable {
             )
             : YourBlocksContent.Row(area: nil, region: region)
         if drives, showsValues {
-            freeways = RouteProgress.ordered(routes).map(YourBlocksFreeway.init)
+            freeways = RouteProgress.ordered(routes).map { YourBlocksFreeway($0, voice: region.voice) }
         }
     }
 }
@@ -251,22 +251,27 @@ struct YourBlocksFreeway: Equatable, Identifiable {
     var routeID: UInt16
     var drivenMeters: Double
     var totalMeters: Double
+    /// The region's voice names the route: "the 405", or "280" in the Bay
+    /// Area (#252 design DS2).
+    var voice: RegionVoice = .southernCalifornia
 
-    init(_ route: RouteProgress) {
+    init(_ route: RouteProgress, voice: RegionVoice = .southernCalifornia) {
         routeID = route.routeID
         drivenMeters = route.drivenTenthMeters
         totalMeters = route.totalMeters
+        self.voice = voice
     }
 
-    init(routeID: UInt16, drivenMeters: Double, totalMeters: Double) {
+    init(routeID: UInt16, drivenMeters: Double, totalMeters: Double, voice: RegionVoice = .southernCalifornia) {
         self.routeID = routeID
         self.drivenMeters = drivenMeters
         self.totalMeters = totalMeters
+        self.voice = voice
     }
 
     var id: UInt16 { routeID }
     var accessibilityIdentifier: String { "yourBlocks.freeway.\(routeID)" }
-    var name: String { AppCopy.freewayName(routeID) }
+    var name: String { AppCopy.freewayName(routeID, in: voice) }
     var milesText: String { AppCopy.freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters) }
 
     /// Whole metres, so the percent keeps the app's integer rules.
@@ -276,9 +281,9 @@ struct YourBlocksFreeway: Equatable, Identifiable {
 
     var percentText: String { AppCopy.percentText(percent) }
 
-    /// "the 405, 31 of 96 miles, 32 percent".
+    /// "the 405, 31 of 96 miles, 32 percent"; "280, ..." in the Bay Area.
     var accessibilityLabel: String {
-        AppCopy.freewayRowLabel(routeID, drivenMeters: drivenMeters, totalMeters: totalMeters)
+        AppCopy.freewayRowLabel(routeID, drivenMeters: drivenMeters, totalMeters: totalMeters, in: voice)
     }
 }
 
