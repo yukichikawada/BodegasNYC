@@ -7,7 +7,7 @@ import Foundation
 // `DrivingScalePerformanceTests` generates (same route rules and seed). For
 // each size it times `BlockMatcher.matchByDay` for region 2 (both modes, as a
 // rebuild runs it) and the loop as `main` had it before PR B2 (`reference`),
-// and checks the two agree.
+// and checks the two agree. The fixes are sorted into history order first.
 // Usage: scripts/measure-matcher.sh [fixes ...]   (default 100000 250000 1000000)
 
 func seconds(_ duration: Duration) -> String {
@@ -113,10 +113,12 @@ func drives(count: Int, grid: StreetGrid, start: Date) -> [WalkedPointSnapshot] 
     return fixes
 }
 
-/// The loop as `main` had it at 4a04945 (as `BodegasNYCTests/RebuildScaleTestSupport.swift`'s `ReferenceMatcher`).
+/// The loop as `main` had it at 4a04945 (as `BodegasNYCTests/RebuildScaleTestSupport.swift`'s `ReferenceMatcher`);
+/// with `legLookups`, its samples looked up through PR B2's per-leg lookups instead (everything else as
+/// `main`), so the lookups' own cost shows.
 func reference(
     _ points: [WalkedPointSnapshot], grid: StreetGrid, timeZone: TimeZone, inRegion: [Bool],
-    filter: SegmentFilter, driving: BlockMatcher.DrivingFilters
+    filter: SegmentFilter, driving: BlockMatcher.DrivingFilters, legLookups: Bool = false
 ) -> BlockMatcher.MatchResult {
     let activity = VehicleActivity.unavailable
     var walked = BlockMatcher.DayAccumulator(timeZone: timeZone)
@@ -146,8 +148,12 @@ func reference(
         case .walked:
             walked.day(of: end.recordedAt)
             walked.delta.meters += BlockMatcher.streetMeters(points, endingAt: index, from: startSnapped, to: endSnapped)
-            BlockMatcher.credit(from: start.coordinate, to: end.coordinate, grid: grid, into: &walked.delta.masks) {
-                grid.nearestSegment(to: $0, within: BlockMatcher.matchRadiusMeters, filter: filter)
+            if legLookups {
+                BlockMatcher.creditLeg(from: start.coordinate, to: end.coordinate, grid: grid, filter: filter, into: &walked.delta.masks)
+            } else {
+                BlockMatcher.credit(from: start.coordinate, to: end.coordinate, grid: grid, into: &walked.delta.masks) {
+                    grid.nearestSegment(to: $0, within: BlockMatcher.matchRadiusMeters, filter: filter)
+                }
             }
         case .driven:
             driven.day(of: end.recordedAt)
@@ -155,6 +161,13 @@ func reference(
             let seconds = end.recordedAt.timeIntervalSince(start.recordedAt)
             let fast = seconds > 0
                 && BlockMatcher.distance(start.coordinate, end.coordinate) / seconds > BlockMatcher.freewaySpeedMetersPerSecond
+            if legLookups {
+                BlockMatcher.creditDrivenLeg(
+                    from: start.coordinate, to: end.coordinate, grid: grid, filters: driving, prefersFreeway: fast,
+                    into: &driven.delta.masks
+                )
+                continue
+            }
             BlockMatcher.credit(from: start.coordinate, to: end.coordinate, grid: grid, into: &driven.delta.masks) { sample in
                 let nearest = grid.nearestSegment(to: sample, within: BlockMatcher.matchRadiusMeters, filter: driving.blocks)
                 guard fast, let nearest, grid.roadClass(for: nearest.segment) != StreetGrid.freewayClass else { return nearest }
@@ -177,16 +190,32 @@ let walking = SegmentFilter.walking(in: region)
 let driving = BlockMatcher.DrivingFilters(region: region)!
 let sizes = CommandLine.arguments.dropFirst().compactMap { Int($0) }
 for size in sizes.isEmpty ? [100_000, 250_000, 1_000_000] : sizes {
+    // History order, as the store reads it: a trip that runs past the next one's start leaves the
+    // generator's output out of time order.
     let fixes = drives(count: size, grid: grid, start: Date(timeIntervalSince1970: 1_800_000_000))
+        .sorted(by: WalkedPointSnapshot.sortsBefore)
     let inRegion = fixes.map { region.bounds.contains($0.coordinate) }
-    var start = clock.now
-    let now = BlockMatcher.matchByDay(
-        fixes, grid: grid, timeZone: region.timeZone, inRegion: inRegion, filter: walking, driving: driving
-    )
-    let after = clock.now - start
-    start = clock.now
-    let before = reference(fixes, grid: grid, timeZone: region.timeZone, inRegion: inRegion, filter: walking, driving: driving)
-    let old = clock.now - start
-    print("\(size) fixes: matchByDay \(seconds(after)) (main's loop \(seconds(old))); "
-        + "\(now.driven.masks.count) driven blocks, \(now.driven.days.count) days; same result: \(now == before)")
+    // Three runs of each, interleaved; medians.
+    var times: [[Duration]] = [[], [], []]
+    var results: [BlockMatcher.MatchResult] = []
+    for _ in 0 ..< 3 {
+        for variant in 0 ..< 3 {
+            let start = clock.now
+            let result = switch variant {
+            case 0: BlockMatcher.matchByDay(
+                fixes, grid: grid, timeZone: region.timeZone, inRegion: inRegion, filter: walking, driving: driving
+            )
+            default: reference(
+                fixes, grid: grid, timeZone: region.timeZone, inRegion: inRegion, filter: walking, driving: driving,
+                legLookups: variant == 2
+            )
+            }
+            times[variant].append(clock.now - start)
+            results.append(result)
+        }
+    }
+    let medians = times.map { seconds($0.sorted()[1]) }
+    print("\(size) fixes: matchByDay \(medians[0]); main's loop \(medians[1]); main's loop with leg lookups "
+        + "\(medians[2]); \(results[0].driven.masks.count) driven blocks, \(results[0].driven.days.count) days; "
+        + "same result: \(results.allSatisfy { $0 == results[0] })")
 }

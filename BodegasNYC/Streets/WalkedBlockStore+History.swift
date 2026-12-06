@@ -3,22 +3,16 @@ import SwiftData
 
 // A pass over history read in pages (#251 PR B2, eng E3, A7). Every pass that
 // is not incremental or a backfill (a region rebuilds, or late fixes arrived)
-// reads its fixes a page at a time as values, matches them window by window
-// (`HistoryStream`), and writes ride evidence and flips on each page's rows:
-//
-// - When everything it reads fits in one page, it stages all of it in the
-//   plan's context and saves once, as every pass did before.
-// - Otherwise it first deletes the match state of every region it rebuilds
-//   (in full or by days) and saves, then saves each page's evidence and
-//   flips as it goes, then the rows (a full rebuild's in chunks, A7), and
-//   writes the states last. An interruption anywhere leaves those regions
-//   with no state, so the next pass rebuilds them from all history to the
-//   same rows. Fixes inside a region the pass matches incrementally are
-//   flipped only in the last save, with that region's rows.
+// reads its fixes a page at a time as values and matches them window by
+// window (`HistoryStream`), writing nothing; then it writes the rows, ride
+// evidence and flips (`WalkedBlockStore+HistoryWrites.swift`): in one save,
+// unless it rebuilds a region whole and has more than a page or a chunk to
+// write, in which case it deletes those regions' states only then.
 //
 // A region a late fix reaches rebuilds only the days the fix can change
-// (`daysChanged(byLate:)`); a region whose stamp changed, or that has no
-// state, rebuilds whole.
+// (`daysChanged(byLate:)`), and the days whose legs the activity now judges
+// differently from when they were matched (`widenForEvidence`); a region
+// whose stamp changed, or that has no state, rebuilds whole.
 nonisolated extension WalkedBlockStore {
     /// What a history pass reads, decided when it is planned.
     struct HistoryScope {
@@ -94,41 +88,32 @@ nonisolated extension WalkedBlockStore {
         shouldCommit: () -> Bool
     ) throws -> Bool {
         let context = plan.context
-        let stepped = stores.compactMap { store in plan.steps[store.region.id].map { (store, $0) } }
         guard let scope = plan.history, let first = stores.first else { return false }
-        let now = first.now()
         let held = try holdBackStart(scope, stores: stores, activity: activity, in: context)
         WalkedPassProfile.mark("hold-back")
-        let spans = try streamSpans(plan, scope: scope, stepped: stepped, activity: activity, in: context)
-        let pageSize = first.historyPageSize
-        let total = try spans.reduce(0) { $0 + (try count($1, in: context)) }
-        let big = total > pageSize
+        var steps = plan.steps
+        try widenForEvidence(&steps, stores: stores, scope: scope, activity: activity, in: context)
+        let stepped = stores.compactMap { store in steps[store.region.id].map { (store, $0) } }
+        let spans = try streamSpans(scope: scope, stepped: stepped, activity: activity, in: context)
         let stream = HistoryStream(
-            stepped: stepped, activity: activity, held: held, scope: scope, big: big,
-            cutoff: now.addingTimeInterval(-WalkedEstimate.askableWindow(for: .rebuild))
+            stepped: stepped, activity: activity, held: held, scope: scope,
+            cutoff: first.now().addingTimeInterval(-WalkedEstimate.askableWindow(for: .rebuild))
         )
         do {
-            if big { try deleteRebuiltStates(stepped, in: context, seam: seam) }
-            var page = 0
+            // Read and match first; nothing is written before every leg is matched.
             for span in spans {
                 stream.startSpan()
-                let pageContext = { big ? makeContext(first.container) : context }
-                try readPages(span, pageSize: pageSize, context: pageContext) { rows, snapshots, pageContext in
+                try readPages(span, pageSize: first.historyPageSize, context: { makeContext(first.container) }) {
+                    rows, snapshots, _ in
                     stream.read(rows, snapshots)
-                    WalkedPassProfile.mark("page: read, evidence and flips")
+                    WalkedPassProfile.mark("read")
                     stream.matchReady(final: false)
-                    WalkedPassProfile.mark("page: match")
-                    guard big else { return }
-                    page += 1
-                    try seam(.historyPage(page))
-                    guard shouldCommit() else { throw HistoryCancelled() }
-                    try pageContext.save()
-                    WalkedPassProfile.mark("page: save")
+                    WalkedPassProfile.mark("match")
                 }
                 stream.matchReady(final: true)
-                WalkedPassProfile.mark("page: match")
+                WalkedPassProfile.mark("match")
             }
-            return try finish(stream, plan: plan, stores: stores, seam: seam, shouldCommit: shouldCommit)
+            return try write(stream, plan: plan, spans: spans, seam: seam, shouldCommit: shouldCommit)
         } catch is HistoryCancelled {
             context.rollback()
             return false
@@ -136,79 +121,6 @@ nonisolated extension WalkedBlockStore {
             context.rollback()
             throw error
         }
-    }
-
-    /// The rows, the states and the deferred flips of a history pass, and
-    /// its last save.
-    private static func finish(
-        _ stream: HistoryStream,
-        plan: Plan,
-        stores: [WalkedBlockStore],
-        seam: (BlockMatchingActor.CommitPoint) throws -> Void,
-        shouldCommit: () -> Bool
-    ) throws -> Bool {
-        let context = plan.context
-        let results = stream.finish()
-        var staged: [(WalkedBlockStore, Staged)] = []
-        var chunked: [Int: ChunkedRebuild] = [:]
-        let chunking = results.filter {
-            $0.step.kind == .rebuild && $0.step.days == nil && $0.store.rowCount($0.result) > $0.store.rebuildChunkSize
-        }
-        if !stream.big, !chunking.isEmpty {
-            // The chunks save before the last save: no state of a region this pass rebuilds may outlive them.
-            try deleteRebuiltStates(results.map { ($0.store, $0.step) }, in: context, seam: seam)
-        }
-        for (store, result) in chunking.map({ ($0.store, $0.result) }) {
-            chunked[store.region.id] = try store.writeChunkedRebuild(
-                result, in: context, chunkSize: store.rebuildChunkSize, seam: seam
-            )
-            WalkedPassProfile.mark("rows: chunked")
-        }
-        for (store, step, result) in results.map({ ($0.store, $0.step, $0.result) }) {
-            let estimate: WalkedDayKey? = switch (step.kind, step.days) {
-            case (.rebuild, nil): stream.estimate(for: store.region.id)
-            case (.rebuild, .some): try store.scopedEstimate(found: stream.found, cutoff: stream.cutoff, in: context)
-            default: nil
-            }
-            staged.append((store, try store.stage(
-                step, result: result, estimated: estimate, chunked: chunked[store.region.id], in: context
-            )))
-        }
-        WalkedPassProfile.mark("rows: staged")
-        for start in stride(from: 0, to: stream.deferred.count, by: 1_000) {
-            let ids = Array(stream.deferred[start ..< min(start + 1_000, stream.deferred.count)])
-            for row in try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate { ids.contains($0.id) })) {
-                row.isMatched = true
-            }
-        }
-        try seam(.beforeCheck)
-        guard shouldCommit() else {
-            context.rollback()
-            return false
-        }
-        try seam(.beforeSave)
-        try context.save()
-        WalkedPassProfile.mark("save")
-        for (store, step) in staged {
-            store.didSave(step)
-        }
-        return true
-    }
-
-    /// Deletes the match state of every region `stepped` rebuilds (whole
-    /// or by days) and saves (A7), with whatever else `context` stages: no
-    /// such region keeps a state while rows or flips are saved before the
-    /// pass's last save.
-    private static func deleteRebuiltStates(
-        _ stepped: [(WalkedBlockStore, RegionStep)],
-        in context: ModelContext,
-        seam: (BlockMatchingActor.CommitPoint) throws -> Void
-    ) throws {
-        for (store, step) in stepped where step.kind == .rebuild {
-            if let state = try store.fetchState(context) { context.delete(state) }
-        }
-        try seam(.historyPage(0))
-        try context.save()
     }
 
     /// The first fix the pass holds back (eng A4), every fix from it on
@@ -242,7 +154,6 @@ nonisolated extension WalkedBlockStore {
     /// activity covers (ride evidence is saved on every fix there, as a
     /// whole rebuild would).
     private static func streamSpans(
-        _ plan: Plan,
         scope: HistoryScope,
         stepped: [(WalkedBlockStore, RegionStep)],
         activity: VehicleActivity,

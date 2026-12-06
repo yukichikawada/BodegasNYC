@@ -20,6 +20,7 @@ nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
 nonisolated struct Area: Sendable, Hashable {
     let code: UInt8
     let modes: Set<TravelMode>
+    var isListed = true
     static let maxCode: UInt8 = 8
 }
 

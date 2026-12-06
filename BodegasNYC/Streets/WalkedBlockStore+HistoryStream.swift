@@ -1,8 +1,9 @@
 import Foundation
 import SwiftData
 
-// The fixes of a history pass as they are read (#251 PR B2): ride evidence
-// and flips staged on each page's rows, the estimate of each region rebuilt
+// The fixes of a history pass as they are read (#251 PR B2): the ride
+// evidence and flips the pass will write (`writes`, in history order; nothing
+// is written while reading), the estimate of each region rebuilt
 // whole, and every stepped region's legs matched window by window. A window
 // holds the page just read, at least `BlockMatcher.dwellMaxFixes` fixes
 // before the next leg to form (its start and standing-still look-back), and
@@ -12,6 +13,20 @@ import SwiftData
 nonisolated extension WalkedBlockStore {
     /// A history pass stopped by `shouldCommit` between pages.
     struct HistoryCancelled: Error {}
+
+    /// What a history pass writes on one fix once it has matched.
+    struct PendingWrite {
+        let id: UUID
+        let recordedAt: Date
+        /// Set `isMatched`.
+        let flips: Bool
+        /// Save this ride evidence (the fix's is unknown).
+        let ride: RideEvidence?
+        /// Inside a region this pass does not rebuild whole (matched
+        /// incrementally or by days): written only in the last save, with
+        /// that region's rows.
+        let isDeferred: Bool
+    }
 
     /// A stepped region's result.
     struct SteppedResult {
@@ -27,16 +42,13 @@ nonisolated extension WalkedBlockStore {
         /// nothing is written on it.
         let held: WalkedPointSnapshot?
         let scope: HistoryScope
-        /// Whether pages save as they go (more than one page).
-        let big: Bool
         /// Unknown fixes older than this are estimates (`WalkedEstimate`).
         let cutoff: Date
         /// Ride evidence found on fixes older than `cutoff`, for a day-scoped
         /// region's estimate (`scopedEstimate`).
         private(set) var found: [UUID: RideEvidence] = [:]
-        /// Unmatched fixes inside a region matched incrementally: flipped in
-        /// the last save, with that region's rows.
-        private(set) var deferred: [UUID] = []
+        /// The evidence and flips to write, in history order.
+        private(set) var writes: [PendingWrite] = []
         private var matchers: [Int: BlockMatcher.RegionMatcher] = [:]
         private var trackers: [Int: EstimateTracker] = [:]
         private let drives: Bool
@@ -48,14 +60,12 @@ nonisolated extension WalkedBlockStore {
             activity: VehicleActivity,
             held: WalkedPointSnapshot?,
             scope: HistoryScope,
-            big: Bool,
             cutoff: Date
         ) {
             self.stepped = stepped
             self.activity = activity
             self.held = held
             self.scope = scope
-            self.big = big
             self.cutoff = cutoff
             drives = stepped.contains { $0.0.driving != nil }
             for (store, step) in stepped {
@@ -79,11 +89,12 @@ nonisolated extension WalkedBlockStore {
             nextEnd = 1
         }
 
-        /// Stages a page's evidence and flips on `rows` and adds it to the
-        /// window. The evidence is the pass's (`BlockMatcher.evidence`): a
-        /// leg whose end is unknown and whose start the activity covers.
+        /// Notes a page's evidence and flips (`writes`) and adds it to the
+        /// window; `rows` are read, never changed. The evidence is the
+        /// pass's (`BlockMatcher.evidence`): a leg whose end is unknown and
+        /// whose start the activity covers.
         func read(_ rows: [WalkedPoint], _ snapshots: [WalkedPointSnapshot]) {
-            let incremental = stepped.filter { $0.1.kind == .incremental }.map(\.0.region.bounds)
+            let partial = stepped.filter { $0.1.kind != .rebuild || $0.1.days != nil }.map(\.0.region.bounds)
             for (index, row) in rows.enumerated() {
                 let fix = snapshots[index]
                 let previous = index > 0 ? snapshots[index - 1] : window.last
@@ -93,20 +104,18 @@ nonisolated extension WalkedBlockStore {
                     evidence = activity.rideKind(from: previous.recordedAt, to: fix.recordedAt) ?? .walking
                 }
                 let held = isHeld(fix)
-                if let evidence {
-                    if !held { row.ride = evidence }
-                    if fix.recordedAt < cutoff { found[fix.id] = evidence }
-                }
+                if let evidence, fix.recordedAt < cutoff { found[fix.id] = evidence }
                 for (id, tracker) in trackers where tracker.region.bounds.contains(fix.coordinate) {
                     trackers[id]?.see(fix, found: evidence != nil)
                 }
+                guard !held else { continue }
                 let withheld = scope.withheld.contains { $0.bounds.contains(fix.coordinate) }
-                guard !row.isMatched, !held, !withheld else { continue }
-                if incremental.contains(where: { $0.contains(fix.coordinate) }) {
-                    deferred.append(fix.id)
-                } else {
-                    row.isMatched = true
-                }
+                let flips = !row.isMatched && !withheld
+                guard flips || evidence != nil else { continue }
+                writes.append(PendingWrite(
+                    id: fix.id, recordedAt: fix.recordedAt, flips: flips, ride: evidence,
+                    isDeferred: partial.contains { $0.contains(fix.coordinate) }
+                ))
             }
             window += snapshots
         }

@@ -242,7 +242,9 @@ final class DrivingScalePerformanceTests: XCTestCase {
 
     /// The matcher's time on `fixes` in memory, split (#251 PR B2): walking
     /// alone, both modes, and the snaps alone (each fix once per mode).
-    private static func matcherSplit(_ fixes: [WalkedPointSnapshot], grid: StreetGrid) -> String {
+    private static func matcherSplit(_ generated: [WalkedPointSnapshot], grid: StreetGrid) -> String {
+        // History order, as the store reads it (the generator's trips can overlap in time).
+        let fixes = generated.sorted(by: WalkedPointSnapshot.sortsBefore)
         let clock = ContinuousClock()
         let region = Region.lancaster
         let walking = SegmentFilter.walking(in: region)
