@@ -24,14 +24,16 @@ struct DayScopedRebuildTests {
     /// The history with a walk in region 1 a day after it, as the newest fix (so no late fix is held).
     static func history(seed: UInt64) -> [WalkedPointSnapshot] {
         var rng = SplitMix(state: seed &* 31_337)
-        let history = X.history(&rng, days: 3, maxFixes: 90)
+        let history = X.withFeatures(X.history(&rng, days: 3, maxFixes: 40))
         let end = (history.last?.recordedAt.timeIntervalSince(F.baseDate) ?? 0) + 86_400
         return history + (0 ..< 4).map { D.fix(Double($0) * 14, 0, end + Double($0) * 10, .walking) }
     }
 
     /// protects=eng E3's day-scoped rebuild: after a late fix at every position of three seeded histories
-    /// (walks and drives in both regions crossing both zones' 4 a.m. boundaries, late-marked drive starts
-    /// with waits of 58 to 118 s, freeway runs, fixes between the regions), with marks saved and with
+    /// (generated walks, drives, freeway runs and other rides crossing both zones' 4 a.m. boundaries, then
+    /// `RebuildFixtures.withFeatures`: walking-marked drive starts with waits of 59, exactly 60 and 61 s and
+    /// automotive starts exactly 120 and 121 s after them, region 2 walks a piece gap of exactly 60 and of 61 s
+    /// apart, a fix between the regions), with marks saved and with
     /// CoreMotion answering, both regions' rows of both modes, day metres, match states (stamp, version,
     /// estimate), every fix's evidence and every matched flag equal those of the same delivery with both
     /// regions rebuilt whole (and, with marks saved, those of one pass over the whole history), and so do

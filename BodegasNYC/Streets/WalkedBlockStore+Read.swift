@@ -135,28 +135,16 @@ nonisolated extension WalkedBlockStore {
         return ordered(rows)
     }
 
-    /// `snapshots(in:context:)` as of `scope`'s plan: without the fixes
-    /// delivered since (`HistoryScope.unmatchedAtPlan`).
-    static func snapshots(
-        in span: TimeSpan, asOf scope: HistoryScope, context: ModelContext
-    ) throws -> [WalkedPointSnapshot] {
-        let start = span.start, end = span.end
-        let rows = try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate {
-            $0.recordedAt >= start && $0.recordedAt <= end
+    /// How many fixes recorded up to `end` are unmatched (`HistoryScope.unmatchedCount`).
+    static func unmatchedCount(through end: Date, in context: ModelContext) throws -> Int {
+        try context.fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate {
+            $0.isMatched == false && $0.recordedAt <= end
         }))
-        return ordered(rows.filter { $0.isMatched || scope.unmatchedAtPlan.contains($0.id) })
     }
 
-    /// The ids of every unmatched fix, read a page at a time.
-    static func unmatchedIDs(_ container: ModelContainer, pageSize: Int) throws -> Set<UUID> {
-        var ids = Set<UUID>()
-        let everything = TimeSpan(start: .distantPast, end: .distantFuture)
-        let context = { makeContext(container) }
-        try readPages(everything, pageSize: pageSize, unmatchedOnly: true, context: context) { rows, _, _ in
-            ids.formUnion(rows.map(\.id))
-        }
-        return ids
-    }
+    /// A history pass found fixes saved into its span while it ran
+    /// (`HistoryScope.unmatchedCount`): plan it again.
+    struct HistoryChanged: Error {}
 
     /// The span `core` with read context around it: at least
     /// `BlockMatcher.dwellMaxFixes` fixes before it (each leg's start and

@@ -84,11 +84,13 @@ nonisolated final class WalkedBlockStore {
     /// The days of each rebuild of some days saved so far (#251 PR B2, tests).
     private(set) var scopedRebuilds: [Set<WalkedDayKey>] = []
     /// Each day-scoped save's size as counted before saving, kept or not:
-    /// new rows over every region and evidence-plus-flip writes (#251 PR
-    /// B2, tests: the fallback past one chunk or one page).
-    private(set) var scopedSaveSizes: [(inserts: Int, writes: Int)] = []
+    /// this region's new rows and evidence-plus-flip writes, and the last
+    /// save's over every region (#251 PR B2, tests: the save bound).
+    private(set) var scopedSaveSizes: [[Int]] = []
 
-    func noteScopedSave(inserts: Int, writes: Int) { scopedSaveSizes.append((inserts, writes)) }
+    func noteScopedSave(inserts: Int, writes: Int, totalInserts: Int, totalWrites: Int) {
+        scopedSaveSizes.append([inserts, writes, totalInserts, totalWrites])
+    }
     /// `RegionBlock` rows fetched so far (for tests: an incremental pass
     /// fetches only the rows of the blocks it touches).
     private(set) var blockRowsFetched = 0

@@ -39,6 +39,11 @@ actor BlockMatchingActor {
         /// A history pass has read page n of history (from 1), before it
         /// matches it; nothing is written yet (tests deliver fixes here).
         case historyRead(Int)
+        /// Planning has read the late fixes and not yet the rest (tests).
+        case planning
+        /// A history pass has read and matched everything and is about to
+        /// count the unmatched fixes again (`HistoryScope.unmatchedCount`).
+        case historyRecount
         /// A pass has staged its writes; its generation check comes next.
         case beforeCheck
         /// A pass passed its check; its `save()` comes next.
@@ -158,11 +163,10 @@ actor BlockMatchingActor {
     /// `regionID` (#251 PR B2, tests).
     func scopedRebuilds(regionID: Int) -> [Set<WalkedDayKey>] { stores[regionID]?.scopedRebuilds ?? [] }
 
-    /// Each day-scoped save's new rows and evidence-plus-flip writes in
-    /// `regionID`, as counted before saving (tests).
-    func scopedSaveSizes(regionID: Int) -> [[Int]] {
-        (stores[regionID]?.scopedSaveSizes ?? []).map { [$0.inserts, $0.writes] }
-    }
+    /// Each day-scoped save's sizes in `regionID`, as counted before
+    /// saving: [region's new rows, region's writes, last save's new rows,
+    /// last save's writes] (tests).
+    func scopedSaveSizes(regionID: Int) -> [[Int]] { stores[regionID]?.scopedSaveSizes ?? [] }
 
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.
@@ -273,20 +277,33 @@ actor BlockMatchingActor {
         let (others, withheld) = regionsWithWork()
         let stores = [display] + others
         do {
-            var plan = try WalkedBlockStore.plan(for: stores, withheld: withheld)
+            var plan = try WalkedBlockStore.plan(for: stores, withheld: withheld, seam: willCommit)
             if let backfill = plan, backfill.kind == .backfill {
                 do {
                     guard try await run(backfill, on: stores, generation: startGeneration) else { return .cancelled }
                 } catch {
                     WalkRecorder.logger.error("backfill: \(error.localizedDescription, privacy: .public)")
                 }
-                plan = try WalkedBlockStore.plan(for: stores, withheld: withheld, allowsBackfill: false)
+                plan = try WalkedBlockStore.plan(
+                    for: stores, withheld: withheld, allowsBackfill: false, seam: willCommit
+                )
             }
-            guard let plan else {
-                return .updated(try display.summary(), display.grid)
+            // A history pass that finds fixes saved into its span while it ran is planned again (#251 PR B2);
+            // after three tries the fixes wait for the next pass, and nothing of this one is saved.
+            for _ in 0 ..< 3 {
+                guard let current = plan else {
+                    return .updated(try display.summary(), display.grid)
+                }
+                do {
+                    let saved = try await run(current, on: stores, generation: startGeneration)
+                    return saved ? .updated(try display.summary(), display.grid) : .cancelled
+                } catch is WalkedBlockStore.HistoryChanged {
+                    plan = try WalkedBlockStore.plan(
+                        for: stores, withheld: withheld, allowsBackfill: false, seam: willCommit
+                    )
+                }
             }
-            let saved = try await run(plan, on: stores, generation: startGeneration)
-            return saved ? .updated(try display.summary(), display.grid) : .cancelled
+            return .updated(try display.summary(), display.grid)
         } catch {
             // A history pass that failed after saving pages (#251 PR B2) can
             // leave a region with no state and no unmatched fix: scan again,

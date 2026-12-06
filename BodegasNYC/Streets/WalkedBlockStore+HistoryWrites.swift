@@ -37,30 +37,15 @@ nonisolated extension WalkedBlockStore {
     ) throws -> Bool {
         let context = plan.context
         let results = stream.finish()
-        // Day-scoped regions save in the pass's one save, with every evidence and flip of the pass: more new
-        // rows than one chunk, or more evidence and flips than one page, rebuild them whole instead.
-        var scoped: [WalkedBlockStore] = []
-        var inserts = 0
-        for result in results {
-            guard result.step.kind == .rebuild, let days = result.step.days else { continue }
-            scoped.append(result.store)
-            inserts += try result.store.modes.reduce(0) {
-                $0 + (try result.store.scopedInserts(result.result[$1], days: days, mode: $1, in: context))
-            }
-        }
-        if let bound = scoped.first {
-            for store in scoped { store.noteScopedSave(inserts: inserts, writes: stream.writes.count) }
-            if inserts > bound.rebuildChunkSize || stream.writes.count > bound.historyPageSize {
-                throw ScopeTooLarge(regionIDs: scoped.map(\.region.id))
-            }
-        }
+        try checkSaveBound(results, writes: stream.writes, in: context)
         guard let first = results.first?.store else {
             return try finishSave(stream.writes, [], plan, seam, shouldCommit)
         }
         let whole = results.filter { $0.step.kind == .rebuild && $0.step.days == nil }
         let chunking = whole.filter { $0.store.rowCount($0.result) > $0.store.rebuildChunkSize }
         let early = stream.writes.filter { !$0.isDeferred }
-        let paged = !whole.isEmpty && early.count > first.historyPageSize
+        // With a region rebuilt whole, more writes than a page go by page, all but the deferred ones.
+        let paged = !whole.isEmpty && stream.writes.count > first.historyPageSize
         if paged || !chunking.isEmpty {
             for result in whole {
                 if let state = try result.store.fetchState(context) { context.delete(state) }
@@ -93,6 +78,69 @@ nonisolated extension WalkedBlockStore {
         WalkedPassProfile.mark("write: rows staged")
         let last = paged ? stream.writes.filter(\.isDeferred) : stream.writes
         return try finishSave(last, staged, plan, seam, shouldCommit)
+    }
+
+    /// One day-scoped region's share of a last save.
+    private struct ScopedSize {
+        let store: WalkedBlockStore
+        let inserts: Int
+        let writes: Int
+        /// Its bit in `PendingWrite.regions`.
+        let bit: UInt8
+    }
+
+    /// The bound on the last save of a pass with day-scoped regions (QA
+    /// rounds 1 to 3): their new rows over every such region at most one
+    /// chunk, and the evidence and flips that save carries at most one page
+    /// (writes of regions rebuilt whole are saved by page beforehand when
+    /// there are more than a page of them, and then not counted). Over
+    /// either, the day-scoped regions with the most to write rebuild whole
+    /// instead, largest first, until the rest fit (`ScopeTooLarge`).
+    private static func checkSaveBound(
+        _ results: [SteppedResult], writes: [PendingWrite], in context: ModelContext
+    ) throws {
+        // Results are in the stepped order `PendingWrite.regions` numbers.
+        var scoped: [ScopedSize] = []
+        for (index, result) in results.enumerated() {
+            guard result.step.kind == .rebuild, let days = result.step.days else { continue }
+            let inserts = try result.store.modes.reduce(0) {
+                $0 + (try result.store.scopedInserts(result.result[$1], days: days, mode: $1, in: context))
+            }
+            let bit: UInt8 = index < 8 ? 1 << UInt8(index) : 0
+            let own = writes.filter { $0.regions & bit != 0 }.count
+            scoped.append(ScopedSize(store: result.store, inserts: inserts, writes: own, bit: bit))
+        }
+        guard let bound = scoped.first?.store else { return }
+        let chunk = bound.rebuildChunkSize, page = bound.historyPageSize
+        let incremental = results.indices.filter { results[$0].step.kind == .incremental && $0 < 8 }
+            .reduce(UInt8(0)) { $0 | 1 << UInt8($1) }
+        let wholeAtFirst = results.contains { $0.step.kind == .rebuild && $0.step.days == nil }
+        /// The last save's new rows and writes with `kept` day-scoped and the rest of `scoped` whole.
+        func lastSave(_ kept: [ScopedSize]) -> (Int, Int) {
+            let partial = kept.reduce(incremental) { $0 | $1.bit }
+            let deferred = writes.filter { $0.regions & partial != 0 }.count
+            let anyWhole = wholeAtFirst || kept.count < scoped.count
+            let paged = anyWhole && writes.count > page
+            return (kept.reduce(0) { $0 + $1.inserts }, paged ? deferred : writes.count)
+        }
+        let (inserts, total) = lastSave(scoped)
+        for entry in scoped {
+            entry.store.noteScopedSave(
+                inserts: entry.inserts, writes: entry.writes, totalInserts: inserts, totalWrites: total
+            )
+        }
+        guard inserts > chunk || total > page else { return }
+        var kept = scoped.sorted {
+            Double($0.inserts) / Double(chunk) + Double($0.writes) / Double(page)
+                > Double($1.inserts) / Double(chunk) + Double($1.writes) / Double(page)
+        }
+        var whole: [Int] = []
+        while !kept.isEmpty {
+            let (rows, saved) = lastSave(kept)
+            if rows <= chunk, saved <= page { break }
+            whole.append(kept.removeFirst().store.region.id)
+        }
+        throw ScopeTooLarge(regionIDs: whole)
     }
 
     /// Stages `writes` in the plan's context and makes the pass's last save.
@@ -208,7 +256,7 @@ nonisolated extension WalkedBlockStore {
         let lookBack = start.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds)
         let readStart = try time(ofFix: 1, before: lookBack, in: context) ?? lookBack
         let readEnd = min(span.end, try time(ofFixAfter: end, in: context) ?? end)
-        let fixes = try snapshots(in: TimeSpan(start: readStart, end: readEnd), asOf: scope, context: context)
+        let fixes = try snapshots(in: TimeSpan(start: readStart, end: readEnd), context: context)
         var added: [Int: Set<WalkedDayKey>] = [:]
         for index in fixes.indices.dropFirst() {
             let fix = fixes[index], previous = fixes[index - 1]

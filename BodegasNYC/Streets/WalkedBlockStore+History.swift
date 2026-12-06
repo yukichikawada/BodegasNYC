@@ -22,16 +22,18 @@ nonisolated extension WalkedBlockStore {
         var withheld: [Region]
         /// The late fixes, in history order (they are read and flipped).
         var late: [WalkedPointSnapshot] = []
-        /// Every fix unmatched when the pass was planned (#251 PR B2, QA
-        /// round 2). The pass reads history as of its plan: a matched fix
-        /// was there (nothing else flips while a pass runs), an unmatched
-        /// one only if it is here. A fix delivered while the pass runs is
-        /// not read, so it neither shapes a leg nor gets flipped; the next
-        /// pass matches it.
-        var unmatchedAtPlan: Set<UUID> = []
-        /// Oldest to newest fix at plan time; `nil` for an empty history.
-        /// Fixes recorded after it are left for the next pass.
+        /// Oldest to newest fix when planning began; `nil` for an empty
+        /// history. Fixes recorded after it are left for the next pass.
         var span: TimeSpan?
+        /// How many fixes up to `span.end` were unmatched when planning
+        /// began (#251 PR B2, QA rounds 2 and 3). Nothing flips a fix while
+        /// a pass runs, so the count changes only when a fix is saved into
+        /// the planned span meanwhile (a deferred delivery, an import). The
+        /// pass counts again once it has read and matched everything, before
+        /// it writes anything; if the count moved it is planned again
+        /// (`HistoryChanged`), so no fix the plan did not know shapes a leg
+        /// or is flipped.
+        var unmatchedCount = 0
     }
 
     /// The history pass over `stores` (see the file header): `rebuilding`
@@ -44,9 +46,8 @@ nonisolated extension WalkedBlockStore {
         scope: HistoryScope,
         in context: ModelContext
     ) throws -> Plan {
-        let span = try historySpan(in: context)
+        let span = scope.span
         let late = scope.late, predecessor = scope.predecessor
-        let unmatched = try unmatchedIDs(stores[0].container, pageSize: stores[0].historyPageSize)
         let changed = try daysChanged(
             byLate: late, regions: stores.map(\.region).filter { !rebuilding.contains($0.id) }, in: context
         )
@@ -69,9 +70,7 @@ nonisolated extension WalkedBlockStore {
         }
         return Plan(
             kind: .rebuild, context: context, snapshots: [], unmatched: [], evidenceRows: [], steps: steps,
-            history: HistoryScope(
-                predecessor: predecessor, withheld: scope.withheld, late: late, unmatchedAtPlan: unmatched, span: span
-            )
+            history: scope
         )
     }
 
@@ -164,6 +163,12 @@ nonisolated extension WalkedBlockStore {
             stream.matchReady(final: true)
             WalkedPassProfile.mark("match")
         }
+        // Everything read and matched, nothing written: was a fix saved into the planned span meanwhile?
+        try seam(.historyRecount)
+        if let span = scope.span,
+           try unmatchedCount(through: span.end, in: makeContext(first.container)) != scope.unmatchedCount {
+            throw HistoryChanged()
+        }
         return try write(stream, plan: plan, spans: spans, seam: seam, shouldCommit: shouldCommit)
     }
 
@@ -180,7 +185,7 @@ nonisolated extension WalkedBlockStore {
         guard let span = scope.span, stores.contains(where: { $0.driving != nil }) else { return nil }
         let windowStart = span.end.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds)
         let before = try time(ofFix: 1, before: windowStart, in: context) ?? windowStart
-        let suffix = try snapshots(in: TimeSpan(start: before, end: span.end), asOf: scope, context: context)
+        let suffix = try snapshots(in: TimeSpan(start: before, end: span.end), context: context)
         // The new tail starts after the predecessor; a hold starts nowhere before it.
         let from = scope.predecessor.map { predecessor in
             suffix.firstIndex { WalkedPointSnapshot.sortsBefore(predecessor, $0) } ?? suffix.count

@@ -39,7 +39,7 @@ struct WindowedRebuildTests {
         var compared = 0
         for seed in Self.seeds {
             var rng = SplitMix(state: seed &* 7_919)
-            let history = X.history(&rng, maxFixes: 160)
+            let history = X.withFeatures(X.history(&rng, maxFixes: 130))
             for marked in [true, false] {
                 let points = marked ? history : D.marked(history, .unknown)
                 let activity = marked ? VehicleActivity.unavailable : X.activity(for: history)
@@ -79,7 +79,7 @@ struct WindowedRebuildTests {
     /// A4) and every leg is formed.
     private static func settledHistory(seed: UInt64) -> [WalkedPointSnapshot] {
         var rng = SplitMix(state: seed &* 7_919)
-        let history = X.history(&rng, maxFixes: 300)
+        let history = X.withFeatures(X.history(&rng, maxFixes: 270))
         let end = (history.last?.recordedAt.timeIntervalSince(F.baseDate) ?? 0) + 86_400
         return history + (0 ..< 5).map { D.fix(Double($0) * 14, 0, end + Double($0) * 10, .walking) }
     }

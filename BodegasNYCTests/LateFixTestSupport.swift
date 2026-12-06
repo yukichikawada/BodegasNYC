@@ -63,9 +63,15 @@ enum LateFixRuns {
         var differences: [String] = []
         var scoped: [Set<WalkedDayKey>] = []
         var whole = 0
-        /// Each day-scoped save's size as counted, kept or not: [new rows over every region, evidence and
-        /// flip writes].
-        var sizes: [[Int]] = []
+        /// Each day-scoped save's sizes as counted, kept or not, by region: [the region's new rows, its
+        /// writes, the last save's new rows, its writes].
+        var sizes: [Int: [[Int]]] = [:]
+        /// Day-scoped and whole rebuilds of the late pass, by region.
+        var scopedIn: [Int: Int] = [:]
+        var wholeIn: [Int: Int] = [:]
+
+        /// The last save's [new rows, writes] as the first count saw them.
+        var lastSave: [Int]? { sizes.values.compactMap(\.first).first.map { [$0[2], $0[3]] } }
     }
 
     /// `fixes` without the one at `late`, matched with `before`; then that fix, matched with `after` as a late
@@ -73,7 +79,7 @@ enum LateFixRuns {
     static func compare(
         _ fixes: [WalkedPointSnapshot], late: Int, before: VehicleActivity, after: VehicleActivity,
         onePass: X.Saved? = nil, pageSize: Int = WalkedBlockStore.pageSize,
-        chunkSize: Int = WalkedBlockStore.rebuildChunkSize, latePageSize: Int? = nil
+        chunkSize: Int = WalkedBlockStore.rebuildChunkSize, latePageSize: Int? = nil, lateNorthStamp: UInt32 = 2
     ) async throws -> Outcome {
         var early = fixes
         let fix = early.remove(at: late)
@@ -82,7 +88,9 @@ enum LateFixRuns {
         try D.seed(early, in: container.mainContext)
         let first = X.actor(container, activity: before, pageSize: pageSize)
         _ = await first.catchUp()
-        let actor = X.actor(container, activity: after, pageSize: latePageSize ?? pageSize, chunkSize: chunkSize)
+        let actor = X.actor(
+            container, northStamp: lateNorthStamp, activity: after, pageSize: latePageSize ?? pageSize, chunkSize: chunkSize
+        )
         _ = await actor.summary(regionID: 2) // Loaded as a running app has it, so the late pass mirrors into it.
         _ = await actor.history(regionID: 2)
         _ = await actor.drivenHistories(showing: 2)
@@ -100,11 +108,15 @@ enum LateFixRuns {
         try D.seed([fix], in: reference.mainContext)
         try reference.mainContext.delete(model: RegionMatchState.self)
         try reference.mainContext.save()
-        _ = await X.actor(reference, activity: after, pageSize: pageSize).catchUp()
-        let (expected, _) = await read(X.actor(reference, activity: after, pageSize: pageSize))
+        _ = await X.actor(reference, northStamp: lateNorthStamp, activity: after, pageSize: pageSize).catchUp()
+        let (expected, _) = await read(X.actor(reference, northStamp: lateNorthStamp, activity: after, pageSize: pageSize))
 
-        let sizes = await actor.scopedSaveSizes(regionID: 2) + actor.scopedSaveSizes(regionID: 1)
-        var outcome = Outcome(scoped: scoped, whole: whole, sizes: sizes)
+        var outcome = Outcome(scoped: scoped, whole: whole)
+        for id in [1, 2] {
+            outcome.sizes[id] = await actor.scopedSaveSizes(regionID: id)
+            outcome.scopedIn[id] = await actor.scopedRebuilds(regionID: id).count
+            outcome.wholeIn[id] = await actor.rebuildCount(regionID: id) - (outcome.scopedIn[id] ?? 0)
+        }
         outcome.differences = saved.differences(from: try X.saved(reference)).map { "vs whole rebuild: " + $0 }
             + (onePass.map { saved.differences(from: $0).map { "vs one pass: " + $0 } } ?? [])
         if live.summary != expected.summary { outcome.differences.append("summary") }

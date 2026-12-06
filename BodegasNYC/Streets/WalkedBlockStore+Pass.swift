@@ -115,22 +115,48 @@ nonisolated extension WalkedBlockStore {
     static func plan(
         for stores: [WalkedBlockStore],
         withheld: [Region] = [],
-        allowsBackfill: Bool = true
+        allowsBackfill: Bool = true,
+        seam: (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
     ) throws -> Plan? {
         guard let first = stores.first else { return nil }
         for store in stores {
             try store.copyLegacyRowsIfNeeded()
         }
         let context = makeContext(first.container)
+        // Before anything else is read (HistoryScope.unmatchedCount): what a history pass checks against.
+        let span = try historySpan(in: context)
+        let unmatched = try span.map { try unmatchedCount(through: $0.end, in: context) } ?? 0
         let states = try stateSteps(stores, in: context, allowsBackfill: allowsBackfill)
         if !states.backfills.isEmpty {
             return try first.backfillPlan(context, steps: states.backfills)
         }
         let predecessor = try newestMatched(in: context)
-        let late = try lateFixes(behind: predecessor, withheld: withheld, in: context)
+        var late = try lateFixes(behind: predecessor, withheld: withheld, in: context)
+        try seam(.planning)
         if states.rebuilds.isEmpty, late.isEmpty {
             let new = try newFixes(first, predecessor: predecessor, withheld: withheld, in: context)
-            guard !new.flipped.isEmpty, let oldestNew = new.ordered.first else { return nil }
+            // A late fix saved since the read above makes this a history pass after all.
+            late = new.late
+            if late.isEmpty {
+                return try incrementalPlan(new, stores: stores, in: context)
+            }
+        }
+        return try historyPlan(
+            stores, rebuilding: states.rebuilds,
+            scope: HistoryScope(
+                predecessor: predecessor, withheld: withheld, late: late, span: span, unmatchedCount: unmatched
+            ),
+            in: context
+        )
+    }
+
+    /// The incremental pass over `new`, the unmatched fixes after the
+    /// predecessor, or `nil` when there are none.
+    private static func incrementalPlan(
+        _ new: NewFixes, stores: [WalkedBlockStore], in context: ModelContext
+    ) throws -> Plan? {
+        guard let first = stores.first, !new.flipped.isEmpty, let oldestNew = new.ordered.first else { return nil }
+        do {
             let newIDs = Set(new.ordered.map(\.id))
             let lookBack = try new.predecessor.map {
                 try first.lookBack(context, before: oldestNew, newest: $0, excluding: newIDs)
@@ -148,10 +174,6 @@ nonisolated extension WalkedBlockStore {
                 holdableFrom: firstNew
             )
         }
-        return try historyPlan(
-            stores, rebuilding: states.rebuilds,
-            scope: HistoryScope(predecessor: predecessor, withheld: withheld, late: late), in: context
-        )
     }
 
     /// The newest matched fix: an incremental pass's predecessor.

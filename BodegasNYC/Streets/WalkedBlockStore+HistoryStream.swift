@@ -18,6 +18,9 @@ nonisolated extension WalkedBlockStore {
     struct PendingWrite {
         let id: UUID
         let recordedAt: Date
+        /// Bit i set when the i-th stepped region's bounds hold the fix (one
+        /// byte: a whole rebuild holds a write per fix of history).
+        let regions: UInt8
         /// Set `isMatched`.
         let flips: Bool
         /// Save this ride evidence (the fix's is unknown).
@@ -52,6 +55,8 @@ nonisolated extension WalkedBlockStore {
         private var matchers: [Int: BlockMatcher.RegionMatcher] = [:]
         private var trackers: [Int: EstimateTracker] = [:]
         private let drives: Bool
+        /// Each day-scoped region's days as intervals in its zone.
+        private var dayIntervals: [Int: [DateInterval]] = [:]
         private var window: [WalkedPointSnapshot] = []
         private var nextEnd = 1
 
@@ -76,6 +81,9 @@ nonisolated extension WalkedBlockStore {
                 if step.kind == .rebuild, step.days == nil {
                     trackers[store.region.id] = EstimateTracker(region: store.region, cutoff: cutoff)
                 }
+                if let days = step.days {
+                    dayIntervals[store.region.id] = days.map { $0.interval(in: store.region.timeZone) }
+                }
             }
         }
 
@@ -93,12 +101,7 @@ nonisolated extension WalkedBlockStore {
         /// window; `rows` are read, never changed. The evidence is the
         /// pass's (`BlockMatcher.evidence`): a leg whose end is unknown and
         /// whose start the activity covers.
-        func read(_ allRows: [WalkedPoint], _ allSnapshots: [WalkedPointSnapshot]) {
-            // As of the plan: a fix delivered since is not read (`HistoryScope.unmatchedAtPlan`).
-            let known = allRows.indices.filter {
-                allRows[$0].isMatched || scope.unmatchedAtPlan.contains(allRows[$0].id)
-            }
-            let rows = known.map { allRows[$0] }, snapshots = known.map { allSnapshots[$0] }
+        func read(_ rows: [WalkedPoint], _ snapshots: [WalkedPointSnapshot]) {
             let partial = stepped.filter { $0.1.kind != .rebuild || $0.1.days != nil }.map(\.0.region.bounds)
             for (index, row) in rows.enumerated() {
                 let fix = snapshots[index]
@@ -115,14 +118,42 @@ nonisolated extension WalkedBlockStore {
                 }
                 guard !held else { continue }
                 let withheld = scope.withheld.contains { $0.bounds.contains(fix.coordinate) }
-                let flips = !row.isMatched && !withheld
+                let flips = !row.isMatched && !withheld && settles(fix)
                 guard flips || evidence != nil else { continue }
                 writes.append(PendingWrite(
-                    id: fix.id, recordedAt: fix.recordedAt, flips: flips, ride: evidence,
+                    id: fix.id, recordedAt: fix.recordedAt, regions: regionBits(fix), flips: flips, ride: evidence,
                     isDeferred: partial.contains { $0.contains(fix.coordinate) }
                 ))
             }
             window += snapshots
+        }
+
+        /// `PendingWrite.regions` for `fix`.
+        private func regionBits(_ fix: WalkedPointSnapshot) -> UInt8 {
+            var bits: UInt8 = 0
+            for (index, entry) in stepped.prefix(8).enumerated() where entry.0.region.bounds.contains(fix.coordinate) {
+                bits |= 1 << UInt8(index)
+            }
+            return bits
+        }
+
+        /// Whether the pass forms or settles the leg ending at `fix`, so it
+        /// may flip it (QA round 3): a region rebuilt whole forms every leg;
+        /// a region matched incrementally or by days forms only the legs its
+        /// step includes (after the predecessor, or ending in its days); a
+        /// fix in no stepped region ends no leg any region counts. A fix
+        /// inside a stepped region whose step does not include it stays
+        /// unmatched for a pass that does.
+        private func settles(_ fix: WalkedPointSnapshot) -> Bool {
+            let holding = stepped.filter { $0.0.region.bounds.contains(fix.coordinate) }
+            return holding.allSatisfy { store, step in
+                if step.kind == .rebuild, step.days == nil { return true }
+                if step.kind == .incremental {
+                    return scope.predecessor.map { WalkedPointSnapshot.sortsBefore($0, fix) } ?? true
+                }
+                let intervals = dayIntervals[store.region.id] ?? []
+                return intervals.contains { $0.start <= fix.recordedAt && fix.recordedAt < $0.end }
+            }
         }
 
         /// Forms the window's legs whose look-ahead is read (all of them

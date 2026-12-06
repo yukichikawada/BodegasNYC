@@ -102,42 +102,57 @@ struct DayScopedEvidenceTests {
         #expect(after > before, "next day's metres \(before) -> \(after)")
     }
 
-    /// protects=the bound on a day-scoped pass's one save (#251 PR B2, QA rounds 1 and 2): the save stays
-    /// day-scoped and atomic while its new rows over every region are at most one chunk (`rebuildChunkSize`) and
-    /// its evidence and flip writes at most one page (`historyPageSize`); one row or one write more and the pass
-    /// rebuilds those regions whole instead (paged and chunked); each of the four outcomes equals the same
-    /// delivery rebuilt whole; fails_when=the count leaves out a region, evidence or flips, counts updates or
-    /// deletes, the fallback keeps the day-scoped rows, or the rebuild after it differs; no_claim=the bounds are
-    /// exercised at sizes set to the pass's own counts (N and N - 1, found by a first run), not at the shipped
-    /// 2,000 and 5,000; Motion & Fitness appearing at the late fix makes the new rows and the evidence.
-    @Test func aDayScopedSaveOverOneChunkOrOnePageFallsBackToAWholeRebuild() async throws {
+    /// protects=the bound on a day-scoped pass's last save (#251 PR B2, QA rounds 1 to 3): it stays day-scoped
+    /// and atomic while its new rows over every day-scoped region are at most one chunk (`rebuildChunkSize`) and
+    /// the evidence and flips it carries at most one page (`historyPageSize`); one row or one write more and
+    /// the pass rebuilds whole only the regions it must, largest first: here region 2 (Los Angeles) while
+    /// region 1 (New York) stays day-scoped; and writes of a region the same pass rebuilds whole, saved by page,
+    /// do not count against the last save; each outcome equals the same delivery rebuilt whole;
+    /// fails_when=the count leaves out a region, evidence or flips, counts updates, deletes or page-saved
+    /// writes, a region under the bound is rebuilt whole with the one over it, the fallback keeps day-scoped
+    /// rows, or the rebuild after it differs; no_claim=the bounds are exercised at sizes set from the pass's
+    /// own counts (found by a first run), not at the shipped 2,000 and 5,000; Motion & Fitness appearing at
+    /// the late fix makes the new rows and the evidence in both regions.
+    @Test func theLastSaveIsBoundedAndOnlyTheRegionsOverItRebuildWhole() async throws {
         let history = DayScopedRebuildTests.history(seed: 1)
         let fixes = D.marked(history, .unknown)
         let answers = X.activity(for: history)
         let late = fixes.count / 2
-        func run(chunk: Int, page: Int) async throws -> LateFixRuns.Outcome {
+        func run(chunk: Int, page: Int, stamp: UInt32 = 2) async throws -> LateFixRuns.Outcome {
             try await LateFixRuns.compare(
-                fixes, late: late, before: .unavailable, after: answers, chunkSize: chunk, latePageSize: page
+                fixes, late: late, before: .unavailable, after: answers, chunkSize: chunk, latePageSize: page,
+                lateNorthStamp: stamp
             )
         }
         let probe = try await run(chunk: 100_000, page: 100_000)
-        let size = try #require(probe.sizes.first)
-        let (inserts, writes) = (size[0], size[1])
-        #expect(inserts >= 2 && writes >= 2 && probe.whole == 0 && !probe.scoped.isEmpty, "\(probe.sizes) \(probe.whole)")
+        let last = try #require(probe.lastSave)
+        let north = try #require(probe.sizes[2]?.first), south = try #require(probe.sizes[1]?.first)
+        let (inserts, writes) = (last[0], last[1])
+        #expect(probe.scopedIn[1] == 1 && probe.scopedIn[2] == 1 && probe.whole == 0, "both regions day-scoped")
+        #expect(north[0] > south[0] && north[1] > south[1] && south[0] + south[1] > 0, "\(probe.sizes)")
         var lines: [String] = []
-        for (name, chunk, page, scoped) in [
-            ("rows at the bound", inserts, 100_000, true), ("rows over it", inserts - 1, 100_000, false),
-            ("writes at the bound", 100_000, writes, true), ("writes over it", 100_000, writes - 1, false)
+        // At and over each bound; over it, region 2 (more to write) goes whole and region 1 stays day-scoped.
+        for (name, chunk, page, over) in [
+            ("rows at the bound", inserts, 100_000, false), ("rows over it", inserts - 1, 100_000, true),
+            ("writes at the bound", 100_000, writes, false), ("writes over it", 100_000, writes - 1, true)
         ] {
             let outcome = try await run(chunk: chunk, page: page)
             #expect(outcome.differences.isEmpty, "\(name): \(outcome.differences)")
-            if scoped {
-                #expect(outcome.whole == 0 && outcome.scoped.count == probe.scoped.count, "\(name): stays day-scoped")
-            } else {
-                #expect(outcome.whole >= 1 && outcome.scoped.count < probe.scoped.count, "\(name): rebuilds whole")
-            }
-            lines.append("\(name): scoped \(outcome.scoped.count), whole \(outcome.whole)")
+            #expect(outcome.scopedIn[1] == 1, "\(name): region 1 stays day-scoped")
+            #expect(outcome.scopedIn[2] == (over ? 0 : 1) && outcome.wholeIn[2] == (over ? 1 : 0), "\(name): region 2")
+            lines.append("\(name): region 2 \(over ? "whole" : "day-scoped")")
         }
-        print("B2 day-scoped bound: \(inserts) new rows, \(writes) writes; " + lines.joined(separator: "; "))
+        // Region 2 rebuilt whole in the same pass (stamp bump), its evidence saved by page: region 1's
+        // day-scoped save carries only its own writes, under a page that all the pass's writes exceed.
+        let bump = try await run(chunk: 100_000, page: 100_000, stamp: 3)
+        let ownWrites = try #require(bump.sizes[1]?.first?[1])
+        let allWrites = try #require(bump.lastSave?[1])
+        #expect(bump.wholeIn[2] == 1 && bump.scopedIn[1] == 1 && allWrites > 2 * ownWrites, "\(bump.sizes)")
+        let paged = try await run(chunk: 100_000, page: ownWrites, stamp: 3)
+        #expect(paged.differences.isEmpty, "\(paged.differences)")
+        #expect(paged.scopedIn[1] == 1 && paged.wholeIn[2] == 1, "region 1 stays day-scoped beside region 2's paged rebuild")
+        lines.append("stamp bump: region 1 day-scoped at a page of \(ownWrites) (all writes \(allWrites))")
+        print("B2 day-scoped bound: \(inserts) new rows, \(writes) writes (region 2 \(north), region 1 \(south)); "
+            + lines.joined(separator: "; "))
     }
 }

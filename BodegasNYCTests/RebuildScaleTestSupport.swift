@@ -122,6 +122,42 @@ enum RebuildFixtures {
         return out
     }
 
+    /// `history` followed, an hour after its last fix, by pieces every seed must hold (QA round 3), each
+    /// 10 minutes apart: drives in region 2 whose walking-marked fast start (15 m/s) is followed, before the
+    /// first automotive leg, by a wait of 59, exactly 60 and 61 s (the recovery's longest gap is 60 s);
+    /// drives whose automotive start comes exactly 120 s, and 121 s, after the fast start's end through
+    /// waits of at most 60 s (the recovery's window is 120 s); two walks in region 2 a piece gap of exactly
+    /// 60 s apart, and two 61 s apart; and a fix between the regions.
+    static func withFeatures(_ history: [WalkedPointSnapshot]) -> [WalkedPointSnapshot] {
+        var time = (history.last?.recordedAt.timeIntervalSince(F.baseDate) ?? 0) + 3_600
+        var out = history
+        func add(_ x: Double, _ y: Double, _ at: TimeInterval, _ ride: RideEvidence) { out.append(D.fix(x, y, at, ride)) }
+        func drive(waits: [TimeInterval]) {
+            add(0, 80, time, .walking)
+            add(30, 80, time + 2, .walking) // Fast (15 m/s), marked walking: recoverable.
+            var at = time + 2
+            for wait in waits {
+                at += wait
+                add(30, 80, at, .walking)
+            }
+            for step in 1 ... 4 { add(30 + Double(step) * 30, 80, at + Double(step) * 2, .automotive) }
+            time = at + 600
+        }
+        drive(waits: [59])
+        drive(waits: [60])
+        drive(waits: [61])
+        drive(waits: [60, 60]) // Automotive starts exactly 120 s after the fast leg's end.
+        drive(waits: [40, 40, 41]) // 121 s.
+        for gap: TimeInterval in [60, 61] {
+            for step in 0 ..< 5 { add(Double(step) * 14, 80, time + Double(step) * 10, .walking) }
+            time += 40 + gap
+            for step in 0 ..< 5 { add(100 + Double(step) * 14, 80, time + Double(step) * 10, .walking) }
+            time += 600
+        }
+        add(20, 45, time, .walking) // Between the regions.
+        return out
+    }
+
     /// CoreMotion as `history`'s marks would have answered (a ride of the mark's kind over each leg marked
     /// automotive, cycling or ride; walking elsewhere), over all of it.
     static func activity(for history: [WalkedPointSnapshot]) -> VehicleActivity {
