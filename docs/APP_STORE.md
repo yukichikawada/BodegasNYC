@@ -201,6 +201,58 @@ What else changes for 1.4.0 (#251 PR D):
   colours do not change. Optional: one Los Angeles frame (the blue, gold
   and striped map, or Your Blocks with its Freeways list), owner's call.
 
+**What's New for the release after 1.4.0** (#252, the San Francisco Bay
+Area; not in 1.4.0 unless the owner decides otherwise, so the version number
+is set when it is planned; pasted when its build is attached,
+`docs/RELEASE.md` step 8; 587 of 4000):
+
+> The Bay. Your Streets now counts in the San Francisco Bay Area: San Francisco, San Mateo, Santa Clara, Alameda and Contra Costa counties. As in Los Angeles County, it counts the streets you drive as well as the ones you walk. Walks draw in iron, drives in gold, and a street you've done both ways in stripes.
+>
+> Your Blocks shows The Bay, San Francisco and Castro Valley, each block walked or driven counted once, and a Freeways list: 101, 280, 880 and the rest, with the miles you've driven of each. Each direction counts.
+>
+> Walks you recorded in the Bay Area before this update count too.
+
+What else changes for that release (#252 PR C). The Description and the App
+Review notes below are the 1.4.0 text and stay as they are until then; on
+release day, make these changes to them:
+
+- **Description:** in the STREETS WALKED paragraph, the Los Angeles sentence
+  becomes "In Los Angeles County and the Bay Area it's called Your Streets,
+  and it counts the streets you drive too, freeways by route." Nothing else
+  changes; it stays "Made for New York", since the bodegas are.
+- **Promotional text:** unchanged (it is about the bodegas).
+- **Keywords:** unchanged, at 97 of 100. Adding "san francisco" or "bay
+  area" means dropping a borough; the owner's call, as with "los angeles".
+- **App Privacy:** unchanged. Bay Area walks and drives are recorded and
+  counted on the device like Los Angeles County's and are never sent to us.
+  The purpose strings are region-neutral ("in some places drive") and need
+  no change. The privacy policy does: its 1.4.0 text (branch
+  `release-1-4-0-privacy-policy`) says "In Los Angeles County" in two
+  places, the Your Streets sentence and the Motion sentence, and both
+  become "In Los Angeles County and the Bay Area"; the same branch's
+  `docs/index.md` says "(and, in Los Angeles County, driven)", which
+  becomes "(and, in Los Angeles County and the Bay Area, driven)". If the
+  Bay Area ships in 1.4.0, those changes go on that branch before it is
+  merged.
+- **App Review notes:** in the Location paragraph, "in Los Angeles County
+  the streets and freeways they drive" becomes "in Los Angeles County and
+  the San Francisco Bay Area the streets and freeways they drive", and the
+  simulator sentence becomes: "walk, or on a simulator play a GPX route
+  that moves along streets in New York City, Los Angeles County or the San
+  Francisco Bay Area (a single fixed location never fills in a block; the
+  built-in City Run and Freeway Drive are in Cupertino, which is inside the
+  Bay Area, so only their legs at walking pace count, as walks), then
+  reopen the app." The 1.4.0 text's "outside both, where nothing is counted
+  and Your Blocks says so" is no longer true once the Bay Area ships.
+- **Screenshots:** none need retaking; the six frames are New York City
+  screens, unchanged. Optional: one Bay Area frame, owner's call.
+- **Size:** the download grows by about 16 MB (`bay-area-streets.bin`,
+  15,958,807 bytes, bundled).
+
+If the owner ships the Bay Area in 1.4.0 instead, the three paragraphs
+above follow the 1.4.0 What's New text (its count becomes about 1,500 of
+4000), and the list above applies to 1.4.0.
+
 **Description** (4000 max; this one is about 1,880):
 
 > New York runs on bodegas, and the big map apps treat them as an afterthought: a pin, a wrong closing time, a photo of the awning. My Bodegas is a map of the city's corner stores built by the people who actually use them.

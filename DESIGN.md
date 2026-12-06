@@ -135,8 +135,8 @@ components:
     form: "52pt Liquid Glass circle for a symbol face; the text face a fixed-width glass capsule 52pt tall, as wide as its widest strings (NYC over <0.1%)"
     material: "system Liquid Glass (.glassEffect(.regular.interactive())); label-coloured foreground, no tint, no custom shadow, no outer container"
     text: ".caption2 semibold scope label over .footnote semibold monospacedDigit percentage, 2pt apart, centred; capped at .xxLarge with the large-content viewer (cap exception 2)"
-    scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle); in Los Angeles County AV with Lancaster's number while the map's centre is on Lancaster's streets (#249 DS1: Antelope Valley), else LA with the county's (#251 DS3.3); in the Bay Area SF or CV while the map's centre is on San Francisco's or Castro Valley's streets, else BAY (#252 DS3), each the blocks walked or driven, counted once; VoiceOver, the large-content viewer and Your Blocks say Lancaster or Los Angeles County in full; outside every region, the last active region's label"
-    streetsWalkedVoiceOver: "label Your Blocks (Streets Walked on the intro face; Your Streets in Los Angeles County, #251 DS2), hint \"Shows your block counts.\" in every region (the intro face keeps \"Explains how recording works.\"); value the full place, the percentage or counting, and Recording paused (\"Brooklyn, 3.2 percent\"); the large-content title the full place and state, never the short label (\"Brooklyn 3.2%\", \"Lancaster —\", \"Los Angeles County <0.1%\", \"New York City 3.2%, Recording paused\") (#249 DS4.6, #251 DS3.3)"
+    scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle); in Los Angeles County AV with Lancaster's number while the map's centre is on Lancaster's streets (#249 DS1: Antelope Valley), else LA with the county's (#251 DS3.3); in the Bay Area SF or CV while the map's centre is on San Francisco's or Castro Valley's streets, else BAY (#252 DS3), each the blocks walked or driven, counted once; VoiceOver, the large-content viewer and Your Blocks say Lancaster or Los Angeles County, San Francisco, Castro Valley or The Bay in full; outside every region, the last active region's label"
+    streetsWalkedVoiceOver: "label Your Blocks (Streets Walked on the intro face; Your Streets in Los Angeles County and the Bay Area, #251 DS2, #252 DS2), hint \"Shows your block counts.\" in every region (the intro face keeps \"Explains how recording works.\"); value the full place, the percentage or counting, and Recording paused (\"Brooklyn, 3.2 percent\"); the large-content title the full place and state, never the short label (\"Brooklyn 3.2%\", \"Lancaster —\", \"Los Angeles County <0.1%\", \"New York City 3.2%, Recording paused\") (#249 DS4.6, #251 DS3.3)"
     placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
     motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
     hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Rewind first for room, when the three-button stack would leave under 44pt below MapKit's controls (it stays open if it was; the card's close still closes it, #220 spec rule 2); Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
@@ -381,7 +381,9 @@ fragments in a data position, 1 to 4 words, no period, not Title Case, never sta
 **Copy follows the region's voice** (#251 design DS2, PR D): New York City's strings never change
 by a character; in Los Angeles County the feature is "Your Streets", the calendar "Walks and Drives",
 freeways "the 405", and a string driving would make untrue says walks and drives
-(`AppCopy.SoCal`, read through `AppCopy.voiced`). Besides PR C's names and lines: the recorder card's
+(`AppCopy.SoCal`, read through `AppCopy.voiced`). The Bay Area reads Los Angeles County's strings except
+where #252 DS2 chose its own (`AppCopy+Bay.swift`): the region is "The Bay", freeways are bare numbers
+("280"), and the empty state is "Walk or drive somewhere. Hella blocks to go." Besides PR C's names and lines: the recorder card's
 "Your Streets needs location set to Always. Your blocks stay.", the calendar's footer "A block counts
 once a day. Miles count walking and driving on streets and freeways, repeats included. Days start at
 4 a.m.", its estimate line "Some days are estimates. Rides may count as walks.", the failure lines
@@ -389,10 +391,12 @@ ending "Your history is still saved." (as the off-street line, DS3.7), "Finding 
 the day map's "Map of this day.", Import from "Adds walks and drives from a file." through "Your
 walks and drives are in." and "Your Streets isn't available right now.", and the menu hints. Walks-only
 surfaces (Rewind, Recap, Share a Walk, Progress and the bars) keep the walking words and say so. The
-permission purpose strings are one per app, so they are written true for both regions.
+permission purpose strings are one per app, so they are written true for every region; the Bay Area
+needed no change to them (#252).
 
 **Distance units follow the region of the fix** (#249 AC 14, DS4.5): blocks only when the location fix
-is in New York City; with the fix in Lancaster or outside every region, "Around the corner" under the
+is in New York City; with the fix anywhere else (Los Angeles County, the Bay Area, or outside every
+region), "Around the corner" under the
 same rule, otherwise miles in the same format ("0.2 miles"), and "Under 0.1 miles" ("Under 0.1 miles
 from you." in VoiceOver and the detail header) for a distance that rounds to "0 miles" without earning
 the corner. Never the map's region and never the pin's.
@@ -988,7 +992,8 @@ tint that opens the App Store page. VoiceOver: the map is one element, "Map of a
 valued "November 3 to November 9, 2026, 38 blocks, 6 new to them, 2.1 miles." plus "estimate" and
 "some blocks not shown" when they apply, with the place first outside New York City: the area walked ("Lancaster,
 November 3, 2026, ..." for a walk in Lancaster, "Los Angeles County, ..." for one elsewhere in the
-county or across both, #249 DS4.4, #251 PR C; the subtitle reads "Lancaster · Nov 3, 2026"), the
+county or across both, #249 DS4.4, #251 PR C; in the Bay Area "San Francisco" or "Castro Valley" for a
+walk only there, else "The Bay", #252 DS2.2; the subtitle reads "Lancaster · Nov 3, 2026"), the
 same place in the share text, the link's title and the picture's value; a version 2 link
 draws from its own region's street file, so a Lancaster walk shows on a phone that never walked
 there, and a region this version does not know reads as a newer link format (#249 A5); a held sheet posts a screen change so VoiceOver starts at
