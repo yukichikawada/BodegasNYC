@@ -21,11 +21,11 @@ struct DrivingRebuildTests {
     private typealias R = RegionFixtures
     private typealias F = StreetFixtures
 
-    /// Region 2: street 20 (x 0 to 100) and street 21 (x 100 to 400) along y = 80.
+    /// Region 2: street 20 (x 0 to 100) and street 21 (x 100 to 280) along y = 80 (the region ends at x 300).
     private static func northGrid(stamp: UInt32 = 2) -> StreetGrid {
         StreetGrid(datasetStamp: stamp, regionID: 2, segments: [
             F.segment(20, [(0, 80), (100, 80)], area: D.bothModes),
-            F.segment(21, [(100, 80), (400, 80)], area: D.bothModes)
+            F.segment(21, [(100, 80), (280, 80)], area: D.bothModes)
         ])
     }
 
@@ -45,7 +45,7 @@ struct DrivingRebuildTests {
     /// automotive over street 21.
     private static let lateStartDrive: [WalkedPointSnapshot] =
         D.drive(y: 80, from: 0, to: 90, spacing: 30, speed: 15, startTime: 0, ride: .walking)
-            + D.drive(y: 80, from: 120, to: 390, spacing: 30, speed: 15, startTime: 8)
+            + D.drive(y: 80, from: 120, to: 270, spacing: 30, speed: 15, startTime: 8)
 
     private static func matched(_ container: ModelContainer) throws -> [UUID: Bool] {
         Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>()).map { ($0.id, $0.isMatched) })
@@ -93,8 +93,8 @@ struct DrivingRebuildTests {
     /// A history in region 2 with a walk and a drive on two days: rows of both modes.
     private static let history: [WalkedPointSnapshot] =
         D.drive(y: 80, from: 0, to: 100, spacing: 10, speed: 1.4, startTime: 0, ride: .walking)
-            + D.drive(y: 80, from: 0, to: 390, spacing: 30, speed: 15, startTime: 2_000)
-            + D.drive(y: 80, from: 390, to: 0, spacing: 30, speed: 15, startTime: 86_400)
+            + D.drive(y: 80, from: 0, to: 270, spacing: 30, speed: 15, startTime: 2_000)
+            + D.drive(y: 80, from: 270, to: 0, spacing: 30, speed: 15, startTime: 86_400)
 
     private struct Interrupted: Error {}
 

@@ -205,7 +205,11 @@ nonisolated final class WalkedBlockStore {
     /// Replaces every mask with `delta`. Rows are updated in place or
     /// deleted, never deleted and re-inserted under the same unique id in
     /// one save.
-    private func writeRebuild(_ delta: [UInt32: UInt16], mode: TravelMode, in context: ModelContext) throws -> MaskWrite {
+    private func writeRebuild(
+        _ delta: [UInt32: UInt16],
+        mode: TravelMode,
+        in context: ModelContext
+    ) throws -> MaskWrite {
         var remaining = delta
         let rows = try fetchBlocks(context, mode: mode)
         blockRowsFetched += rows.count

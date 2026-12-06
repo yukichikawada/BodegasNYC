@@ -83,7 +83,9 @@ nonisolated extension WalkedBlockStore {
                 case let .block(mode, id, mask):
                     chunkContext.insert(RegionBlock(region: region.id, mode: mode, physicalID: id, mask: mask))
                 case let .dayBlock(mode, day, id, mask):
-                    chunkContext.insert(RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: id, mask: mask))
+                    chunkContext.insert(
+                        RegionDayBlock(region: region.id, mode: mode, day: day, physicalID: id, mask: mask)
+                    )
                 case let .day(mode, day, meters):
                     chunkContext.insert(RegionDay(region: region.id, mode: mode, day: day, meters: meters))
                 }

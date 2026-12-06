@@ -148,7 +148,9 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
                 totalMeters += length
                 if drivenIDs.contains(physicalID) { drivenMeters += length }
             }
-            return RouteProgress(routeID: route.id, name: route.name, drivenMeters: drivenMeters, totalMeters: totalMeters)
+            return RouteProgress(
+                routeID: route.id, name: route.name, drivenMeters: drivenMeters, totalMeters: totalMeters
+            )
         }
     }
 

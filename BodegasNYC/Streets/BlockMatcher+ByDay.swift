@@ -113,14 +113,7 @@ nonisolated extension BlockMatcher {
         precondition(inRegion == nil || inRegion?.count == points.count, "one region flag per fix")
         var walked = DayAccumulator(timeZone: timeZone)
         var driven = DayAccumulator(timeZone: timeZone)
-        var rides: [RideEvidence] = []
-        var recovered: [Bool] = []
-        if driving != nil {
-            rides = [.unknown] + (1 ..< points.count).map {
-                effectiveRide(from: points[$0 - 1], to: points[$0], activity: activity)
-            }
-            recovered = recoveredLegs(points, rides: rides)
-        }
+        let (rides, recovered) = driving == nil ? ([], []) : rideMarks(points, activity: activity)
         func snapped(_ index: Int, _ filter: SegmentFilter?) -> Coordinate? {
             guard let filter, inRegion?[index] != false else { return nil }
             return snappedPosition(of: points[index].coordinate, grid: grid, filter: filter)
@@ -137,13 +130,10 @@ nonisolated extension BlockMatcher {
                 startDriven = endDriven
             }
             guard inRegion?[index - 1] != false, inRegion?[index] != false else { continue }
+            let drives = driving != nil
             let kind = legKind(
-                from: start,
-                to: end,
-                ride: driving == nil ? .unknown : rides[index],
-                recovered: driving == nil ? false : recovered[index],
-                drives: driving != nil,
-                activity: activity
+                from: start, to: end, ride: drives ? rides[index] : .unknown,
+                recovered: drives && recovered[index], drives: drives, activity: activity
             )
             switch kind {
             case .neither:
@@ -151,7 +141,9 @@ nonisolated extension BlockMatcher {
             case .walked:
                 walked.day(of: end.recordedAt)
                 walked.delta.meters += streetMeters(points, endingAt: index, from: startSnapped, to: endSnapped)
-                creditLeg(from: start.coordinate, to: end.coordinate, grid: grid, filter: filter, into: &walked.delta.masks)
+                creditLeg(
+                    from: start.coordinate, to: end.coordinate, grid: grid, filter: filter, into: &walked.delta.masks
+                )
             case .driven:
                 guard let driving else { continue }
                 driven.day(of: end.recordedAt)
@@ -160,15 +152,27 @@ nonisolated extension BlockMatcher {
                 let fast = seconds > 0
                     && distance(start.coordinate, end.coordinate) / seconds > freewaySpeedMetersPerSecond
                 creditDrivenLeg(
-                    from: start.coordinate,
-                    to: end.coordinate,
-                    grid: grid,
-                    filters: driving,
-                    prefersFreeway: fast,
-                    into: &driven.delta.masks
+                    from: start.coordinate, to: end.coordinate, grid: grid, filters: driving,
+                    prefersFreeway: fast, into: &driven.delta.masks
                 )
             }
         }
         return MatchResult(walked: walked.finish(), driven: driven.finish())
+    }
+
+    /// Each leg's effective evidence (`effectiveRide`, index 0 unused) and
+    /// whether the late-start recovery makes it driven (`recoveredLegs`).
+    private static func rideMarks(
+        _ points: [WalkedPointSnapshot],
+        activity: VehicleActivity
+    ) -> (rides: [RideEvidence], recovered: [Bool]) {
+        guard points.count >= 2 else {
+            let none = [Bool](repeating: false, count: points.count)
+            return ([RideEvidence](repeating: .unknown, count: points.count), none)
+        }
+        let rides = [.unknown] + (1 ..< points.count).map {
+            effectiveRide(from: points[$0 - 1], to: points[$0], activity: activity)
+        }
+        return (rides, recoveredLegs(points, rides: rides))
     }
 }

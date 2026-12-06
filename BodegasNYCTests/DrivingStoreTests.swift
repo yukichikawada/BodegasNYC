@@ -20,15 +20,15 @@ struct DrivingStoreTests {
     private typealias R = RegionFixtures
     private typealias F = StreetFixtures
 
-    /// Region 2: street 20 (x 0 to 100) and street 21 (x 100 to 400) along y = 80, and freeway 30 of route
-    /// 405 along y = 200 (x 0 to 400).
+    /// Region 2: street 20 (x 0 to 100) and street 21 (x 100 to 280) along y = 80, and freeway 30 of route
+    /// 405 along y = 200 (x 0 to 280); the fixture region ends at x = 300.
     private static func northGrid(stamp: UInt32 = 2) -> StreetGrid {
         StreetGrid(datasetStamp: stamp, regionID: 2, segments: [
             F.segment(20, [(0, 80), (100, 80)], area: D.bothModes),
-            F.segment(21, [(100, 80), (400, 80)], area: D.bothModes),
+            F.segment(21, [(100, 80), (280, 80)], area: D.bothModes),
             StreetGrid.Segment(
                 physicalID: 30, areaCode: D.bothModes.code, roadClass: StreetGrid.freewayClass,
-                coordinates: [F.coordinate(x: 0, y: 200), F.coordinate(x: 400, y: 200)]
+                coordinates: [F.coordinate(x: 0, y: 200), F.coordinate(x: 280, y: 200)]
             )
         ], routes: [StreetGrid.Route(id: 405, name: "I-405", physicalIDs: [30])])
     }
@@ -54,7 +54,7 @@ struct DrivingStoreTests {
 
     /// A drive along streets 20 and 21 (15 m/s, a fix every 30 m, automotive) at `start`.
     private static func streetDrive(start: TimeInterval) -> [WalkedPointSnapshot] {
-        D.drive(y: 80, from: 0, to: 400, spacing: 30, speed: 15, startTime: start)
+        D.drive(y: 80, from: 0, to: 280, spacing: 30, speed: 15, startTime: start)
     }
 
     // MARK: Both modes in one region
@@ -62,7 +62,7 @@ struct DrivingStoreTests {
     /// protects=#251 PR B items 2, 6 and 9 (eng A1, A2): one store writes a walk as mode 0 rows and a drive as
     /// mode 1 rows of region 2 in one pass; a block walked and driven reads as both (walked 1, driven 2, either
     /// 2 over the area's two street blocks); a walk along the freeway credits nothing, a drive along it at 29
-    /// m/s credits it in mode 1 and the route reads 400 of 400 m driven, while no area count includes it;
+    /// m/s credits it in mode 1 and the route reads 280 of 280 m driven, while no area count includes it;
     /// region 2's driven metres are the drive's street metres; fails_when=a mode's rows are missing or mixed,
     /// a walk credits a freeway, a freeway counts in an area, or the summary counts a block twice;
     /// no_claim=made-up streets; real ones are `DrivingMatcherTests`'.
@@ -70,7 +70,7 @@ struct DrivingStoreTests {
         let container = try makeInMemoryModelContainer()
         // Trips over 20 minutes apart, so no leg joins two of them.
         let freewayWalk = D.marked(F.walk(from: (0, 200), to: (100, 200), startTime: 4_000), .walking)
-        let freewayDrive = D.drive(y: 200, from: 0, to: 400, spacing: 45, speed: 29, startTime: 6_000)
+        let freewayDrive = D.drive(y: 200, from: 0, to: 280, spacing: 45, speed: 29, startTime: 6_000)
         try D.seed(Self.walk(start: 0) + Self.streetDrive(start: 2_000) + freewayWalk + freewayDrive, in: container.mainContext)
         let actor = Self.actor(container)
         _ = await actor.catchUp()
@@ -78,7 +78,7 @@ struct DrivingStoreTests {
         #expect(rows.walked(.walking) == [20])
         #expect(rows.blocks(.walking)[30] == nil, "a walk never credits a freeway")
         #expect(rows.walked(.driving) == [20, 21, 30])
-        #expect(abs(rows.meters(.driving) - 800) < 2, "\(rows.days)")
+        #expect(abs(rows.meters(.driving) - 560) < 2, "\(rows.days)")
         #expect(abs(rows.meters(.walking) - 100) < 2, "the walk's street metres, the freeway walk's none")
         let summary = try #require(R.summary(await actor.summary(regionID: 2)))
         #expect(summary.walkedIDs == [20] && summary.drivenIDs == [20, 21, 30])
@@ -86,7 +86,7 @@ struct DrivingStoreTests {
         #expect(summary.progress == [AreaProgress(area: D.bothModes, walked: 1, total: 2)])
         #expect(summary.routes == [RouteProgress(routeID: 405, name: "I-405", drivenMeters: summary.routes[0].totalMeters,
                                                  totalMeters: summary.routes[0].totalMeters)])
-        #expect(abs(summary.routes[0].totalMeters - 400) < 1)
+        #expect(abs(summary.routes[0].totalMeters - 280) < 1)
     }
 
     /// protects=#251 AC 10's New York half and PR B item 9: a drive in New York City (automotive, 15 m/s)

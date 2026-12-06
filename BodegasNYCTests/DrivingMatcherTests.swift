@@ -208,19 +208,24 @@ struct DrivingMatcherTests {
         #expect(lone.driven.masks.isEmpty && lone.walked.masks.isEmpty)
     }
 
-    /// protects=eng A3's two limits on recovery: walking-marked fast legs that end 119.9 s before the
-    /// automotive leg starts (waiting fixes about 40 s apart) are recovered, 120.1 s before are not; one wait
-    /// of 59.9 s between them and the drive keeps recovery, 60.1 s stops it; fails_when=recovery reaches past
-    /// 120 s or across a gap over 60 s, or stops short of either; no_claim=the exact second (a `Date` sum of
-    /// 120 s lands a hair over it, so the boundaries are probed 0.1 s each side), made-up fixes.
+    /// protects=eng A3's two limits on recovery, leg by leg: each walking-marked fast leg is measured from its
+    /// own end to the automotive leg's start, so with waits of 40, 40 and 35.9 s the first leg (ending 2 s in)
+    /// ends 119.9 s before and is recovered, and with 36.1 s it ends 120.1 s before and is not, while the
+    /// later two still are; one wait of 59.9 s keeps all three, 60.1 s (a gap over 60 s) drops all three and
+    /// block 1 with them; fails_when=recovery reaches past 120 s or across a gap over 60 s, stops short of
+    /// either, or is judged once for a whole run instead of per leg; no_claim=the exact second (a `Date` sum
+    /// of 120 s lands a hair over it, so the boundaries are probed 0.1 s each side), made-up fixes.
     @Test func recoveryStopsAtTwoMinutesAndAtAGapOverAMinute() {
-        func recovers(_ waits: [TimeInterval]) -> Bool {
-            Self.credited(Self.fixtureMatch(Self.lateStart(.walking, waits: waits)).driven.masks).contains(1)
+        func recovered(_ waits: [TimeInterval]) -> [Bool] {
+            let fixes = Self.lateStart(.walking, waits: waits)
+            return Array(BlockMatcher.recoveredLegs(fixes, rides: [.unknown] + fixes.dropFirst().map(\.ride))[1 ... 3])
         }
-        #expect(recovers([40, 40, 39.9]))
-        #expect(!recovers([40, 40, 40.1]))
-        #expect(recovers([59.9]))
-        #expect(!recovers([60.1]))
+        #expect(recovered([40, 40, 35.9]) == [true, true, true])
+        #expect(recovered([40, 40, 36.1]) == [false, true, true])
+        #expect(recovered([59.9]) == [true, true, true])
+        #expect(recovered([60.1]) == [false, false, false])
+        #expect(Self.credited(Self.fixtureMatch(Self.lateStart(.walking, waits: [59.9])).driven.masks).contains(1))
+        #expect(!Self.credited(Self.fixtureMatch(Self.lateStart(.walking, waits: [60.1])).driven.masks).contains(1))
     }
 
     /// protects=eng A3 without the spec's 10 s limit: 400 m at 1 m/s marked automotive, a fix every 15 m, with

@@ -23,7 +23,7 @@ extension RegionEquivalenceTests {
     private typealias F = StreetFixtures
 
     /// Region 2 with driving: streets 20 to 24 along y = 80 (x -100 to 400) and 25 up x = 0 from y 60, and
-    /// freeway 30 along y = 140 (x -100 to 400).
+    /// freeway 30 along y = 140 (x -100 to 400); past x = 300 is outside every region, so some legs leave it.
     private static let drivingNorth = StreetGrid(datasetStamp: 2, regionID: 2, segments: [
         F.segment(20, [(0, 80), (100, 80)], area: D.bothModes), F.segment(21, [(100, 80), (200, 80)], area: D.bothModes),
         F.segment(22, [(-100, 80), (0, 80)], area: D.bothModes), F.segment(24, [(200, 80), (400, 80)], area: D.bothModes),
@@ -63,6 +63,7 @@ extension RegionEquivalenceTests {
                             time += Double.random(in: 20 ... 70, using: &rng)
                             add(x - 30, y, .walking)
                         }
+                        time += 2 // No two fixes share a timestamp, as the recorder's never do.
                     }
                 }
             case 2:
