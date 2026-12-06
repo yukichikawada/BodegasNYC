@@ -1,45 +1,69 @@
 #!/usr/bin/env python3
-"""Build a region's street file from Census TIGER/Line (#249, #251).
+"""Build a region's street file from Census TIGER/Line (#249, #251, #252).
 
-Stage 2 (#251 PR A) builds region 2, Los Angeles County, with two areas:
-code 1 "Lancaster" (the city, by its place polygon) and code 2 "Los Angeles
-County" (every other kept block in the county), written as format 3 to
-BodegasNYC/Resources/la-county-streets.bin.
+Each region is an entry of `REGIONS`: its region id, the counties it reads,
+its listed areas (cities, by their place polygons), its rest area (every
+other kept block), its freeway route table and its output file. Two regions:
+
+    la   region 2, Los Angeles County (037): area 1 "Lancaster", rest area 2
+         "Los Angeles County"; BodegasNYC/Resources/la-county-streets.bin.
+    bay  region 3, the Bay Area (#252): San Francisco (075), San Mateo (081),
+         Santa Clara (085), Alameda (001), Contra Costa (013); area 1 "San
+         Francisco" (GEOID 0667000), area 2 "Castro Valley" (GEOID 0611964,
+         a census-designated place), rest area 3 "Bay Area";
+         BodegasNYC/Resources/bay-area-streets.bin.
+
+Both are written as format 3.
 
 Usage (from the repo root; Python 3 standard library only):
 
-    python3 scripts/build-region-streets.py [output_path] [--details path.tsv]
+    python3 scripts/build-region-streets.py [output_path] [--region la|bay]
+        [--details path.tsv] [--dropped path.tsv]
 
+`--region` defaults to `la`, so the command line from before regions builds
+Los Angeles County unchanged. The output path defaults to the region's file.
 `--details` also writes one tab-separated row per block written (id, area,
 road class, route, TLIDs, MTFCCs, names, midpoint, vertex count, length) for
-QA; it is never bundled.
+QA; `--dropped` one row per block folding dropped (id, area, TLIDs). Neither
+is bundled.
 
 Inputs, TIGER/Line vintage 2026 (TIGER_YEAR below; published 2026-09-24),
 downloaded once into build/region-streets-cache/ (gitignored) and read from
-the zip files as they are; nothing is extracted:
+the zip files as they are; nothing is extracted. For each county CCC of the
+region (state 06):
 
-    https://www2.census.gov/geo/tiger/TIGER2026/EDGES/tl_2026_06037_edges.zip
-        All Lines (edges), Los Angeles County, state 06, county 037.
-        Fields used: TLID, MTFCC, FULLNAME, TNIDF, TNIDT (all present in
-        the 2026 file, with TFIDL, TFIDR, SMID, address and flag fields).
-    https://www2.census.gov/geo/tiger/TIGER2026/PLACE/tl_2026_06_place.zip
-        Places, California. The city is looked up by NAME and STATEFP and
-        must match exactly one record (Lancaster: GEOID 0640130).
-    https://www2.census.gov/geo/tiger/TIGER2026/FEATNAMES/tl_2026_06037_featnames.zip
-        Feature names, Los Angeles County: every name of every edge (TLID,
+    https://www2.census.gov/geo/tiger/TIGER2026/EDGES/tl_2026_06CCC_edges.zip
+        All Lines (edges) of the county. Fields used: TLID, MTFCC,
+        FULLNAME, TNIDF, TNIDT (all present in the 2026 files, with TFIDL,
+        TFIDR, SMID, address and flag fields).
+    https://www2.census.gov/geo/tiger/TIGER2026/FEATNAMES/tl_2026_06CCC_featnames.zip
+        Feature names of the county: every name of every edge (TLID,
         FULLNAME), primary and alternate. Read for freeway edges only: an
         edge's FULLNAME in the edges file is one name ("Ventura Fwy"), and
         its alternates carry the route numbers ("US Hwy 101", "State Rte
         134") that tell routes sharing a name apart.
+and once:
+    https://www2.census.gov/geo/tiger/TIGER2026/PLACE/tl_2026_06_place.zip
+        Places, California. Each city is looked up by NAME and STATEFP and
+        must match exactly one record (Lancaster: GEOID 0640130).
+
+Several counties (#252): the counties are read in the region's order. An
+edge on a county line is in both counties' files under one TLID; the later
+copy is dropped (it must be identical: class, name, nodes and vertices, else
+the build fails). An edge's alternate names are the union over every
+county's feature names file. TIGER node ids are national, so chains merge
+across county lines by the rules below with nothing else to do.
 
 Edges and places are NAD83 longitude/latitude (EPSG:4269); they are written
 as they are, without a datum shift to WGS84 (about 1 m in California, under
 the matcher's 30 m radius).
 
 Rules (spec #249 PR 2 item 1 as amended by its eng review; #251 PR A as
-amended by its eng review, E1 and E5):
+amended by its eng review, E1 and E5; #252 PR A as amended by its eng
+review, E1 and E2):
 - Streets are edges whose MTFCC is S1200 (secondary road) or S1400 (local
-  street), road class 0. Freeways are S1100 edges, road class 1. Every
+  street), road class 0. Freeways are S1100 edges, road class 1 (except
+  the edges of an unrouted freeway chain, built as streets: below). Every
   other edge is dropped: S1630 ramps, S1500 4WD trails, S1640 service
   drives, S1710-S1780 walkways, alleys, private and service roads and
   parking lots, and every non-road edge (hydro, rail, boundaries).
@@ -48,7 +72,7 @@ amended by its eng review, E1 and E5):
   node touched by exactly two edges of their class, the two are different
   edges, and their merge key is equal. A street's key is its FULLNAME (two
   blank names are equal); a freeway's is its FULLNAME and the set of routes
-  its names match (`FREEWAY_ROUTES`), so a chain never runs from one route
+  its names match (the region's route table), so a chain never runs from one route
   onto another under one name. A chain's id is its lowest TLID; its
   vertices run in travel order, in the direction of that lowest TLID's own
   edge (TNIDF to TNIDT), with each shared node written once. A closed chain
@@ -61,9 +85,9 @@ amended by its eng review, E1 and E5):
 - Areas (#249 eng A7): a block is in the first area whose place polygon
   holds the point halfway along its polyline, by length (even-odd over
   every ring; a point exactly on a ring counts as inside). A street
-  crossing the boundary is never cut. A block in no polygon is in the rest
-  area (`REST_AREA`, code 2) when the build has one, else dropped. Freeway
-  blocks follow the same rule.
+  crossing the boundary is never cut. A block in no polygon is in the
+  region's rest area (code 2 in Los Angeles County, 3 in the Bay Area) when
+  the build has one, else dropped. Freeway blocks follow the same rule.
 - Folding (#257, FOLD_METERS): after the chain merge and the areas, a street
   block shorter than FOLD_METERS (its length as the app measures it, on the
   Float32 vertices the file holds: `app_length`; every length here is that
@@ -79,10 +103,25 @@ amended by its eng review, E1 and E5):
   FOLD_METERS is then dropped (a piece inside a divided-road junction, with
   a third block at each end).
 - Freeway routes: a freeway block's names are every name (FULLNAME and
-  alternates) of every edge in it. It belongs to the first entry of
-  `FREEWAY_ROUTES` that lists one of them; a block that matches none fails
-  the build, so the table is complete by construction. A block matching
-  two entries is reported with the entry that won.
+  alternates) of every edge in it. It belongs to the first entry of the
+  region's route table (`FREEWAY_ROUTES`, `BAY_FREEWAY_ROUTES`) that lists
+  one of them. A block matching two entries is reported with the entry
+  that won.
+- Unrouted freeway chains (#252 E1): before anything else, the freeway
+  edges are merged into chains (the freeway rule above, without the length
+  cap). A chain whose names match no entry of the route table is built as
+  a street: its edges keep MTFCC S1100 but are road class 0, and they join
+  the street merge, areas and folding as streets (they are never cut). A
+  chain that matches no entry but carries a numbered route name ("I- ",
+  "I-", "US Hwy ", "State Rte " followed by a digit) fails the build
+  instead, so a route missing from the table is still caught. The routed
+  freeway edges are then merged again on their own, with the cap (so an
+  unrouted chain no longer counts at a node it shares with them). Every
+  freeway block written is therefore in a route; one that is not fails
+  the build. Los Angeles County has no unrouted chain.
+- Every kept edge is in exactly one written block, or in a block folding
+  dropped, or (in a build with no rest area) in a block outside every area;
+  the build fails otherwise (#252 AC 3).
 - Fails when an id is above UInt32.max, a block has fewer than 2 vertices or
   more than 65,535, a kept edge has more than one part, or two kept edges
   disagree on the position of a node they share (an edge alone at its nodes
@@ -124,14 +163,23 @@ import zipfile
 
 TIGER_YEAR = 2026
 STATE_FIPS = "06"
-COUNTY_FIPS = "037"
 BASE_URL = f"https://www2.census.gov/geo/tiger/TIGER{TIGER_YEAR}"
-EDGES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}{COUNTY_FIPS}_edges"
+
+
+def edges_name(county):
+    return f"tl_{TIGER_YEAR}_{STATE_FIPS}{county}_edges"
+
+
+def featnames_name(county):
+    return f"tl_{TIGER_YEAR}_{STATE_FIPS}{county}_featnames"
+
+
 PLACES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}_place"
-FEATNAMES_NAME = f"tl_{TIGER_YEAR}_{STATE_FIPS}{COUNTY_FIPS}_featnames"
-EDGES_URL = f"{BASE_URL}/EDGES/{EDGES_NAME}.zip"
 PLACES_URL = f"{BASE_URL}/PLACE/{PLACES_NAME}.zip"
-FEATNAMES_URL = f"{BASE_URL}/FEATNAMES/{FEATNAMES_NAME}.zip"
+# Los Angeles County's names, as before regions (the sample recorder reads them).
+COUNTY_FIPS = "037"
+EDGES_NAME = edges_name(COUNTY_FIPS)
+FEATNAMES_NAME = featnames_name(COUNTY_FIPS)
 
 FORMAT_VERSION = 2
 FORMAT_VERSION_ROUTES = 3
@@ -195,9 +243,87 @@ FREEWAY_ROUTES = [
     (170, "SR 170", ("State Rte 170",)),
 ]
 
+# Bay Area freeway routes (#252), same rules as Los Angeles's table, settled
+# against the five counties' 2026 edges and feature names (6,644 S1100 edges,
+# 1,535 km). Numbered names are listed for every route; a freeway's own name
+# is listed where every S1100 edge carrying it is on that route ("Nimitz Fwy"
+# is the 880 throughout, "Eastshore Fwy" the 80, with I-580 on part of it).
+# Not listed: "James Lick Fwy" (the 101 and the 80), "Grove Shafter Fwy" (the
+# 24 and the 980), "Sinclair Fwy" (the 680 and the 280), and the street names
+# TIGER puts on a few freeway edges ("W Jackson St", "13th St", "Tunnel Rd").
+# "I-80 Hov" (13 edges, 2.4 km of HOV lanes in the MacArthur Maze) is the 80
+# (#252 E1). "Guadalupe Pkwy" is the 87 on every edge that carries a number,
+# so the one edge without one (TLID 638069880, the 101 to 87 connector in San
+# Jose) is the 87 too (#252 E1). "State Rte 35" (50 edges, on I-280 through
+# San Mateo County) and "State Rte 152" (13 edges, on US 101 in Santa Clara
+# County) never appear without another route's number: signed concurrencies,
+# not routes here. "Richmond Pkwy" (89 edges, 22.5 km) carries no route
+# number and is built as a street (#252 E1, `unrouted_chains`).
+# Two-route stretches, every one in the 2026 file, with the winner (the
+# through route) first; the order below gives each:
+#   I-80 over I-580: the Eastshore Fwy, Albany to the MacArthur Maze (51 edges)
+#   I-580 over I-880: the MacArthur Maze, where I-880 ends (5 edges)
+#   I-280 over SR 1: Daly City (20 edges)
+#   I-880 over SR 84: Fremont (16 edges)
+#   I-680 over SR 84: Sunol (1 edge)
+#   US 101 over SR 1: Doyle Dr and the Golden Gate Bridge (22 edges)
+#   US 101 over SR 84: the Bayshore Fwy in Redwood City (14 edges)
+# Routes end where the five counties' files end (US 101 and I-580 into Marin,
+# I-80 into Solano, I-205 and I-580 into San Joaquin, SR 1 and SR 17 into
+# Santa Cruz): a route's total is its length inside the five counties.
+BAY_FREEWAY_ROUTES = [
+    (80, "I-80", ("I- 80", "I-80 Hov", "Eastshore Fwy", "Bay Brg", "Sf Oakland Bay Brg")),
+    (205, "I-205", ("I- 205",)),
+    (238, "I-238", ("I- 238", "Castro Valley Fwy", "Castro Valley Fwy W")),
+    (280, "I-280", ("I- 280", "Junipero Serra Fwy")),
+    (380, "I-380", ("I- 380",)),
+    (580, "I-580", ("I- 580", "Macarthur Fwy", "Arthur H Breed Fwy", "John T Knox Fwy")),
+    (680, "I-680", ("I- 680",)),
+    (880, "I-880", ("I- 880", "Nimitz Fwy")),
+    (980, "I-980", ("I- 980",)),
+    (101, "US 101", ("US Hwy 101", "Bayshore Fwy", "S Valley Fwy", "Golden Gate Brg")),
+    (1, "SR 1", ("State Rte 1", "Cabrillo Hwy", "Coast Hwy")),
+    (4, "SR 4", ("State Rte 4", "John Muir Pkwy")),
+    (13, "SR 13", ("State Rte 13", "Warren Fwy")),
+    (17, "SR 17", ("State Rte 17",)),
+    (24, "SR 24", ("State Rte 24", "Caldecott Tunl")),
+    (84, "SR 84", ("State Rte 84", "Dumbarton Brg")),
+    (85, "SR 85", ("State Rte 85", "W Valley Fwy")),
+    (87, "SR 87", ("State Rte 87", "Guadalupe Pkwy")),
+    (92, "SR 92", ("State Rte 92", "J Arthur Younger Fwy", "J Atthur Younger (Toll Road)", "San Mateo Brg")),
+    (160, "SR 160", ("State Rte 160",)),
+    (237, "SR 237", ("State Rte 237", "Mountain View Alviso Rd")),
+    (242, "SR 242", ("State Rte 242",)),
+]
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 CACHE_DIR = os.path.join(ROOT, "build", "region-streets-cache")
-DEFAULT_OUTPUT = os.path.join(ROOT, "BodegasNYC", "Resources", "la-county-streets.bin")
+RESOURCES = os.path.join(ROOT, "BodegasNYC", "Resources")
+DEFAULT_OUTPUT = os.path.join(RESOURCES, "la-county-streets.bin")
+
+
+class Region:
+    """One street file: which counties it reads and how it labels them."""
+
+    def __init__(self, key, region_id, counties, areas, rest_area, routes, output):
+        self.key = key
+        self.region_id = region_id
+        self.counties = counties  # county FIPS codes, in reading order
+        self.areas = areas  # [(code, place NAME)], header order
+        self.rest_area = rest_area  # (code, name)
+        self.routes = routes
+        self.output = output  # file name under BodegasNYC/Resources
+
+
+REGIONS = {
+    "la": Region("la", REGION_ID, (COUNTY_FIPS,), AREAS, REST_AREA, FREEWAY_ROUTES, "la-county-streets.bin"),
+    # San Francisco, San Mateo, Santa Clara, Alameda, Contra Costa (#252 O1).
+    "bay": Region(
+        "bay", 3, ("075", "081", "085", "001", "013"),
+        [(1, "San Francisco"), (2, "Castro Valley")], (3, "Bay Area"),
+        BAY_FREEWAY_ROUTES, "bay-area-streets.bin",
+    ),
+}
 
 
 class BuildError(Exception):
@@ -369,9 +495,9 @@ class Boundary:
 
 
 class Edge:
-    __slots__ = ("tlid", "mtfcc", "name", "from_node", "to_node", "vertices", "alternates")
+    __slots__ = ("tlid", "mtfcc", "name", "from_node", "to_node", "vertices", "alternates", "as_street")
 
-    def __init__(self, tlid, mtfcc, name, from_node, to_node, vertices, alternates=()):
+    def __init__(self, tlid, mtfcc, name, from_node, to_node, vertices, alternates=(), as_street=False):
         self.tlid = tlid
         self.mtfcc = mtfcc
         self.name = name
@@ -380,10 +506,14 @@ class Edge:
         self.vertices = vertices
         # Every other name the edge carries (feature names file).
         self.alternates = frozenset(alternates)
+        # An S1100 edge of an unrouted freeway chain, built as a street (#252 E1).
+        self.as_street = as_street
 
     @property
     def road_class(self):
-        return ROAD_CLASS_FREEWAY if self.mtfcc == FREEWAY_MTFCC else ROAD_CLASS_STREET
+        if self.mtfcc == FREEWAY_MTFCC and not self.as_street:
+            return ROAD_CLASS_FREEWAY
+        return ROAD_CLASS_STREET
 
     @property
     def names(self):
@@ -405,11 +535,48 @@ class Block:
         self.route = None
 
 
-def load_edges(edges_zip, kept=KEPT_MTFCC):
+def load_edges(edges_zip, kept=KEPT_MTFCC, county=COUNTY_FIPS):
     """Reads the county's edges; returns (records read, kept Edges)."""
-    dbf = read_zip_member(edges_zip, f"{EDGES_NAME}.dbf")
-    shp = read_zip_member(edges_zip, f"{EDGES_NAME}.shp")
+    dbf = read_zip_member(edges_zip, f"{edges_name(county)}.dbf")
+    shp = read_zip_member(edges_zip, f"{edges_name(county)}.shp")
     return edges_from(dbf, shp, kept)
+
+
+def same_edge(a, b):
+    return (a.mtfcc, a.name, a.from_node, a.to_node, a.vertices) == (b.mtfcc, b.name, b.from_node, b.to_node, b.vertices)
+
+
+def combine_counties(per_county):
+    """`per_county` is [(records read, kept Edges)] in reading order. An edge
+    on a county line is in both counties' files; the later copy is dropped
+    (it must be the same edge: class, name, nodes and vertices, else the
+    build fails). Returns (records read in all, kept Edges, TLIDs dropped as
+    already read, in reading order)."""
+    read_total = 0
+    seen = {}
+    kept = []
+    repeated = []
+    for read_count, edges in per_county:
+        read_total += read_count
+        for edge in edges:
+            first = seen.get(edge.tlid)
+            if first is None:
+                seen[edge.tlid] = edge
+                kept.append(edge)
+                continue
+            if not same_edge(first, edge):
+                raise BuildError(f"TLID {edge.tlid} differs between two county files")
+            repeated.append(edge.tlid)
+    return read_total, kept, repeated
+
+
+def merge_names(per_county):
+    """TLID-to-names dicts from several feature names files, as one."""
+    names = {}
+    for table in per_county:
+        for tlid, listed in table.items():
+            names.setdefault(tlid, set()).update(listed)
+    return names
 
 
 def edges_from(dbf, shp, kept=KEPT_MTFCC):
@@ -702,6 +869,45 @@ def freeway_key(routes):
     return lambda edge: (edge.name, frozenset(route_ids_for(edge.names, routes)))
 
 
+NUMBERED_PREFIXES = ("I- ", "I-", "US Hwy ", "State Rte ")
+
+
+def is_numbered_route(name):
+    """An Interstate, US Highway or State Route name ("I- 80", "I-80 Hov",
+    "US Hwy 101", "State Rte 4"): the names a route table must account for."""
+    for prefix in NUMBERED_PREFIXES:
+        if name.startswith(prefix) and name[len(prefix):][:1].isdigit():
+            return True
+    return False
+
+
+def unrouted_chains(freeways, routes):
+    """#252 E1. Freeway chains (merged as freeways, before the length cap)
+    that match no `routes` entry. Each is returned for building as a street;
+    one carrying a numbered route name (`is_numbered_route`) fails the build
+    instead, since that route is missing from the table."""
+    found = []
+    for chain in merge_chains(freeways, freeway_key(routes)):
+        names = set().union(*(edge.names for edge in chain.edges))
+        if route_ids_for(names, routes):
+            continue
+        numbered = sorted(name for name in names if is_numbered_route(name))
+        if numbered:
+            raise BuildError(
+                f"freeway chain {chain.id} carries {numbered}, which no route in the table lists; "
+                f"its names are {sorted(names)}"
+            )
+        found.append(chain)
+    return sorted(found, key=lambda chain: chain.id)
+
+
+def as_streets(edges):
+    return [
+        Edge(e.tlid, e.mtfcc, e.name, e.from_node, e.to_node, e.vertices, e.alternates, as_street=True)
+        for e in edges
+    ]
+
+
 def assign_routes(blocks, routes):
     """Sets `route` on every freeway block to the first `routes` entry listing
     one of its names. Returns [(block id, matched ids, winner)] for blocks
@@ -790,16 +996,28 @@ def build_region(
     freeways = [e for e in edges if e.road_class == ROAD_CLASS_FREEWAY]
     if freeways and routes is None:
         raise BuildError(f"{len(freeways)} freeway edges and no route table")
+    unrouted = unrouted_chains(freeways, routes) if freeways else []
+    if unrouted:
+        moved = {edge.tlid for chain in unrouted for edge in chain.edges}
+        streets = streets + as_streets(e for e in freeways if e.tlid in moved)
+        freeways = [e for e in freeways if e.tlid not in moved]
     chains = merge_chains(streets)
     freeway_chains = merge_chains(freeways, freeway_key(routes), freeway_max_meters) if freeways else []
     boundaries = [(code, Boundary(places[name])) for code, name in areas]
     rest_code = rest_area[0] if rest_area else None
-    kept = assign_areas(chains + freeway_chains, boundaries, rest_code)
+    merged = chains + freeway_chains
+    kept = assign_areas(merged, boundaries, rest_code)
+    outside = [b for b in merged if b.area is None]
     unfolded = sorted(kept, key=lambda b: b.id)
+    by_id = {b.id: b for b in unfolded}
     lengths = [(b.area, b.road_class, b.length) for b in unfolded]
     joined, dropped = [], []
     if fold_meters:
         kept, joined, dropped = fold(kept, fold_meters)
+    # Folding grows a block in place, so a dropped id's block holds every
+    # edge folded into it before it was dropped.
+    dropped_edges = [(block_id, [e.tlid for e in by_id[block_id].edges]) for block_id, _ in dropped]
+    check_every_edge_once(edges, kept, dropped_edges, outside)
     validate(kept)
     two_routes = assign_routes(kept, routes) if routes is not None else []
     area_codes = [code for code, _ in areas] + ([rest_code] if rest_area else [])
@@ -810,11 +1028,28 @@ def build_region(
         blocks=sorted(kept, key=lambda b: b.id),
         chains=chains,
         freeway_chains=freeway_chains,
+        unrouted=unrouted,
         lengths_before_fold=lengths,
         joined=joined,
         dropped=dropped,
+        dropped_edges=dropped_edges,
+        outside=outside,
         two_routes=two_routes,
     )
+
+
+def check_every_edge_once(edges, blocks, dropped_edges, outside):
+    """#252 AC 3 as reworded by its eng review: every kept edge is in exactly
+    one written block, or in a block folding dropped, or (in a build with no
+    rest area) in a block outside every area; never in two."""
+    expected = sorted(e.tlid for e in edges)
+    if len(set(expected)) != len(expected):
+        raise BuildError("an edge was read twice")
+    found = [e.tlid for b in blocks for e in b.edges]
+    found += [tlid for _, tlids in dropped_edges for tlid in tlids]
+    found += [e.tlid for b in outside for e in b.edges]
+    if sorted(found) != expected:
+        raise BuildError(f"{len(found)} edges in blocks and dropped lists, {len(expected)} read")
 
 
 def build(edges, places, region_id=REGION_ID, areas=AREAS, **options):
@@ -881,7 +1116,13 @@ def print_report(built, edges, read_count, areas, rest_area, routes, fold_meters
     for edge in edges:
         by_mtfcc[edge.mtfcc] = by_mtfcc.get(edge.mtfcc, 0) + 1
     print("edges kept by MTFCC: " + ", ".join(f"{k} {v}" for k, v in sorted(by_mtfcc.items())))
-    streets = sum(1 for e in edges if e.road_class == ROAD_CLASS_STREET)
+    print(f"unrouted freeway chains built as streets (#252 E1): {len(built.unrouted)}, "
+          f"{sum(len(c.edges) for c in built.unrouted)} edges, "
+          f"{sum(polyline_length(c.vertices) for c in built.unrouted) / 1000:.3f} km")
+    for chain in built.unrouted:
+        names = sorted(set().union(*(e.names for e in chain.edges)))
+        print(f"  chain {chain.id}: {len(chain.edges)} edges, {polyline_length(chain.vertices) / 1000:.3f} km, names {names}")
+    streets = sum(1 for e in edges if e.mtfcc in STREET_MTFCC) + sum(len(c.edges) for c in built.unrouted)
     print(f"street chains after merge: {len(built.chains)} ({streets - len(built.chains)} edges merged away)")
     print(f"freeway chains after merge: {len(built.freeway_chains)}")
 
@@ -896,6 +1137,11 @@ def print_report(built, edges, read_count, areas, rest_area, routes, fold_meters
         dropped = sum(1 for _, area in built.dropped if area == code)
         print(f"folding at {fold_meters:g} m, {area_names[code]} ({code}): {joined} joined, {dropped} dropped")
     print(f"folding at {fold_meters:g} m, total: {len(built.joined)} joined, {len(built.dropped)} dropped")
+    in_blocks = sum(len(b.edges) for b in blocks)
+    in_dropped = sum(len(tlids) for _, tlids in built.dropped_edges)
+    in_outside = sum(len(b.edges) for b in built.outside)
+    print(f"kept edges: {len(edges)}; in written blocks {in_blocks}, in dropped blocks {in_dropped}, "
+          f"outside every area {in_outside}; each exactly once: {in_blocks + in_dropped + in_outside == len(edges)}")
 
     print(f"blocks written: {len(blocks)}")
     for code in sorted(area_names):
@@ -940,38 +1186,63 @@ def print_report(built, edges, read_count, areas, rest_area, routes, fold_meters
         print(f"  block {block_id}: routes {matched}, in {winner}")
 
 
+def write_dropped(path, built):
+    """One row per block folding dropped: its id, area and every TLID in it."""
+    areas = dict(built.dropped)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("id\tarea\ttlids\n")
+        for block_id, tlids in built.dropped_edges:
+            handle.write(f"{block_id}\t{areas[block_id]}\t{','.join(str(t) for t in tlids)}\n")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Build a region's street file from TIGER/Line.")
-    parser.add_argument("output", nargs="?", default=DEFAULT_OUTPUT, help="where to write the street file")
+    parser.add_argument("output", nargs="?", help="where to write the street file "
+                        "(default: the region's file under BodegasNYC/Resources)")
+    parser.add_argument("--region", choices=sorted(REGIONS), default="la", help="which region to build (default la)")
     parser.add_argument("--details", help="also write one TSV row per block to this path")
+    parser.add_argument("--dropped", help="also write one TSV row per block folding dropped, with its TLIDs")
     options = parser.parse_args(argv)
+    region = REGIONS[options.region]
     details = options.details
-    output = os.path.abspath(options.output)
+    output = os.path.abspath(options.output or os.path.join(RESOURCES, region.output))
 
-    edges_zip = cached(EDGES_URL, f"{EDGES_NAME}.zip")
     places_zip = cached(PLACES_URL, f"{PLACES_NAME}.zip")
-    featnames_zip = cached(FEATNAMES_URL, f"{FEATNAMES_NAME}.zip")
-    fields = dbf_fields(read_zip_member(edges_zip, f"{EDGES_NAME}.dbf")[:8192])
-    print(f"TIGER/Line {TIGER_YEAR}: {EDGES_URL}")
+    per_county = []
+    names_per_county = []
+    for county in region.counties:
+        edges_url = f"{BASE_URL}/EDGES/{edges_name(county)}.zip"
+        featnames_url = f"{BASE_URL}/FEATNAMES/{featnames_name(county)}.zip"
+        edges_zip = cached(edges_url, f"{edges_name(county)}.zip")
+        featnames_zip = cached(featnames_url, f"{featnames_name(county)}.zip")
+        print(f"TIGER/Line {TIGER_YEAR}: {edges_url}")
+        print(f"TIGER/Line {TIGER_YEAR}: {featnames_url}")
+        if county == region.counties[0]:
+            fields = dbf_fields(read_zip_member(edges_zip, f"{edges_name(county)}.dbf")[:8192])
+            print(f"edges fields: {', '.join(fields)}")
+        read_count, county_edges = load_edges(edges_zip, COUNTY_MTFCC, county)
+        freeway_tlids = {e.tlid for e in county_edges if e.road_class == ROAD_CLASS_FREEWAY}
+        featnames = read_zip_member(featnames_zip, f"{featnames_name(county)}.dbf")
+        names_per_county.append(alternate_names(featnames, freeway_tlids))
+        per_county.append((read_count, county_edges))
+        print(f"county {STATE_FIPS}{county}: {read_count} edges read, {len(county_edges)} kept")
     print(f"TIGER/Line {TIGER_YEAR}: {PLACES_URL}")
-    print(f"TIGER/Line {TIGER_YEAR}: {FEATNAMES_URL}")
-    print(f"edges fields: {', '.join(fields)}")
-
-    read_count, edges = load_edges(edges_zip, COUNTY_MTFCC)
-    freeway_tlids = {e.tlid for e in edges if e.road_class == ROAD_CLASS_FREEWAY}
-    featnames = read_zip_member(featnames_zip, f"{FEATNAMES_NAME}.dbf")
-    edges = with_alternates(edges, alternate_names(featnames, freeway_tlids))
+    read_count, edges, repeated = combine_counties(per_county)
+    print(f"region {region.key} (id {region.region_id}), counties {', '.join(region.counties)}: "
+          f"{len(repeated)} kept edges already read from an earlier county file, dropped; {len(edges)} kept edges")
+    edges = with_alternates(edges, merge_names(names_per_county))
     places = {}
-    for code, name in AREAS:
+    for code, name in region.areas:
         geoid, rings = load_place(places_zip, name)
         places[name] = rings
         print(f"area {code} {name}: place GEOID {geoid}, {len(rings)} ring(s), {sum(len(r) for r in rings)} vertices")
-    print(f"area {REST_AREA[0]} {REST_AREA[1]}: every other kept block")
+    print(f"area {region.rest_area[0]} {region.rest_area[1]}: every other kept block")
 
     built = build_region(
-        edges, places, rest_area=REST_AREA, routes=FREEWAY_ROUTES, fold_meters=FOLD_METERS
+        edges, places, region.region_id, region.areas, rest_area=region.rest_area, routes=region.routes,
+        fold_meters=FOLD_METERS,
     )
-    print_report(built, edges, read_count, AREAS, REST_AREA, FREEWAY_ROUTES, FOLD_METERS)
+    print_report(built, edges, read_count, region.areas, region.rest_area, region.routes, FOLD_METERS)
     lons = [struct.unpack("<f", struct.pack("<f", v[0]))[0] for b in built.blocks for v in b.vertices]
     lats = [struct.unpack("<f", struct.pack("<f", v[1]))[0] for b in built.blocks for v in b.vertices]
     print(f"vertices: {len(lons)}")
@@ -985,6 +1256,9 @@ def main(argv):
     if details:
         write_details(details, built.blocks)
         print(f"wrote {details}")
+    if options.dropped:
+        write_dropped(options.dropped, built)
+        print(f"wrote {options.dropped}")
 
 
 if __name__ == "__main__":
