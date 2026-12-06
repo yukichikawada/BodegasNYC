@@ -24,51 +24,63 @@ struct LancasterStreetsTests {
     /// the city boundary (TIGER/Line 2026 place 0640130, even-odd test of PR 0's script).
     private static let streetPastTheCityLine = Coordinate(latitude: 34.64577865600586, longitude: -118.15662384033203)
 
+    /// Irvine, Orange County, and open sea west of Palos Verdes: inside region 2's rectangle (eng A12), with
+    /// no Los Angeles County street near either.
+    private static let irvine = Coordinate(latitude: 33.6846, longitude: -117.8265)
+    private static let sea = Coordinate(latitude: 33.60, longitude: -118.60)
+
     /// protects=A7: "available here" holds on a kept street where it runs past the city boundary (whole
-    /// blocks are kept by their midpoint) and in downtown Lancaster, and fails inside the bounding box where
-    /// no Lancaster street is near (Quartz Hill), and in Los Angeles proper (in region 2's box since #251, but
-    /// with no counted street); the mask is the actor's, over the counted areas (Lancaster), so the county's
-    /// own streets at Quartz Hill and downtown do not make it available; the mask check reads the fix's cell
-    /// and its 8 neighbours, so a point 150 m off the street (its own cell empty) is still available and one
-    /// 500 m off is not; fails_when=the bounding box alone decides (Quartz Hill would read available), county
-    /// streets count, only the fix's own cell is read, or the street crossing the line reads unavailable;
+    /// blocks are kept by their midpoint), in downtown Lancaster, and, since #251 PR B counts the county's
+    /// streets (eng E1), at Quartz Hill and in downtown Los Angeles; it fails inside the bounding box where no
+    /// county street is near (Irvine, the sea). The mask check reads the fix's cell and its 8 neighbours:
+    /// against Lancaster's streets alone (PR A's mask, kept here because the county now fills Quartz Hill and
+    /// the far point), a point 150 m off the street (its own cell empty) is still near one and one 500 m off
+    /// is not; fails_when=the bounding box alone decides (Irvine would read available), the county's streets
+    /// do not count, only the fix's own cell is read, or the street crossing the line reads unavailable;
     /// no_claim=cell precision (about 110 m by 145 m here) is the rule's, so "available" can reach a little
-    /// past the last street; nothing shows this on a screen yet (PR 3).
+    /// past the last street.
     @Test func availableHereFollowsTheStreetsNotTheBox() throws {
         let grid = try StreetGridLoader.bundled(2)
         let mask = grid.areaMask(areas: Region.lancaster.countedAreas)
-        let walking = SegmentFilter.walking(in: .lancaster)
+        let lancasterOnly = grid.areaMask(areas: [.lancaster])
+        let lancasterWalking = SegmentFilter(areaCodes: [Area.lancaster.code], roadClasses: [StreetGrid.streetClass])
         let bounds = Region.lancaster.bounds
         #expect(bounds.contains(Self.quartzHill) && bounds.contains(Self.streetPastTheCityLine))
+        #expect(bounds.contains(Self.irvine) && bounds.contains(Self.sea))
         #expect(mask.hasStreet(near: Self.streetPastTheCityLine))
-        #expect(grid.nearestSegment(to: Self.streetPastTheCityLine, within: 1, filter: walking).map { grid.physicalIDs[$0.segment] } == 141_527_114)
-        #expect(!mask.hasStreet(near: Self.quartzHill))
-        #expect(grid.nearestSegment(to: Self.quartzHill, within: 300, filter: walking) == nil)
+        #expect(grid.nearestSegment(to: Self.streetPastTheCityLine, within: 1, filter: lancasterWalking)
+            .map { grid.physicalIDs[$0.segment] } == 141_527_114)
+        #expect(!lancasterOnly.hasStreet(near: Self.quartzHill))
+        #expect(grid.nearestSegment(to: Self.quartzHill, within: 300, filter: lancasterWalking) == nil)
+        #expect(mask.hasStreet(near: Self.quartzHill), "a county street since #251 PR B")
         #expect(mask.hasStreet(near: Coordinate(latitude: 34.6868, longitude: -118.1542)))
-        #expect(!mask.hasStreet(near: Coordinate(latitude: 34.0522, longitude: -118.2437)))
+        #expect(mask.hasStreet(near: Coordinate(latitude: 34.0522, longitude: -118.2437)))
+        #expect(!mask.hasStreet(near: Self.irvine) && !mask.hasStreet(near: Self.sea))
 
-        // South of that vertex, outside the city: 150 m off, the fix's own cell holds no street but the
-        // cell north of it does (checked with the cell rule in Python against the file), so it is available;
-        // 500 m off it is not.
+        // South of that vertex, outside the city: 150 m off, the fix's own cell holds no Lancaster street but
+        // the cell north of it does (checked with the cell rule in Python against the file), so it is near
+        // one; 500 m off it is not.
         let street = Self.streetPastTheCityLine
         let near = Coordinate(latitude: street.latitude - 150 / StreetGrid.metersPerDegreeLatitude, longitude: street.longitude)
         let far = Coordinate(latitude: street.latitude - 500 / StreetGrid.metersPerDegreeLatitude, longitude: street.longitude)
-        #expect(grid.nearestSegment(to: far, within: 450, filter: walking) == nil, "the far point must be clear of every Lancaster street")
-        #expect(mask.hasStreet(near: near))
-        #expect(!mask.hasStreet(near: far))
+        #expect(grid.nearestSegment(to: far, within: 450, filter: lancasterWalking) == nil,
+                "the far point must be clear of every Lancaster street")
+        #expect(lancasterOnly.hasStreet(near: near))
+        #expect(!lancasterOnly.hasStreet(near: far))
     }
 
-    /// protects=A7 through the actor PR 3 will call: `isAvailable(at:)` is true on a Lancaster street and in
-    /// New York City, false at Quartz Hill and in downtown Los Angeles (in region 2's box since #251 PR A, with
-    /// county streets but none counted); fails_when=the actor answers by bounds alone, counts the county's
-    /// streets, or reads the wrong region's mask; no_claim=the screen that reads it (PR 3).
+    /// protects=A7 through the actor: `isAvailable(at:)` is true on a Lancaster street, in New York City, and
+    /// since #251 PR B at Quartz Hill and in downtown Los Angeles (county streets count), false in Irvine
+    /// (inside region 2's box, no county street); fails_when=the actor answers by bounds alone, leaves out
+    /// the county's streets, or reads the wrong region's mask; no_claim=the screen that reads it.
     @MainActor
     @Test func theActorAnswersAvailabilityByTheMask() async throws {
         let actor = R.shippedActor(try makeInMemoryModelContainer(), loader: R.countingLoader())
         #expect(await actor.isAvailable(at: Self.streetPastTheCityLine))
-        #expect(await !actor.isAvailable(at: Self.quartzHill))
+        #expect(await actor.isAvailable(at: Self.quartzHill))
         #expect(await actor.isAvailable(at: F.coordinate(x: 50, y: 0)))
-        #expect(await !actor.isAvailable(at: Coordinate(latitude: 34.0522, longitude: -118.2437)))
+        #expect(await actor.isAvailable(at: Coordinate(latitude: 34.0522, longitude: -118.2437)))
+        #expect(await !actor.isAvailable(at: Self.irvine))
     }
 
     /// Tenths touched per block for `walk` on the real grid, as the store matches it (walking's filter, #251

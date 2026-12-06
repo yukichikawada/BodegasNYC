@@ -57,7 +57,9 @@ nonisolated enum RideEvidence: Int, Sendable, CaseIterable {
     /// is an estimate at any age.
     case imported = 3
     /// CoreMotion saw driving (#249 E2), saved apart from cycling so stage
-    /// 2 can credit driving. Stage 1's matcher treats 2, 4 and 5 alike.
+    /// 2 can credit driving. Walking treats 2, 4 and 5 alike; from #251 PR
+    /// B a leg ending at 4 can be driven (`BlockMatcher.legKind`), never 2
+    /// or 5.
     case automotive = 4
     case cycling = 5
 

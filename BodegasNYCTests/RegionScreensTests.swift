@@ -235,20 +235,22 @@ struct RegionScreensTests {
 
     // MARK: Labels (DS1, DS4.1)
 
-    /// protects=design DS1 and DS4.1 on the shipped catalog: Lancaster's button reads "AV" over its
-    /// percentage, and VoiceOver, the large-content title and Your Blocks say "Lancaster"; New York City is
-    /// unchanged ("NYC", "New York City"); fails_when="Lancaster" or "Los Angeles County" is on the button,
-    /// or "AV" or "Los Angeles County" is spoken or listed; no_claim=the capsule's width (DS4.9 live check).
+    /// protects=design DS1 and DS4.1 on the shipped catalog, as #251 PR B leaves them: region 2's button reads
+    /// "AV" over its percentage (the region's short name until PR C), scoped to Lancaster it says "Lancaster",
+    /// and for the whole region, now that both its areas are counted (eng E1), VoiceOver, the large-content
+    /// title and the Your Blocks total say "Los Angeles County"; New York City is unchanged ("NYC", "New York
+    /// City"); fails_when=a full name is on the button, "AV" is spoken or listed, or the whole region is named
+    /// after one of its areas; no_claim=the capsule's width (DS4.9 live check) and PR C's county label.
     @Test func lancasterReadsAVOnTheButtonAndLancasterInFull() {
         let progress = [AreaProgress(area: .lancaster, walked: 0, total: 8_484)]
         let face = StreetsWalkedButtonFace(
             hasHistory: true, recordingState: .off, count: .ready, scope: nil, region: .lancaster, progress: progress
         )
         #expect(face.scopeLabel == "AV" && face.percentText == "0%")
-        #expect(face.accessibilityValue == "Lancaster, 0 percent")
+        #expect(face.accessibilityValue == "Los Angeles County, 0 percent")
         let row = YourBlocksContent.Row(area: nil, region: .lancaster, walked: 3, total: 8_484)
-        #expect(row.name == "Lancaster")
-        #expect(row.accessibilityLabel == "Lancaster, 3 of 8,484 blocks, less than 0.1 percent.")
+        #expect(row.name == "Los Angeles County")
+        #expect(row.accessibilityLabel == "Los Angeles County, 3 of 8,484 blocks, less than 0.1 percent.")
         #expect(row.accessibilityIdentifier == "yourBlocks.row.2.0")
         let scoped = StreetsWalkedButtonFace(
             hasHistory: true, recordingState: .off, count: .ready, scope: .lancaster, region: .lancaster,
@@ -260,7 +262,7 @@ struct RegionScreensTests {
         )
         #expect(city.scopeLabel == "NYC" && city.accessibilityValue == "New York City, 0 percent")
         // #249 PR 3b (DS4.6): the full place in every region, New York City's too.
-        #expect(face.largeContentTitle == "Lancaster 0%" && city.largeContentTitle == "New York City 0%")
+        #expect(face.largeContentTitle == "Los Angeles County 0%" && city.largeContentTitle == "New York City 0%")
         #expect(YourBlocksContent.Row(area: nil, region: .newYorkCity).accessibilityIdentifier == "yourBlocks.row.0")
     }
 

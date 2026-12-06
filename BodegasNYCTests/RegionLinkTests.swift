@@ -148,7 +148,8 @@ struct RegionLinkTests {
         }
 
         let value = AppCopy.sharedWalkMapValue(walk, someNotShown: false).text
-        #expect(value == "Lancaster, November 3 to November 9, 2026, 12 blocks, 6 new to them, 2.1 miles.")
+        // #251 PR B: the place is the region's, "Los Angeles County", now that both its areas are counted.
+        #expect(value == "Los Angeles County, November 3 to November 9, 2026, 12 blocks, 6 new to them, 2.1 miles.")
         let newYork = Self.walk(ids, regionID: 1)
         #expect(AppCopy.sharedWalkMapValue(newYork, someNotShown: false).text
             == "November 3 to November 9, 2026, 12 blocks, 6 new to them, 2.1 miles.")

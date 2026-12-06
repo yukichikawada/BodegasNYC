@@ -121,24 +121,24 @@ struct RegionCatalogTests {
         #expect(throws: StreetGridLoader.LoaderError.unknownRegion(3)) { try StreetGridLoader.bundled(3) }
     }
 
-    /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1, with #251 PR A item 6: region 2 is "Los
-    /// Angeles County" in the catalog, its short label "AV", Pacific time, miles, two areas in order: code 1
-    /// "Lancaster" ("AV", walking) and code 2 "Los Angeles County" ("LA", no mode yet); only Lancaster is
-    /// counted, so on screen the region still reads as Lancaster ("Lancaster", "AV"); the fallback camera stays
-    /// at Lancaster's #249 centre (its old bounds' centre) with NYC's span, and its file is `la-county-streets`;
-    /// fails_when=a field that day keys, saved rows or the screens read is wrong, the county area gets a mode
-    /// before PR B, "Los Angeles County" reaches a screen, or the launch camera moves off Lancaster; no_claim=the
-    /// screens themselves (`RegionScreensTests`, `CountyStreetsTests`, `RegionUITests`).
+    /// protects=spec PR 2 item 3 as amended by design DS1 and DS4.1, with #251 PR A item 6 and PR B (eng E1):
+    /// region 2 is "Los Angeles County" in the catalog, its short label "AV", Pacific time, miles, two areas in
+    /// order, both walking and driving: code 1 "Lancaster" ("AV") and code 2 "Los Angeles County" ("LA"); both
+    /// are counted, so on screen the region reads as "Los Angeles County" (its short label still "AV" until PR
+    /// C picks the county's); the fallback camera stays at Lancaster's #249 centre (its old bounds' centre)
+    /// with NYC's span, and its file is `la-county-streets`; fails_when=a field that day keys, saved rows or
+    /// the screens read is wrong, an area lacks a mode, or the launch camera moves off Lancaster;
+    /// no_claim=the screens themselves (`RegionScreensTests`, `CountyStreetsTests`, `RegionUITests`).
     @Test func lancasterEntry() {
         let region = Region.lancaster
         #expect(region.id == 2 && region.name == "Los Angeles County" && region.shortName == "AV")
-        #expect(region.placeName == "Lancaster" && region.placeShortName == "AV")
+        #expect(region.placeName == "Los Angeles County" && region.placeShortName == "AV")
         #expect(region.timeZone.identifier == "America/Los_Angeles" && region.distanceStyle == .miles)
         #expect(region.areas == [
-            Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking]),
-            Area(code: 2, name: "Los Angeles County", shortName: "LA", modes: [])
+            Area(code: 1, name: "Lancaster", shortName: "AV", modes: [.walking, .driving]),
+            Area(code: 2, name: "Los Angeles County", shortName: "LA", modes: [.walking, .driving])
         ])
-        #expect(region.countedAreas == [.lancaster])
+        #expect(region.countedAreas == [.lancaster, .losAngelesCounty])
         #expect(region.center == Coordinate(latitude: 34.69665, longitude: -118.12965))
         #expect(region.bounds.contains(region.center))
         #expect(region.span == 0.2 && region.streetFile == "la-county-streets")

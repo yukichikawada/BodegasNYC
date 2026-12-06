@@ -1,7 +1,8 @@
 import Foundation
 import SwiftData
 
-// The store's rows (#249 E1): fetches scoped to its region and mode, Clear
+// The store's rows (#249 E1): fetches scoped to its region and a mode each
+// caller names (#251 eng A14), Clear
 // History's delete, and the one-time copy of the rows written before
 // regions.
 nonisolated extension WalkedBlockStore {
@@ -25,8 +26,8 @@ nonisolated extension WalkedBlockStore {
         }
     }
 
-    /// This region's walking masks.
-    func fetchBlocks(_ context: ModelContext) throws -> [RegionBlock] {
+    /// This region's masks of `mode`.
+    func fetchBlocks(_ context: ModelContext, mode: TravelMode) throws -> [RegionBlock] {
         let regionID = region.id
         let modeValue = mode.rawValue
         return try context.fetch(FetchDescriptor<RegionBlock>(predicate: #Predicate {
@@ -34,8 +35,12 @@ nonisolated extension WalkedBlockStore {
         }))
     }
 
-    /// This region's walking day masks, of every day or of `touched` only.
-    func fetchDayBlocks(_ context: ModelContext, days touched: [Int]? = nil) throws -> [RegionDayBlock] {
+    /// This region's day masks of `mode`, of every day or of `touched` only.
+    func fetchDayBlocks(
+        _ context: ModelContext,
+        mode: TravelMode,
+        days touched: [Int]? = nil
+    ) throws -> [RegionDayBlock] {
         let regionID = region.id
         let modeValue = mode.rawValue
         if let touched {
@@ -48,8 +53,9 @@ nonisolated extension WalkedBlockStore {
         }))
     }
 
-    /// This region's walking day distances, of every day or of `touched` only.
-    func fetchDays(_ context: ModelContext, days touched: [Int]? = nil) throws -> [RegionDay] {
+    /// This region's day distances of `mode`, of every day or of `touched`
+    /// only.
+    func fetchDays(_ context: ModelContext, mode: TravelMode, days touched: [Int]? = nil) throws -> [RegionDay] {
         let regionID = region.id
         let modeValue = mode.rawValue
         if let touched {

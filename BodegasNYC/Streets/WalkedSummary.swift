@@ -37,6 +37,31 @@ nonisolated struct AreaProgress: Sendable, Equatable, Identifiable {
     }
 }
 
+/// One area's street blocks by mode (#251 PR B item 9): walked, driven, and
+/// either (a block walked and driven counts once), over its street blocks.
+/// Freeway blocks are in no area's count.
+nonisolated struct AreaModeCounts: Sendable, Equatable, Identifiable {
+    let area: Area
+    let walked: Int
+    let driven: Int
+    let either: Int
+    let total: Int
+
+    var id: UInt8 { area.code }
+}
+
+/// One freeway route's driven share (#251 PR B item 9): the metres of its
+/// blocks driven (6 of 10 tenths, as a street block) of all its metres, both
+/// carriageways in each.
+nonisolated struct RouteProgress: Sendable, Equatable, Identifiable {
+    let routeID: UInt16
+    let name: String
+    let drivenMeters: Double
+    let totalMeters: Double
+
+    var id: UInt16 { routeID }
+}
+
 /// What a saved match pass hands the view model: the walked blocks, their
 /// per-area counts and the overlay's runs (with their spatial index), all
 /// from the same masks. `runsVersion` changes exactly when the runs do
@@ -48,6 +73,13 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
     var progress: [AreaProgress]
     var runIndex: WalkedRunIndex
     var runsVersion: Int
+    /// The driven blocks, street and freeway (#251 PR B): no screen reads
+    /// them until PR C.
+    var drivenIDs: Set<UInt32> = []
+    /// Per counted area, every mode's count, in `progress`'s order.
+    var modeCounts: [AreaModeCounts] = []
+    /// Per freeway route of the grid, in the file's route order.
+    var routes: [RouteProgress] = []
 
     var runs: [WalkedRun] { runIndex.runs }
 
@@ -65,11 +97,13 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
         self.runsVersion = runsVersion
     }
 
-    /// The summary of `masks` against `grid`: a block counts once
-    /// `BlockMatcher.isWalked`, and totals are the area's street blocks
+    /// The summary of `masks` (walking's) and `driven` against `grid`: a
+    /// block counts once `BlockMatcher.isWalked` reads its mask (6 of 10
+    /// tenths, either mode), and totals are the area's street blocks
     /// (freeways are in no percentage, #251), one row per counted area of
-    /// `region` (`Region.countedAreas`), in its display order.
-    init(masks: [UInt32: UInt16], grid: StreetGrid, region: Region) {
+    /// `region` (`Region.countedAreas`), in its display order. `progress`
+    /// and the runs are walking's, as every screen reads them until #251 PR C.
+    init(masks: [UInt32: UInt16], driven: [UInt32: UInt16] = [:], grid: StreetGrid, region: Region) {
         var walked: Set<UInt32> = []
         var perArea: [UInt8: Int] = [:]
         for (physicalID, mask) in masks where BlockMatcher.isWalked(mask: mask) {
@@ -77,13 +111,47 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
             walked.insert(physicalID)
             perArea[grid.areaCode(for: index), default: 0] += 1
         }
+        var drivenIDs: Set<UInt32> = []
+        var drivenStreets: [UInt8: Int] = [:]
+        var eitherStreets = perArea
+        for (physicalID, mask) in driven where BlockMatcher.isWalked(mask: mask) {
+            guard let index = grid.index(ofPhysicalID: physicalID) else { continue }
+            drivenIDs.insert(physicalID)
+            guard grid.roadClass(for: index) == StreetGrid.streetClass else { continue }
+            let code = grid.areaCode(for: index)
+            drivenStreets[code, default: 0] += 1
+            if !walked.contains(physicalID) { eitherStreets[code, default: 0] += 1 }
+        }
+        let counted = region.countedAreas
         self.init(
             walkedIDs: walked,
-            progress: region.countedAreas.map {
+            progress: counted.map {
                 AreaProgress(area: $0, walked: perArea[$0.code] ?? 0, total: grid.streetBlockCounts[$0.code] ?? 0)
             },
             runs: WalkedOverlay.runs(walkedIDs: walked, grid: grid)
         )
+        self.drivenIDs = drivenIDs
+        modeCounts = counted.map {
+            AreaModeCounts(
+                area: $0,
+                walked: perArea[$0.code] ?? 0,
+                driven: drivenStreets[$0.code] ?? 0,
+                either: eitherStreets[$0.code] ?? 0,
+                total: grid.streetBlockCounts[$0.code] ?? 0
+            )
+        }
+        routes = grid.routes.map { route in
+            var drivenMeters = 0.0, totalMeters = 0.0
+            for physicalID in route.physicalIDs {
+                guard let index = grid.index(ofPhysicalID: physicalID) else { continue }
+                let length = grid.length(of: index)
+                totalMeters += length
+                if drivenIDs.contains(physicalID) { drivenMeters += length }
+            }
+            return RouteProgress(
+                routeID: route.id, name: route.name, drivenMeters: drivenMeters, totalMeters: totalMeters
+            )
+        }
     }
 
     /// This summary with runs that equal one in `previous` replaced by that

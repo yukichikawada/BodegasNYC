@@ -51,12 +51,14 @@ nonisolated extension WalkedBlockStore {
     func stageDays(
         _ kind: WalkedPassKind,
         _ days: [WalkedDayKey: BlockMatcher.DayDelta],
+        mode: TravelMode,
         in context: ModelContext
     ) throws -> DayWrite {
         switch kind {
-        case .rebuild: try writeDays(replacingWith: days, in: context)
-        case .incremental: try writeDayIncrement(days, in: context)
-        case .backfill: try writeDays(replacingWith: clampedToSavedMasks(days, in: context), in: context)
+        case .rebuild: try writeDays(replacingWith: days, mode: mode, in: context)
+        case .incremental: try writeDayIncrement(days, mode: mode, in: context)
+        case .backfill:
+            try writeDays(replacingWith: clampedToSavedMasks(days, mode: mode, in: context), mode: mode, in: context)
         }
     }
 
@@ -82,17 +84,17 @@ nonisolated extension WalkedBlockStore {
         )
     }
 
-    /// Stages the match state: the bundle's stamp, and after a rebuild or
-    /// backfill the day index version and the estimate (eng E2).
+    /// Stages the match state: the saved stamp (`savedStamp`), and after a
+    /// rebuild or backfill the day index version and the estimate (eng E2).
     func stageState(_ kind: WalkedPassKind, estimatedThroughDay: WalkedDayKey?, in context: ModelContext) throws {
         let state = try fetchState(context) ?? {
             let inserted = RegionMatchState(
-                region: region.id, datasetStamp: Int(grid.datasetStamp), dayIndexVersion: 0, estimatedThroughDay: nil
+                region: region.id, datasetStamp: savedStamp, dayIndexVersion: 0, estimatedThroughDay: nil
             )
             context.insert(inserted)
             return inserted
         }()
-        state.datasetStamp = Int(grid.datasetStamp)
+        state.datasetStamp = savedStamp
         guard kind != .incremental else { return }
         state.dayIndexVersion = Self.dayIndexVersion
         state.estimatedThroughDay = estimatedThroughDay?.value
@@ -102,10 +104,11 @@ nonisolated extension WalkedBlockStore {
     /// deleting them, never deleting and re-inserting one key in one save.
     func writeDays(
         replacingWith days: [WalkedDayKey: BlockMatcher.DayDelta],
+        mode: TravelMode,
         in context: ModelContext
     ) throws -> DayWrite {
         var remaining = days.mapValues(\.masks)
-        for row in try fetchDayBlocks(context) {
+        for row in try fetchDayBlocks(context, mode: mode) {
             if let mask = remaining[row.dayKey]?.removeValue(forKey: row.physicalID) {
                 if row.mask != mask { row.mask = mask }
             } else {
@@ -120,7 +123,7 @@ nonisolated extension WalkedBlockStore {
             }
         }
         var meters = days.mapValues(\.meters)
-        for row in try fetchDays(context) {
+        for row in try fetchDays(context, mode: mode) {
             if let value = meters.removeValue(forKey: row.dayKey) {
                 if row.meters != value { row.meters = value }
             } else {
@@ -137,12 +140,13 @@ nonisolated extension WalkedBlockStore {
     /// touches (usually one) and adds its meters. Fetches only those days.
     func writeDayIncrement(
         _ days: [WalkedDayKey: BlockMatcher.DayDelta],
+        mode: TravelMode,
         in context: ModelContext
     ) throws -> DayWrite {
         guard !days.isEmpty else { return .merged([:]) }
         let touched = days.keys.map(\.value)
         var remaining = days.mapValues(\.masks)
-        let rows = try fetchDayBlocks(context, days: touched)
+        let rows = try fetchDayBlocks(context, mode: mode, days: touched)
         for row in rows {
             guard let bits = remaining[row.dayKey]?.removeValue(forKey: row.physicalID) else { continue }
             let merged = row.mask | bits
@@ -156,7 +160,7 @@ nonisolated extension WalkedBlockStore {
             }
         }
         var meters = days.mapValues(\.meters)
-        for row in try fetchDays(context, days: touched) {
+        for row in try fetchDays(context, mode: mode, days: touched) {
             if let added = meters.removeValue(forKey: row.dayKey) { row.meters += added }
         }
         for (day, value) in meters {
@@ -171,10 +175,11 @@ nonisolated extension WalkedBlockStore {
     /// keeps its distance.
     func clampedToSavedMasks(
         _ days: [WalkedDayKey: BlockMatcher.DayDelta],
+        mode: TravelMode,
         in context: ModelContext
     ) throws -> [WalkedDayKey: BlockMatcher.DayDelta] {
         var saved: [UInt32: UInt16] = [:]
-        for block in try fetchBlocks(context) {
+        for block in try fetchBlocks(context, mode: mode) {
             saved[block.physicalID] = block.mask
         }
         return days.mapValues { delta in
@@ -188,79 +193,96 @@ nonisolated extension WalkedBlockStore {
         }
     }
 
-    /// Mirrors a saved pass's day rows in memory. A rebuild or backfill
-    /// replaces them (and the estimate); an incremental pass merges its
-    /// delta. `historyVersion` advances when anything changed.
-    func didSave(_ write: DayWrite, estimatedThroughDay: WalkedDayKey?) {
-        switch write {
-        case .replaced(let all):
-            days = WalkedDayRows(all, estimatedThroughDay: estimatedThroughDay)
-            isDayIndexCurrent = true
-        case .merged(let delta):
-            guard !delta.isEmpty else { return }
-            days?.merge(delta)
+    /// Mirrors a saved pass's day rows of each mode in memory. A rebuild or
+    /// backfill replaces them (and the estimate); an incremental pass
+    /// merges its delta. `historyVersion` advances when anything changed.
+    func didSave(_ writes: [TravelMode: DayWrite], estimatedThroughDay: WalkedDayKey?) {
+        var changed = false
+        for (mode, write) in writes.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            switch write {
+            case .replaced(let all):
+                if days == nil { days = [:] }
+                days?[mode] = WalkedDayRows(all, estimatedThroughDay: estimatedThroughDay)
+                isDayIndexCurrent = true
+                changed = true
+            case .merged(let delta):
+                guard !delta.isEmpty else { continue }
+                days?[mode, default: WalkedDayRows()].merge(delta)
+                changed = true
+            }
         }
+        guard changed else { return }
         historyVersion += 1
-        cachedHistory = nil
+        cachedHistory = [:]
     }
 
     /// Clear History: no day rows, and the index counts as current (an
     /// empty store has nothing to backfill).
     func clearDays() {
-        days = WalkedDayRows()
+        days = Dictionary(uniqueKeysWithValues: modes.map { ($0, WalkedDayRows()) })
         isDayIndexCurrent = true
         historyVersion += 1
-        cachedHistory = nil
+        cachedHistory = [:]
     }
 
-    /// Your Walks' history, or `nil` while the day rows are not at
+    /// The days of `mode` (#251 eng A14: every reader names it; Your Walks,
+    /// Rewind, the recap, Share a Walk, the Progress chart and the bars read
+    /// `.walking`), or `nil` while the day rows are not at
     /// `dayIndexVersion` (a backfill that failed, eng A6). Reads every day
-    /// row once, then stays current from each pass in memory.
-    func history() throws -> WalkedHistory? {
-        if let cachedHistory { return cachedHistory }
+    /// row once, then stays current from each pass in memory. A mode the
+    /// region does not have reads as no day.
+    func history(mode: TravelMode) throws -> WalkedHistory? {
+        if let kept = cachedHistory[mode] { return kept }
         if days == nil {
             guard let loaded = try loadDays() else { return nil }
             days = loaded
             historyVersion += 1
         }
         guard isDayIndexCurrent == true, let days else { return nil }
+        let rows = days[mode] ?? WalkedDayRows()
         let built = WalkedHistory.build(
-            dayMasks: days.masks,
-            dayMeters: days.meters,
+            dayMasks: rows.masks,
+            dayMeters: rows.meters,
             grid: grid,
-            estimatedThroughDay: days.estimatedThroughDay,
+            estimatedThroughDay: rows.estimatedThroughDay,
             version: historyVersion
         )
-        cachedHistory = built
+        cachedHistory[mode] = built
         return built
     }
 
-    /// The walked runs of one day, for its map (eng A5).
-    func dayRuns(_ day: WalkedDayKey) throws -> [WalkedRun] {
-        guard let summary = try history()?.summary(for: day) else { return [] }
+    /// The runs of `mode` of one day, for its map (eng A5).
+    func dayRuns(_ day: WalkedDayKey, mode: TravelMode) throws -> [WalkedRun] {
+        guard let summary = try history(mode: mode)?.summary(for: day) else { return [] }
         return WalkedOverlay.runs(walkedIDs: summary.walkedIDs, grid: grid)
     }
 
-    private func loadDays() throws -> WalkedDayRows? {
+    /// Every mode's saved day rows.
+    private func loadDays() throws -> [TravelMode: WalkedDayRows]? {
         try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
         guard let state = try fetchState(context) else {
-            // Nothing matched yet, or just cleared: no rows to read.
+            // Nothing matched yet, just cleared, or a chunked rebuild that
+            // did not finish (#251 eng A7): no rows to read.
             isDayIndexCurrent = true
-            return WalkedDayRows()
+            return Dictionary(uniqueKeysWithValues: modes.map { ($0, WalkedDayRows()) })
         }
         guard state.dayIndexVersion == Self.dayIndexVersion else {
             isDayIndexCurrent = false
             return nil
         }
         isDayIndexCurrent = true
-        var rows = WalkedDayRows(estimatedThroughDay: state.estimatedThroughDay.map(WalkedDayKey.init(value:)))
-        for row in try fetchDayBlocks(context) {
-            rows.masks[row.dayKey, default: [:]][row.physicalID] = row.mask
+        var all: [TravelMode: WalkedDayRows] = [:]
+        for mode in modes {
+            var rows = WalkedDayRows(estimatedThroughDay: state.estimatedThroughDay.map(WalkedDayKey.init(value:)))
+            for row in try fetchDayBlocks(context, mode: mode) {
+                rows.masks[row.dayKey, default: [:]][row.physicalID] = row.mask
+            }
+            for day in try fetchDays(context, mode: mode) {
+                rows.meters[day.dayKey] = day.meters
+            }
+            all[mode] = rows
         }
-        for day in try fetchDays(context) {
-            rows.meters[day.dayKey] = day.meters
-        }
-        return rows
+        return all
     }
 }

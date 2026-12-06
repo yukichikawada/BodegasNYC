@@ -173,16 +173,16 @@ final class WalkedBlocksPerformanceTests: XCTestCase {
             let store = WalkedBlockStore(container: container, grid: grid, region: .newYorkCity)
             startMeasuring()
             var start = clock.now
-            let history = try? store.history()
+            let history = try? store.history(mode: .walking)
             firsts.append(clock.now - start)
             stopMeasuring()
             dayCount = history?.days.count ?? 0
             XCTAssertGreaterThan(history?.cumulative.last?.count ?? 0, 5_000)
             // A repeat walk on the last day: meters change, the cache drops.
             guard let last = history?.days.last?.day else { return XCTFail("no days") }
-            store.didSave(.merged([last: BlockMatcher.DayDelta(masks: [:], meters: 10)]), estimatedThroughDay: nil)
+            store.didSave([.walking: .merged([last: BlockMatcher.DayDelta(masks: [:], meters: 10)])], estimatedThroughDay: nil)
             start = clock.now
-            XCTAssertNotNil(try? store.history())
+            XCTAssertNotNil(try? store.history(mode: .walking))
             laters.append(clock.now - start)
         }
         let report = "history() first load median \(Self.median(firsts)), after a pass \(Self.median(laters)), \(dayCount) days"

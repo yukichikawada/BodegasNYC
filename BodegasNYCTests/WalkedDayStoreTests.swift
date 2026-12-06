@@ -285,7 +285,7 @@ struct WalkedDayStoreTests {
             #expect(abs((meters[day.value] ?? -1) - delta.meters) < 0.001, "day \(day.value)")
         }
         #expect(try state(container) == StateValues(dayIndexVersion: WalkedBlockStore.dayIndexVersion, estimatedThroughDay: saved))
-        #expect(store.days?.estimatedThroughDay == saved.map(WalkedDayKey.init(value:)))
+        #expect(store.days?[.walking]?.estimatedThroughDay == saved.map(WalkedDayKey.init(value:)))
         #expect(try pass(store) == nil)
         #expect(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity, now: { dayAfter }).plan() == nil)
     }
@@ -400,7 +400,7 @@ struct WalkedDayStoreTests {
         #expect(union.keys.sorted() == before.keys.sorted())
         #expect(union.allSatisfy { id, mask in mask & ~(before[id] ?? 0) == 0 })
         #expect(union != before)
-        #expect(try store.history()?.walkedDays.isEmpty == false)
+        #expect(try store.history(mode: .walking)?.walkedDays.isEmpty == false)
     }
 
     /// protects: A1's scope: the backfill matches only matched fixes; the
@@ -523,7 +523,7 @@ struct WalkedDayStoreTests {
         let newest = try #require(points.last)
         #expect(try state(container)?.dayIndexVersion == WalkedBlockStore.dayIndexVersion)
         #expect(try state(container)?.estimatedThroughDay == WalkedDayKey(date: newest.recordedAt, in: .newYork).value)
-        let history = try #require(try store.history())
+        let history = try #require(try store.history(mode: .walking))
         #expect(history.cumulative.last?.count == WalkedSummary(masks: before, grid: grid, region: .newYorkCity).citywide.walked)
 
         #expect(try WalkedBlockStore(container: container, grid: grid, region: .newYorkCity, now: { later }).plan() == nil)
@@ -597,11 +597,11 @@ struct WalkedDayStoreTests {
         let store = WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity)
         try F.seed(Array(Self.history.prefix(11)), in: container.mainContext)
         _ = try pass(store)
-        var version = try #require(try store.history()).version
+        var version = try #require(try store.history(mode: .walking)).version
 
         func expectFresh(_ note: Comment) throws -> WalkedHistory {
-            let kept = try #require(try store.history())
-            let fresh = try #require(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity).history())
+            let kept = try #require(try store.history(mode: .walking))
+            let fresh = try #require(try WalkedBlockStore(container: container, grid: F.cornerGrid(), region: .newYorkCity).history(mode: .walking))
             #expect(kept.days == fresh.days, note)
             #expect(kept.cumulative == fresh.cumulative, note)
             return kept
@@ -615,7 +615,7 @@ struct WalkedDayStoreTests {
             version = kept.version
         }
         #expect(try pass(store) == nil)
-        #expect(try store.history()?.version == version, "no pass, no new version")
+        #expect(try store.history(mode: .walking)?.version == version, "no pass, no new version")
 
         // Tuesday again, an hour later: block 100 a third time, no total changes.
         let masks = try savedMasks(container)
