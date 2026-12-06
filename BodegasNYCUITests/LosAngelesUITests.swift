@@ -83,7 +83,10 @@ final class LosAngelesUITests: XCTestCase {
         XCTAssertTrue(total.label.hasPrefix("Los Angeles County, "), total.label)
         XCTAssertTrue(total.label.contains(" walked, "), total.label)
         XCTAssertTrue(lancaster.label.hasPrefix("Lancaster, ") && lancaster.label.contains(" driven."), lancaster.label)
-        XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.2.2"].exists, "a second county row")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.2.2"].exists },
+            "a second county row"
+        )
         let fourteen = app.descendants(matching: .any)["yourBlocks.freeway.14"]
         XCTAssertTrue(scroll(app, to: fourteen), "no row for the 14")
         XCTAssertTrue(fourteen.label.hasPrefix("the 14, ") && fourteen.label.contains(" miles, "), fourteen.label)
@@ -161,7 +164,9 @@ final class LosAngelesUITests: XCTestCase {
         XCTAssertTrue(line.waitUntilExists(timeout: 20))
         XCTAssertEqual(line.label, "Blocks aren't counted here yet. Your history is still saved.")
         XCTAssertTrue(app.descendants(matching: .any)["yourBlocks.row.2.0"].waitUntilExists(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists)
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists }
+        )
     }
 
     @MainActor

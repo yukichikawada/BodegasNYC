@@ -107,7 +107,10 @@ final class RegionUITests: XCTestCase {
             lancaster.waitUntil(label: "Lancaster, 0 of 8,112 blocks, 0 percent, 0 walked, 0 driven.", timeout: 20),
             "Lancaster reads \"\(lancaster.label)\""
         )
-        XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.2.2"].exists, "the county is listed twice")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.2.2"].exists },
+            "the county is listed twice"
+        )
         // #251 PR C: region 2's Freeways section lies between it and New York City, so scroll down to it.
         XCTAssertTrue(
             listsInOrder(app, first: total, then: city),
@@ -179,8 +182,10 @@ final class RegionUITests: XCTestCase {
         let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         XCTAssertTrue(lancaster.waitUntilExists(timeout: 10), "Lancaster's walked block is not listed")
         XCTAssertLessThan(line.frame.minY, lancaster.frame.minY, "the line does not open the sheet")
-        XCTAssertFalse(app.staticTexts["Walk somewhere. This fills in on its own."].exists)
-        XCTAssertFalse(app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists)
+        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["Walk somewhere. This fills in on its own."].exists })
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists }
+        )
         // Region 2's rows and Freeways section (#251 PR C) push the status down the sheet: scroll to it.
         let status = app.staticTexts["yourBlocks.status"]
         XCTAssertTrue(scrollSheet(app, to: status), "no status line")
@@ -201,7 +206,10 @@ final class RegionUITests: XCTestCase {
         openYourBlocks(app, value: "New York City, 0 percent")
         XCTAssertTrue(app.staticTexts["yourBlocks.notCountedHere"].waitUntilExists(timeout: 20), "no not-counted line")
         XCTAssertTrue(app.buttons["Stop Recording"].waitUntilExists(timeout: 10), "no recording control")
-        XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.0"].exists, "a region at zero is listed")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.0"].exists },
+            "a region at zero is listed"
+        )
     }
 
     // MARK: Rewind holds its day (DS4.4)
