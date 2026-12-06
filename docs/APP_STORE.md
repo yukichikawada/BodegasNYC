@@ -165,13 +165,13 @@ attached; `docs/RELEASE.md` step 8):
 **What's New for 1.4.0** (#249, #251 and #252 ship together: Lancaster's
 walking and Los Angeles County's driving (engineering review E4), and the
 San Francisco Bay Area (owner decision 2026-12-06); pasted when its build is
-attached, `docs/RELEASE.md` step 8; 1,374 of 4000):
+attached, `docs/RELEASE.md` step 8; 1,387 of 4000):
 
 > Los Angeles County and the Bay Area. Streets Walked reaches past New York: in Los Angeles County and the San Francisco Bay Area it's called Your Streets, and it counts the streets you drive as well as the ones you walk. In Los Angeles County walks draw in blue, drives in gold, and a street you've done both ways in stripes.
 >
 > In Los Angeles County, Your Blocks shows the county and Lancaster, each block walked or driven counted once, and a Freeways list: the 5, the 405, the 101 and the rest, with the miles you've driven of each. Each direction counts.
 >
-> The Bay covers San Francisco, San Mateo, Santa Clara, Alameda and Contra Costa counties. Walks there draw in a colour of their own, drives in the same gold, and a street you've done both ways in stripes. Your Blocks shows The Bay, San Francisco and Castro Valley, and a Freeways list: 101, 280, 880 and the rest.
+> The Bay covers San Francisco, San Mateo, Santa Clara, Alameda and Contra Costa counties. Walks there draw in blue by day and pale iron at night, drives in the same gold, and a street you've done both ways in stripes. Your Blocks shows The Bay, San Francisco and Castro Valley, and a Freeways list: 101, 280, 880 and the rest.
 >
 > Walks and Drives, the calendar in both places, marks a day you drove with a gold dash and opens it on its map. Rewind, Recap and Share a Walk stay walks only for now.
 >
