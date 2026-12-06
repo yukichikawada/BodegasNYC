@@ -26,6 +26,8 @@ nonisolated extension UITestFixtures {
         isEnabled && CommandLine.arguments.contains(motionDeniedArgument)
     }
 
+    static var setsMapSpan: Bool { isEnabled && CommandLine.arguments.contains(mapSpanArgument) }
+
     static let mapSpan: Double = {
         let arguments = CommandLine.arguments
         guard isEnabled, let flag = arguments.firstIndex(of: mapSpanArgument), flag + 1 < arguments.count,
@@ -33,11 +35,15 @@ nonisolated extension UITestFixtures {
         return span
     }()
 
+    /// The fixture's streets, worked out once per launch.
+    static let losAngelesPlan: LosAngelesFixturePlan? = {
+        guard isEnabled, let grid = try? StreetGridLoader.shared.grid(for: Region.lancaster.id) else { return nil }
+        return LosAngelesFixturePlan(grid: grid)
+    }()
+
     /// The corner's coordinate under `-UITestMapOnLosAngelesCorner`.
     static let losAngelesCornerCenter: Coordinate? = {
-        guard isEnabled, CommandLine.arguments.contains(mapOnCornerArgument),
-              let grid = try? StreetGridLoader.shared.grid(for: Region.lancaster.id),
-              let plan = LosAngelesFixturePlan(grid: grid)
+        guard isEnabled, CommandLine.arguments.contains(mapOnCornerArgument), let plan = losAngelesPlan
         else { return nil }
         // For the tile checks' location dot (`simctl location set`).
         fputs("UITestLosAngelesCorner \(plan.corner.latitude),\(plan.corner.longitude)\n", stderr)
@@ -51,14 +57,11 @@ nonisolated extension UITestFixtures {
     /// The fixture's fixes, at noon Los Angeles time on each day: day one
     /// walks the walked street; day two drives the driven street at 12 m/s
     /// and the 14 at 29 m/s, every fix marked automotive; day three walks and
-    /// drives the third street. Each street is up to 4 blocks chained
-    /// straight on from the corner. Empty without `-UITestLosAngeles` or the
+    /// drives the third street. Each street runs straight on from the corner
+    /// for up to 5 km, so the stripes read at every band (DS3.9). Empty without `-UITestLosAngeles` or the
     /// file.
     static func losAngelesFixture(now: Date) -> [WalkedPointSnapshot] {
-        guard seedsLosAngeles,
-              let grid = try? StreetGridLoader.shared.grid(for: Region.lancaster.id),
-              let plan = LosAngelesFixturePlan(grid: grid)
-        else { return [] }
+        guard seedsLosAngeles, let plan = losAngelesPlan else { return [] }
         let zone = Region.lancaster.timeZone
         let today = WalkedDayKey(date: now, in: zone)
         func noon(_ offset: Int) -> Date { today.advanced(by: -offset, in: zone).noon(in: zone) }
@@ -110,9 +113,10 @@ nonisolated extension UITestFixtures {
 }
 
 /// Where the Los Angeles fixture goes: the first Lancaster corner (by block
-/// order) where at least three street blocks of 60 to 250 m meet, three
-/// streets leaving it (walked, driven, both), each chained straight on for
-/// up to 4 blocks, and the first blocks of the 14 that lie in Lancaster.
+/// order) where at least three street blocks of 60 to 250 m meet and three
+/// of them continue straight on for at least 3 km each; those three streets
+/// (walked, driven, both), each chained straight on to at most 5 km; and the
+/// first blocks of the 14 that lie in Lancaster.
 nonisolated struct LosAngelesFixturePlan {
     let corner: Coordinate
     let walked: [Coordinate]
@@ -145,30 +149,41 @@ nonisolated struct LosAngelesFixturePlan {
             }
         }
         func usable(_ index: Int) -> Bool { (60 ... 250).contains(grid.length(of: index)) }
-        guard let node = order.first(where: { (ends[$0] ?? []).filter(usable).count >= 3 }) else { return nil }
-        let first = Array((ends[node] ?? []).filter(usable).prefix(3))
-        func path(_ start: Int) -> [Coordinate] {
+        func path(_ start: Int, from node: End) -> (coordinates: [Coordinate], meters: Double) {
             var coordinates: [Coordinate] = []
+            var meters = 0.0
             var block = start
             var here = node
             var seen: Set<Int> = []
-            for _ in 0 ..< 4 {
+            while meters < 5_000 {
                 seen.insert(block)
                 var line = grid.polyline(for: block)
                 if End(line[0]) != here { line.reverse() }
                 coordinates += coordinates.isEmpty ? line : Array(line.dropFirst())
+                meters += grid.length(of: block)
                 here = End(line[line.count - 1])
                 let candidates = (ends[here] ?? []).filter { !seen.contains($0) }
                 guard let next = Self.straightest(after: line, among: candidates, grid: grid, at: here) else { break }
                 block = next
             }
-            return coordinates
+            return (coordinates, meters)
         }
-        let line = grid.polyline(for: first[0])
-        corner = End(line[0]) == node ? line[0] : line[line.count - 1]
-        walked = path(first[0])
-        driven = path(first[1])
-        both = path(first[2])
+        // The corner whose third-longest street is longest (first in block
+        // order on a tie): the three streets are as long as Lancaster allows.
+        var found: (node: End, paths: [[Coordinate]], shortest: Double)?
+        for node in order where (ends[node] ?? []).filter(usable).count >= 3 {
+            let streets = (ends[node] ?? []).filter(usable).map { path($0, from: node) }
+                .sorted { $0.meters > $1.meters }.prefix(3)
+            let shortest = streets.last?.meters ?? 0
+            if shortest > (found?.shortest ?? 0) { found = (node, streets.map(\.coordinates), shortest) }
+            if shortest >= 5_000 { break }
+        }
+        guard let found else { return nil }
+        fputs("UITestLosAngelesStreets shortest of three \(Int(found.shortest)) m\n", stderr)
+        corner = found.paths[0][0]
+        walked = found.paths[0]
+        driven = found.paths[1]
+        both = found.paths[2]
         let fourteen: [UInt32] = grid.routes.first(where: { $0.id == 14 })?.physicalIDs ?? []
         freeway = fourteen.compactMap { grid.index(ofPhysicalID: $0) }
             .filter { grid.areaCode(for: $0) == lancaster }

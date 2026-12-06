@@ -109,9 +109,10 @@ final class RegionUITests: XCTestCase {
         )
         XCTAssertFalse(app.descendants(matching: .any)["yourBlocks.row.2.2"].exists, "the county is listed twice")
         // #251 PR C: region 2's Freeways section lies between it and New York City, so scroll down to it.
-        XCTAssertFalse(city.exists && city.isHittable && city.frame.minY < total.frame.minY,
-                       "New York City is listed before region 2")
-        XCTAssertTrue(scrollSheet(app, to: city), "Your Blocks has no New York City row")
+        XCTAssertTrue(
+            listsInOrder(app, first: total, then: city),
+            "New York City is not listed after region 2"
+        )
         app.buttons["Done"].tap()
         XCTAssertTrue(total.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
@@ -250,6 +251,32 @@ func scrollSheet(_ app: XCUIApplication, to element: XCUIElement) -> Bool {
         if list.exists { list.swipeUp() } else { app.swipeUp() }
     }
     return element.exists && element.isHittable
+}
+
+/// Whether the sheet's list shows `first` above `then`, whatever is on screen:
+/// from the top of the list it scrolls down step by step, noting the step at
+/// which each row is first seen, and on the step where both are seen it
+/// compares their frames. `first` seen at an earlier step, or above `then` on
+/// the same step, is in order; `then` seen first, or never both, is not. The
+/// sheet must be at the top of its list when called.
+@MainActor
+func listsInOrder(_ app: XCUIApplication, first: XCUIElement, then second: XCUIElement) -> Bool {
+    var firstSeen: Int?
+    var secondSeen: Int?
+    for step in 0 ..< 14 {
+        let firstHere = first.exists && first.isHittable
+        let secondHere = second.exists && second.isHittable
+        if firstHere, secondHere, firstSeen == nil, secondSeen == nil {
+            return first.frame.minY < second.frame.minY
+        }
+        if firstHere, firstSeen == nil { firstSeen = step }
+        if secondHere, secondSeen == nil { secondSeen = step }
+        if let firstSeen, let secondSeen { return firstSeen < secondSeen }
+        if secondSeen != nil { return false }
+        let list = app.collectionViews.firstMatch
+        if list.exists { list.swipeUp() } else { app.swipeUp() }
+    }
+    return false
 }
 
 /// An element's value as a string ("" when it has none).

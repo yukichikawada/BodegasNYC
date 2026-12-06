@@ -136,17 +136,24 @@ nonisolated extension AppCopy {
 
     /// A freeway row's count (DS3.1): "31 of 96 miles", "0 of 96 miles",
     /// "0.3 of 4.2 miles": one decimal under 10, whole from 10, rounded
-    /// down for the miles driven so a part never reads as the whole.
-    static func freewayMiles(drivenMeters: Double, totalMeters: Double) -> CopyString {
-        let driven = freewayMilesText(drivenMeters / BlockDistance.metersPerMile, rule: .down)
+    /// down for the miles driven so a part never reads as the whole. A
+    /// drive that rounds down to zero reads "Under 0.1 of 4.2 miles", as a
+    /// distance under a tenth reads "Under 0.1 miles" (#249 DS4.5); nothing
+    /// driven stays "0 of 4.2 miles". Past a value's four words, so a plain
+    /// template held to the five global voice rules.
+    static func freewayMiles(drivenMeters: Double, totalMeters: Double) -> String {
+        var driven = freewayMilesText(drivenMeters / BlockDistance.metersPerMile, rule: .down)
+        if drivenMeters > 0, driven == "0" { driven = "Under 0.1" }
         let total = freewayMilesText(totalMeters / BlockDistance.metersPerMile, rule: .toNearestOrAwayFromZero)
-        return CopyString(kind: .value, text: "\(driven) of \(total) miles")
+        return "\(driven) of \(total) miles"
     }
 
     /// The row's one VoiceOver element (DS3.9): "the 405, 31 of 96 miles,
     /// 32 percent".
     static func freewayRowLabel(_ routeID: UInt16, drivenMeters: Double, totalMeters: Double) -> String {
-        let miles = freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters).text
+        // Mid-list, so "under 0.1", as "less than 0.1 percent".
+        let shown = freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters)
+        let miles = shown.hasPrefix("Under ") ? "under " + shown.dropFirst(6) : shown
         let percent = AreaProgress.percent(walked: Int(drivenMeters.rounded(.down)), total: Int(totalMeters.rounded()))
         return "\(freewayName(routeID)), \(miles), \(spokenPercent(percent))"
     }

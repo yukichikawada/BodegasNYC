@@ -117,6 +117,12 @@ extension MapScreenView {
             driven: source.driven,
             both: source.both
         )
+        #if DEBUG
+        // The tile checks' proof of band (#251 DS3.9): the height the bands read and the width chosen.
+        if UITestFixtures.seedsLosAngeles {
+            fputs("UITestBand visibleHeight=\(Int(height ?? -1)) m width=\(next.lineWidth)pt\n", stderr)
+        }
+        #endif
         guard changed else { return }
         walkedDisplay = next
     }

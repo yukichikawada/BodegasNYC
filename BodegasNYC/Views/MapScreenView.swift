@@ -18,7 +18,12 @@ struct MapScreenView: View {
     /// process. It never selects a region by itself (eng A1).
     static let fallbackCamera: MKCoordinateRegion = {
         #if DEBUG
-        if let center = UITestFixtures.mapCenter { return fallbackCamera(center: center, span: UITestFixtures.mapSpan) }
+        if let center = UITestFixtures.mapCenter {
+            // `-UITestMapSpan` sets the visible height: a narrow longitude span lets latitude decide.
+            var camera = fallbackCamera(center: center, span: UITestFixtures.mapSpan)
+            if UITestFixtures.setsMapSpan { camera.span.longitudeDelta = UITestFixtures.mapSpan * 0.1 }
+            return camera
+        }
         #endif
         let region = RegionCatalog.shipped.lastActiveRegion(in: .standard)
         return fallbackCamera(center: region.center, span: region.span)

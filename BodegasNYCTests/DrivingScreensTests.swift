@@ -129,9 +129,26 @@ struct DrivingScreensTests {
     /// fails_when=a part reads as the whole or miles lose their decimal under 10; no_claim=none beyond protects.
     @Test func freewayMilesText() {
         let mile = BlockDistance.metersPerMile
-        #expect(AppCopy.freewayMiles(drivenMeters: 31.7 * mile, totalMeters: 96.2 * mile).text == "31 of 96 miles")
-        #expect(AppCopy.freewayMiles(drivenMeters: 0, totalMeters: 96 * mile).text == "0 of 96 miles")
-        #expect(AppCopy.freewayMiles(drivenMeters: 4.19 * mile, totalMeters: 4.2 * mile).text == "4.1 of 4.2 miles")
+        #expect(AppCopy.freewayMiles(drivenMeters: 31.7 * mile, totalMeters: 96.2 * mile) == "31 of 96 miles")
+        #expect(AppCopy.freewayMiles(drivenMeters: 0, totalMeters: 96 * mile) == "0 of 96 miles")
+        #expect(AppCopy.freewayMiles(drivenMeters: 4.19 * mile, totalMeters: 4.2 * mile) == "4.1 of 4.2 miles")
+    }
+
+    /// protects=QA's finding on DS3.1: a route with a drive that rounds down to zero miles reads "Under 0.1 of
+    /// 4.2 miles" (VoiceOver "the 5, under 0.1 of 4.2 miles, 1.1 percent"), never "0 of" beside a percent
+    /// above zero, while nothing driven stays "0 of 4.2 miles"; fails_when=a small drive reads "0 of", or no
+    /// drive reads "Under 0.1"; no_claim=none beyond protects.
+    @Test func aDriveUnderATenthOfAMileSaysSo() {
+        let mile = BlockDistance.metersPerMile
+        #expect(AppCopy.freewayMiles(drivenMeters: 80, totalMeters: 4.2 * mile) == "Under 0.1 of 4.2 miles")
+        #expect(AppCopy.freewayMiles(drivenMeters: 0, totalMeters: 4.2 * mile) == "0 of 4.2 miles")
+        let row = YourBlocksFreeway(routeID: 5, drivenMeters: 80, totalMeters: 4.2 * mile)
+        #expect(row.milesText == "Under 0.1 of 4.2 miles")
+        #expect(row.percentText == "1.1%")
+        #expect(row.accessibilityLabel == "the 5, under 0.1 of 4.2 miles, 1.1 percent")
+        for rule in [VoiceRule.noExclamation, .noEmoji, .noFirstPersonPlural, .noAppName, .noEmDash] {
+            #expect(rule.passes(CopyString(kind: .body, text: row.milesText)))
+        }
     }
 
     /// protects=the map's three layers: walked only, driven only, and both are disjoint and draw every block

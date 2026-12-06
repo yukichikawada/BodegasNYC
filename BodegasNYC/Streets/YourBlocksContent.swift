@@ -267,7 +267,7 @@ struct YourBlocksFreeway: Equatable, Identifiable {
     var id: UInt16 { routeID }
     var accessibilityIdentifier: String { "yourBlocks.freeway.\(routeID)" }
     var name: String { AppCopy.freewayName(routeID) }
-    var milesText: String { AppCopy.freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters).text }
+    var milesText: String { AppCopy.freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters) }
 
     /// Whole metres, so the percent keeps the app's integer rules.
     var percent: AreaProgress.Percent {
