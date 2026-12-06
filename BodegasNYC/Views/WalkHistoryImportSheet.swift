@@ -111,7 +111,7 @@ struct WalkHistoryImportSheet: View {
                     Text(Copy.nothingNewTitle.copy.text)
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Text(Copy.nothingNewBody.copy.text)
+                    Text(Copy.nothingNewBody.copy(in: voice).text)
                     if hasSkipped { Text(Copy.skippedEntries.copy.text) }
                 }
                 .foregroundStyle(.primary)
@@ -120,14 +120,14 @@ struct WalkHistoryImportSheet: View {
                 .accessibilityFocused($focus, equals: .terminal)
             }
         case .message(let message):
-            Section { terminalLine(message.copy.text) }
+            Section { terminalLine(message.copy(in: voice).text) }
         case .saving:
-            Section { spinnerRow(Copy.saving.withTrailingEllipsis) }
+            Section { spinnerRow(Copy.saving.copy(in: voice).text + "\u{2026}") }
         case .counting:
             Section { spinnerRow(AppCopy.YourBlocks.countingStatus.withTrailingEllipsis) }
         case .done:
             Section {
-                terminalLine(Copy.done.copy.text)
+                terminalLine(Copy.done.copy(in: voice).text)
                 if viewModel.recordingState == .off {
                     Text(Copy.recordingOff.copy.text)
                         .foregroundStyle(.primary)
@@ -144,7 +144,7 @@ struct WalkHistoryImportSheet: View {
     private func previewSections(_ preview: WalkHistoryTransfer.ImportPreview) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text(AppCopy.voiced(Copy.heading.copy, .importHeading, in: voice).text)
+                Text(Copy.heading.copy(in: voice).text)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($focus, equals: .heading)
@@ -173,17 +173,17 @@ struct WalkHistoryImportSheet: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         } footer: {
-            Text(AppCopy.voiced(Copy.footer.copy, .importFooter, in: voice).text)
+            Text(Copy.footer.copy(in: voice).text)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    /// The active region's voice (#251 DS3.8): walks and drives in Los
-    /// Angeles County.
+    /// The active region's voice (#251 DS3.8, PR D): walks and drives in
+    /// Los Angeles County (`AppCopy.HistoryImport.copy(in:)`).
     var voice: RegionVoice { viewModel.region.voice }
 
     private func line(_ copy: Copy) -> some View {
-        Text(copy == .ownWalks ? AppCopy.voiced(copy.copy, .importOwnHistory, in: voice).text : copy.copy.text)
+        Text(copy.copy(in: voice).text)
             .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -232,12 +232,12 @@ extension WalkHistoryImportSheet {
                 Button {
                     Task { await viewModel.commitHistoryImport() }
                 } label: {
-                    label(Copy.addAction.copy.text)
+                    label(Copy.addAction.copy(in: voice).text)
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("historyImport.add")
                 if saveFailed {
-                    Text(Copy.saveFailure.copy.text)
+                    Text(Copy.saveFailure.copy(in: voice).text)
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
@@ -246,7 +246,7 @@ extension WalkHistoryImportSheet {
                 }
             case .done:
                 Button(action: onShowYourWalks) {
-                    label(AppCopy.voiced(Copy.showYourWalks.copy, .showCalendar, in: voice).text)
+                    label(Copy.showYourWalks.copy(in: voice).text)
                 }
                 .buttonStyle(.borderedProminent)
                 if viewModel.recordingState == .off {
@@ -301,7 +301,7 @@ extension WalkHistoryImportSheet {
         case .preview(_, let saveFailed):
             focus = saveFailed ? .failure : .heading
         case .saving:
-            AccessibilityNotification.Announcement(Copy.savingAnnouncement.copy.text).post()
+            AccessibilityNotification.Announcement(Copy.savingAnnouncement.copy(in: voice).text).post()
         case .counting:
             AccessibilityNotification.Announcement(Copy.countingAnnouncement.copy.text).post()
         case .nothingNew, .message, .done:

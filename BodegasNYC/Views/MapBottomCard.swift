@@ -156,8 +156,9 @@ struct MapBottomCard: View {
     /// The close button, shown only for dismissible content (`noStreets`,
     /// every recorder problem, the recap card).
     let onDismiss: () -> Void
-    /// The no-streets card's body in the active region's voice (#251 DS2):
-    /// "Walk or drive somewhere." in Los Angeles County.
+    /// The no-streets card's body and the recorder card's needs-Always line
+    /// in the active region's voice (#251 DS2, PR D): "Walk or drive
+    /// somewhere." and "Your Streets needs…" in Los Angeles County.
     var voice: RegionVoice = .newYork
 
     var body: some View {
@@ -181,7 +182,7 @@ struct MapBottomCard: View {
             // Settings can fix it, and the close.
             TextSlotCard(
                 title: problem.title.copy.text,
-                message: problem.body.copy.text,
+                message: problem.bodyCopy(in: voice).text,
                 action: problem.opensSettings ? AppCopy.YourBlocks.openSettings.copy.text : nil,
                 isDismissible: true,
                 onAction: onAction,

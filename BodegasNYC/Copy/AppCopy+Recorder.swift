@@ -52,6 +52,12 @@ nonisolated enum RecorderProblem: Int, CaseIterable, Comparable, Hashable, Senda
         }
     }
 
+    /// The body in a region's voice (#251 PR D): "Your Streets needs
+    /// location set to Always." in Los Angeles County.
+    func bodyCopy(in voice: RegionVoice) -> CopyString {
+        body.copy(in: voice)
+    }
+
     var body: AppCopy.Recorder {
         switch self {
         case .needsAlways: .needsAlwaysBody
@@ -104,6 +110,13 @@ nonisolated extension AppCopy {
             case .pausedSection: CopyString(kind: .label, text: "Recording Paused")
             case .resumedAnnouncement: CopyString(kind: .body, text: "Recording again.")
             }
+        }
+
+        /// `copy`, or in Los Angeles County its Southern California
+        /// wording where driving makes it untrue (#251 PR D): only the
+        /// needs-Always line names the feature.
+        func copy(in voice: RegionVoice) -> CopyString {
+            self == .needsAlwaysBody ? AppCopy.voiced(copy, .needsAlwaysBody, in: voice) : copy
         }
     }
 }

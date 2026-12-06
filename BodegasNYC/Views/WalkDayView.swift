@@ -114,7 +114,7 @@ private struct WalkDaySingle: View {
                     WalkRunsMap(
                         runs: runs,
                         position: $position,
-                        accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
+                        accessibilityLabel: WalkDaySummaryBar.mapLabel(region),
                         accessibilityValue: WalkDaySummaryBar.mapValue(summary, driven: driven, region: region),
                         drivenRuns: drivenRuns,
                         walkedColor: region.palette.walkedColor
@@ -124,7 +124,8 @@ private struct WalkDaySingle: View {
                         summary: summary,
                         isEstimate: history?.isEstimate(day) ?? false,
                         driven: region.hasDriving ? driven : nil,
-                        showsModes: region.hasDriving
+                        showsModes: region.hasDriving,
+                        voice: region.voice
                     )
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                 }
@@ -165,7 +166,7 @@ private struct WalkDayRegionSection: View {
             WalkRunsMap(
                 runs: runs,
                 position: $position,
-                accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
+                accessibilityLabel: WalkDaySummaryBar.mapLabel(region),
                 accessibilityValue: WalkDaySummaryBar.mapValue(summary, driven: driven, region: region),
                 drivenRuns: drivenRuns,
                 walkedColor: region.palette.walkedColor
@@ -175,7 +176,8 @@ private struct WalkDayRegionSection: View {
                 summary: summary,
                 isEstimate: history?.isEstimate(day) ?? false,
                 driven: region.hasDriving ? driven : nil,
-                showsModes: region.hasDriving
+                showsModes: region.hasDriving,
+                voice: region.voice
             )
         }
         .task(id: WalkDayRunsKey(day: day, regionID: region.id, version: history?.version)) {
@@ -202,7 +204,16 @@ private struct WalkDaySummaryBar: View {
     let isEstimate: Bool
     var driven: WalkedDaySummary?
     var showsModes = false
+    /// The day's region's voice: the estimate line (#251 PR D).
+    var voice: RegionVoice = .newYork
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The day map's VoiceOver label: "Map of this day's walk.", or in Los
+    /// Angeles County, where a day can hold a drive, "Map of this day."
+    /// (#251 PR D).
+    static func mapLabel(_ region: Region) -> String {
+        AppCopy.voiced(AppCopy.YourWalks.dayMapLabel.copy, .dayMapLabel, in: region.voice).text
+    }
 
     /// The day map's VoiceOver value: "14 blocks, 9 new, 1.4 miles.", or
     /// with driving both modes' lines (DS3.4).
@@ -246,7 +257,7 @@ private struct WalkDaySummaryBar: View {
                     .foregroundStyle(Color.textMuted)
             }
             if isEstimate {
-                Text(AppCopy.YourWalks.estimates.copy.text)
+                Text(AppCopy.voiced(AppCopy.YourWalks.estimates.copy, .estimates, in: voice).text)
                     .font(.footnote)
                     .foregroundStyle(Color.textMuted)
                     .padding(.top, 4)

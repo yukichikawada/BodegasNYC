@@ -92,7 +92,7 @@ struct StreetsWalkedIntroSheet: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(content.permission.copy.text)
+            Text(content.permission.copy(in: viewModel.region.voice).text)
                 .font(.title3)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)

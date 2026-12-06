@@ -36,7 +36,9 @@ extension MapScreenView {
                         systemImage: "calendar"
                     )
                 }
-                .accessibilityHint(AppCopy.YourWalks.menuHint.copy.text)
+                .accessibilityHint(
+                    AppCopy.voiced(AppCopy.YourWalks.menuHint.copy, .calendarMenuHint, in: streetsVoice).text
+                )
                 .accessibilityFocused($focusedTopBarButton, equals: .yourWalks)
             }
         }
