@@ -28,4 +28,15 @@ nonisolated extension AppCopy.SoCal {
         case .importNothingNew, .importNoWalks, .importSaveFailure: copy
         }
     }
+
+    /// The text in a region's voice, for a screen that shows a string only
+    /// where the region drives (Your Blocks' driving lines, the walks-only
+    /// labels): Los Angeles's text, or the Bay Area's table. New York City
+    /// never shows these; it reads Los Angeles's, as today.
+    func copy(in voice: RegionVoice) -> CopyString {
+        switch voice {
+        case .newYork, .southernCalifornia: copy
+        case .bayArea: bayArea
+        }
+    }
 }

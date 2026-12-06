@@ -164,6 +164,7 @@ struct YourWalksSheet: View {
                             // The region's blue, and "Blocks walked" where it drives (#251 DS1, DS3.5).
                             .environment(\.walkedColor, viewModel.region.palette.walkedColor)
                             .environment(\.showsWalksOnly, viewModel.region.hasDriving)
+                            .environment(\.regionVoice, viewModel.region.voice)
                     case .recap:
                         recapTab(content)
                     }

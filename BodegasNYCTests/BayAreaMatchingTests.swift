@@ -197,6 +197,6 @@ struct BayAreaMatchingTests {
         #expect(freeway.routeID == 880 && freeway.name == "880")
         #expect(freeway.accessibilityLabel.hasPrefix("880, "), "\(freeway.accessibilityLabel)")
         #expect(section.freeways.dropFirst().allSatisfy { !$0.name.hasPrefix("the ") })
-        #expect(YourBlocksFreeway(routeID: 880, drivenMeters: 0, totalMeters: 1).name == "the 880")
+        #expect(YourBlocksFreeway(routeID: 880, drivenMeters: 0, totalMeters: 1, voice: .southernCalifornia).name == "the 880")
     }
 }

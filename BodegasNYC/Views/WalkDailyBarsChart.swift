@@ -31,6 +31,7 @@ struct WalkDailyBarsChart: View {
     /// The region's walked colour and its walks-only label (#251 DS1, DS3.5).
     @Environment(\.walkedColor) private var walkedColor
     @Environment(\.showsWalksOnly) private var showsWalksOnly
+    @Environment(\.regionVoice) private var regionVoice
 
     static let plotHeight: CGFloat = 140
     /// The walked-before tint (DS1, the breadcrumb track's tone).
@@ -91,7 +92,7 @@ struct WalkDailyBarsChart: View {
         return VStack(alignment: .leading, spacing: 4) {
             if showsWalksOnly {
                 // #251 DS3.5: the bars are walks only in a region that drives.
-                Text(AppCopy.SoCal.blocksWalked.copy.text)
+                Text(AppCopy.SoCal.blocksWalked.copy(in: regionVoice).text)
                     .font(.subheadline)
                     .foregroundStyle(Color.textMuted)
                     .accessibilityIdentifier("yourWalks.bars.blocksWalked")

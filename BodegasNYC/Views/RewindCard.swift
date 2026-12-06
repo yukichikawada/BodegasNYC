@@ -19,6 +19,7 @@ struct RewindCard: View {
     /// "Walks only for now." under the count in a region with driving
     /// (#251 DS3.5), also read after the day's value.
     @Environment(\.showsWalksOnly) private var showsWalksOnly
+    @Environment(\.regionVoice) private var regionVoice
     @AccessibilityFocusState private var isDayFocused: Bool
     /// The close button's measured width: its glyph outgrows 44pt at
     /// accessibility sizes, and the text keeps clear of it.
@@ -54,7 +55,7 @@ struct RewindCard: View {
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 if showsWalksOnly {
-                    Text(AppCopy.SoCal.walksOnly.copy.text)
+                    Text(AppCopy.SoCal.walksOnly.copy(in: regionVoice).text)
                         .font(.footnote)
                         .foregroundStyle(Color.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -68,7 +69,7 @@ struct RewindCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AppCopy.Rewind.day.copy.text)
         .accessibilityValue(
-            showsWalksOnly ? card.spokenValue + " " + AppCopy.SoCal.walksOnly.copy.text : card.spokenValue
+            showsWalksOnly ? card.spokenValue + " " + AppCopy.SoCal.walksOnly.copy(in: regionVoice).text : card.spokenValue
         )
         .accessibilityAdjustableAction { direction in
             switch direction {

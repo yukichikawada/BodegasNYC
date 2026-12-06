@@ -28,6 +28,7 @@ extension MapScreenView {
             // The region's blue and its walks-only line (#251 DS1, DS3.5).
             .environment(\.walkedColor, streets.region.palette.walkedColor)
             .environment(\.showsWalksOnly, streets.region.hasDriving)
+            .environment(\.regionVoice, streets.region.voice)
         }
     }
 

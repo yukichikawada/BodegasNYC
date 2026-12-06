@@ -51,4 +51,9 @@ extension EnvironmentValues {
     /// now." on Rewind's card, "Blocks walked" on the Progress chart and the
     /// bars, in a region with driving.
     @Entry var showsWalksOnly = false
+
+    /// The voice of the region a screen shows (#252 eng E3): the walks-only
+    /// labels read `AppCopy.SoCal` through it, so a Bay Area text reaches
+    /// them. Set beside `showsWalksOnly`.
+    @Entry var regionVoice: RegionVoice = .newYork
 }

@@ -253,16 +253,16 @@ struct YourBlocksFreeway: Equatable, Identifiable {
     var totalMeters: Double
     /// The region's voice names the route: "the 405", or "280" in the Bay
     /// Area (#252 design DS2).
-    var voice: RegionVoice = .southernCalifornia
+    var voice: RegionVoice
 
-    init(_ route: RouteProgress, voice: RegionVoice = .southernCalifornia) {
+    init(_ route: RouteProgress, voice: RegionVoice) {
         routeID = route.routeID
         drivenMeters = route.drivenTenthMeters
         totalMeters = route.totalMeters
         self.voice = voice
     }
 
-    init(routeID: UInt16, drivenMeters: Double, totalMeters: Double, voice: RegionVoice = .southernCalifornia) {
+    init(routeID: UInt16, drivenMeters: Double, totalMeters: Double, voice: RegionVoice) {
         self.routeID = routeID
         self.drivenMeters = drivenMeters
         self.totalMeters = totalMeters

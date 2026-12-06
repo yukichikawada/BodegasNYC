@@ -71,16 +71,14 @@ struct BayAreaVoiceTests {
     }
 
     /// protects=design DS2 and spec AC 13: a freeway in the Bay Area is its bare number ("280", "101",
-    /// "880"), in its row and its VoiceOver label, while Los Angeles still says "the 405" (and a row built
-    /// with no voice reads Los Angeles's); fails_when=the Bay Area says "the 280" or Los Angeles loses "the";
+    /// "880"), in its row and its VoiceOver label, while Los Angeles still says "the 405"; fails_when=the Bay Area says "the 280" or Los Angeles loses "the";
     /// no_claim=which routes the file holds (PR A).
     @Test func freewaysAreBareNumbersInTheBayArea() {
         #expect([280, 101, 880].map { AppCopy.freewayName($0, in: Self.bay) } == ["280", "101", "880"])
         #expect(AppCopy.freewayName(405, in: .southernCalifornia) == "the 405")
-        #expect(AppCopy.freewayName(405) == "the 405")
         #expect(AppCopy.freewayRowLabel(280, drivenMeters: 0, totalMeters: 100, in: Self.bay)
             == "280, 0 of 0.1 miles, 0 percent")
-        #expect(AppCopy.freewayRowLabel(405, drivenMeters: 0, totalMeters: 100) == "the 405, 0 of 0.1 miles, 0 percent")
+        #expect(AppCopy.freewayRowLabel(405, drivenMeters: 0, totalMeters: 100, in: .southernCalifornia) == "the 405, 0 of 0.1 miles, 0 percent")
         let row = YourBlocksFreeway(routeID: 101, drivenMeters: 0, totalMeters: 100, voice: Self.bay)
         #expect(row.name == "101" && row.accessibilityLabel.hasPrefix("101, "))
         for rule in [VoiceRule.noExclamation, .noEmoji, .noFirstPersonPlural, .noAppName, .noEmDash] {
@@ -146,5 +144,60 @@ struct BayAreaVoiceTests {
         #expect(hex(RegionPalette.losAngeles.pictureTrailColor, .light) == "#6EA8FF")
         #expect(RegionPalette.losAngeles.walkedColor == Color.walkedPacific && RegionPalette.newYork.walkedColor == Color.walked)
         #expect(RegionPalette.of(regionID: 3) == .bayArea && RegionPalette.of(regionID: 4) == .newYork)
+    }
+
+    /// protects=eng E3 for the screens that show a Southern California string only where the region drives
+    /// (Your Blocks' off-street line, Motion line, footer and Freeways header and footer; Rewind's and the
+    /// charts' walks-only labels): they read it through `SoCal.copy(in:)` with the region's voice, which gives
+    /// the Bay Area table's text in the Bay Area and Los Angeles's text elsewhere, and no file under
+    /// `BodegasNYC/` outside the copy files reads a `SoCal` case's `.copy` or `.withTrailingEllipsis`
+    /// directly; fails_when=a Bay Area text added to the table would not reach a screen (a view reads
+    /// `SoCal.<case>.copy` again, or `copy(in:)` ignores the Bay Area), or Los Angeles's or today's New York
+    /// text changes; no_claim=that every view passes the right region's voice (the drawn screens; the full
+    /// UI suite).
+    @Test func screensReadSouthernCaliforniaStringsThroughTheVoice() throws {
+        for line in AppCopy.SoCal.allCases {
+            #expect(line.copy(in: Self.bay) == line.bayArea, "\(line)")
+            #expect(line.copy(in: .southernCalifornia) == line.copy, "\(line)")
+            #expect(line.copy(in: .newYork) == line.copy, "\(line)")
+        }
+        let app = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "BodegasNYC", directoryHint: .isDirectory)
+        let direct = try NSRegularExpression(pattern: #"SoCal\.[A-Za-z]+\.(copy(?!\(in:)|withTrailingEllipsis)\b"#)
+        let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var scanned = 0
+        var offenders: [String] = []
+        for case let url as URL in files where url.pathExtension == "swift" {
+            guard !url.lastPathComponent.hasPrefix("AppCopy") else { continue }
+            scanned += 1
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for match in direct.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                offenders.append("\(url.lastPathComponent): \((text as NSString).substring(with: match.range))")
+            }
+        }
+        #expect(scanned > 100, "the app's sources were not found at \(app.path)")
+        #expect(offenders.isEmpty, "\(offenders)")
+    }
+
+    /// protects=the stated tiebreak in `StreetsWalkedViewModel.dayPalettes` (#252 QA): a day walked in Los
+    /// Angeles County and in the Bay Area takes the palette of the region latest in the catalog (the Bay
+    /// Area's), whichever region's history is read first; a day with a New York walk keeps the cyan (no
+    /// entry); a day in one region takes that region's; fails_when=the result depends on dictionary order,
+    /// Los Angeles wins a shared day, or New York loses its cyan; no_claim=how the day map draws the two walks.
+    @Test func aDayWalkedInLosAngelesAndTheBayAreaTakesTheBayAreasIron() {
+        func history(_ days: [Int]) -> WalkedHistory {
+            WalkedHistory(
+                days: days.map { WalkedDaySummary(day: WalkedDayKey(value: $0), walkedIDs: [1], newCount: 1, meters: 90) },
+                cumulative: [], estimatedThroughDay: nil, version: 1
+            )
+        }
+        let histories = [
+            1: history([20261203]), 2: history([20261201, 20261202, 20261203]), 3: history([20261202, 20261203])
+        ]
+        let palettes = StreetsWalkedViewModel.dayPalettes(histories: histories, catalog: .shipped)
+        #expect(palettes == [WalkedDayKey(value: 20261201): .losAngeles, WalkedDayKey(value: 20261202): .bayArea])
+        let reversed = RegionCatalog(regions: [.newYorkCity, .bayArea, .lancaster])
+        #expect(StreetsWalkedViewModel.dayPalettes(histories: histories, catalog: reversed)[WalkedDayKey(value: 20261202)]
+            == .losAngeles, "the catalog's order decides")
     }
 }

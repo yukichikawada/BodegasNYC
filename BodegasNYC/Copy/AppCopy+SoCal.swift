@@ -217,7 +217,7 @@ nonisolated extension AppCopy {
     /// DS2), "280", "101". New York City has no freeways; it reads the
     /// Southern California form, never shown. Lowercase mid-list by design,
     /// so a plain template held to the five global voice rules, not a value.
-    static func freewayName(_ routeID: UInt16, in voice: RegionVoice = .southernCalifornia) -> String {
+    static func freewayName(_ routeID: UInt16, in voice: RegionVoice) -> String {
         switch voice {
         case .newYork, .southernCalifornia: "the \(routeID)"
         case .bayArea: "\(routeID)"
@@ -241,7 +241,7 @@ nonisolated extension AppCopy {
     /// The row's one VoiceOver element (DS3.9): "the 405, 31 of 96 miles,
     /// 32 percent"; "280, 31 of 96 miles, 32 percent" in the Bay Area.
     static func freewayRowLabel(
-        _ routeID: UInt16, drivenMeters: Double, totalMeters: Double, in voice: RegionVoice = .southernCalifornia
+        _ routeID: UInt16, drivenMeters: Double, totalMeters: Double, in voice: RegionVoice
     ) -> String {
         // Mid-list, so "under 0.1", as "less than 0.1 percent".
         let shown = freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters)
