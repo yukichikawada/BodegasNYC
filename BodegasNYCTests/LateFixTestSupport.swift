@@ -63,13 +63,16 @@ enum LateFixRuns {
         var differences: [String] = []
         var scoped: [Set<WalkedDayKey>] = []
         var whole = 0
+        /// The new rows each day-scoped write counted, kept or not (both regions).
+        var inserts: [Int] = []
     }
 
     /// `fixes` without the one at `late`, matched with `before`; then that fix, matched with `after` as a late
     /// fix, compared with the same delivery rebuilt whole. With `onePass`, also compared with it.
     static func compare(
         _ fixes: [WalkedPointSnapshot], late: Int, before: VehicleActivity, after: VehicleActivity,
-        onePass: X.Saved? = nil, pageSize: Int = WalkedBlockStore.pageSize
+        onePass: X.Saved? = nil, pageSize: Int = WalkedBlockStore.pageSize,
+        chunkSize: Int = WalkedBlockStore.rebuildChunkSize
     ) async throws -> Outcome {
         var early = fixes
         let fix = early.remove(at: late)
@@ -78,7 +81,7 @@ enum LateFixRuns {
         try D.seed(early, in: container.mainContext)
         let first = X.actor(container, activity: before, pageSize: pageSize)
         _ = await first.catchUp()
-        let actor = X.actor(container, activity: after, pageSize: pageSize)
+        let actor = X.actor(container, activity: after, pageSize: pageSize, chunkSize: chunkSize)
         _ = await actor.summary(regionID: 2) // Loaded as a running app has it, so the late pass mirrors into it.
         _ = await actor.history(regionID: 2)
         _ = await actor.drivenHistories(showing: 2)
@@ -99,7 +102,8 @@ enum LateFixRuns {
         _ = await X.actor(reference, activity: after, pageSize: pageSize).catchUp()
         let (expected, _) = await read(X.actor(reference, activity: after, pageSize: pageSize))
 
-        var outcome = Outcome(scoped: scoped, whole: whole)
+        let inserts = await actor.scopedInsertCounts(regionID: 1) + actor.scopedInsertCounts(regionID: 2)
+        var outcome = Outcome(scoped: scoped, whole: whole, inserts: inserts)
         outcome.differences = saved.differences(from: try X.saved(reference)).map { "vs whole rebuild: " + $0 }
             + (onePass.map { saved.differences(from: $0).map { "vs one pass: " + $0 } } ?? [])
         if live.summary != expected.summary { outcome.differences.append("summary") }

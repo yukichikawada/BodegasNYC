@@ -155,6 +155,9 @@ actor BlockMatchingActor {
     /// `regionID` (#251 PR B2, tests).
     func scopedRebuilds(regionID: Int) -> [Set<WalkedDayKey>] { stores[regionID]?.scopedRebuilds ?? [] }
 
+    /// The new rows each day-scoped write in `regionID` counted (tests).
+    func scopedInsertCounts(regionID: Int) -> [Int] { stores[regionID]?.scopedInsertCounts ?? [] }
+
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.
     func catchUp() async -> Outcome {

@@ -6,7 +6,10 @@ import SwiftData
 // - A pass that rebuilds no region whole (late fixes: regions rebuilt by
 //   days, the others matched incrementally) never deletes a match state: it
 //   writes its days' rows, masks, states, evidence and flips in one save, so
-//   an interruption leaves the store as it was.
+//   an interruption leaves the store as it was. A day-scoped region whose
+//   save would insert more new rows than one chunk (`rebuildChunkSize`;
+//   updates in place and deletes do not count) is matched again whole
+//   instead (`ScopeTooLarge`), and saves as below.
 // - A pass that rebuilds a region whole and has more to write than one page
 //   (evidence and flips) or more rows than one chunk deletes the states of
 //   the regions it rebuilds whole, then saves the evidence and flips page by
@@ -16,6 +19,12 @@ import SwiftData
 //   whole are written only in the last save, with that region's rows.
 // - Anything else saves once.
 nonisolated extension WalkedBlockStore {
+    /// Day-scoped regions whose one save would insert more rows than one
+    /// chunk (#251 PR B2): the pass matches them again, whole.
+    struct ScopeTooLarge: Error {
+        let regionIDs: [Int]
+    }
+
     static func write(
         _ stream: HistoryStream,
         plan: Plan,
@@ -25,6 +34,17 @@ nonisolated extension WalkedBlockStore {
     ) throws -> Bool {
         let context = plan.context
         let results = stream.finish()
+        // A day-scoped region saves in the pass's one save: more new rows than one chunk rebuild it whole.
+        var tooLarge: [Int] = []
+        for result in results {
+            guard result.step.kind == .rebuild, let days = result.step.days else { continue }
+            let inserts = try result.store.modes.reduce(0) {
+                $0 + (try result.store.scopedInserts(result.result[$1], days: days, mode: $1, in: context))
+            }
+            result.store.noteScopedInserts(inserts)
+            if inserts > result.store.rebuildChunkSize { tooLarge.append(result.store.region.id) }
+        }
+        if !tooLarge.isEmpty { throw ScopeTooLarge(regionIDs: tooLarge) }
         guard let first = results.first?.store else {
             return try finishSave(stream.writes, [], plan, seam, shouldCommit)
         }

@@ -93,27 +93,21 @@ nonisolated extension WalkedBlockStore {
         WalkedPassProfile.mark("hold-back")
         var steps = plan.steps
         try widenForEvidence(&steps, stores: stores, scope: scope, activity: activity, in: context)
-        let stepped = stores.compactMap { store in steps[store.region.id].map { (store, $0) } }
-        let spans = try streamSpans(scope: scope, stepped: stepped, activity: activity, in: context)
-        let stream = HistoryStream(
-            stepped: stepped, activity: activity, held: held, scope: scope,
-            cutoff: first.now().addingTimeInterval(-WalkedEstimate.askableWindow(for: .rebuild))
-        )
         do {
-            // Read and match first; nothing is written before every leg is matched.
-            for span in spans {
-                stream.startSpan()
-                try readPages(span, pageSize: first.historyPageSize, context: { makeContext(first.container) }) {
-                    rows, snapshots, _ in
-                    stream.read(rows, snapshots)
-                    WalkedPassProfile.mark("read")
-                    stream.matchReady(final: false)
-                    WalkedPassProfile.mark("match")
-                }
-                stream.matchReady(final: true)
-                WalkedPassProfile.mark("match")
+            do {
+                return try readMatchAndWrite(
+                    plan, steps: steps, scope: scope, held: held, stores: stores, activity: activity,
+                    seam: seam, shouldCommit: shouldCommit
+                )
+            } catch let tooLarge as ScopeTooLarge {
+                // Nothing is written yet: match those regions again, whole, and save in chunks.
+                context.rollback()
+                for id in tooLarge.regionIDs { steps[id] = RegionStep(kind: .rebuild) }
+                return try readMatchAndWrite(
+                    plan, steps: steps, scope: scope, held: held, stores: stores, activity: activity,
+                    seam: seam, shouldCommit: shouldCommit
+                )
             }
-            return try write(stream, plan: plan, spans: spans, seam: seam, shouldCommit: shouldCommit)
         } catch is HistoryCancelled {
             context.rollback()
             return false
@@ -121,6 +115,40 @@ nonisolated extension WalkedBlockStore {
             context.rollback()
             throw error
         }
+    }
+
+    /// One read, match and write of a history pass with `steps`.
+    private static func readMatchAndWrite(
+        _ plan: Plan,
+        steps: [Int: RegionStep],
+        scope: HistoryScope,
+        held: WalkedPointSnapshot?,
+        stores: [WalkedBlockStore],
+        activity: VehicleActivity,
+        seam: (BlockMatchingActor.CommitPoint) throws -> Void,
+        shouldCommit: () -> Bool
+    ) throws -> Bool {
+        guard let first = stores.first else { return false }
+        let stepped = stores.compactMap { store in steps[store.region.id].map { (store, $0) } }
+        let spans = try streamSpans(scope: scope, stepped: stepped, activity: activity, in: plan.context)
+        let stream = HistoryStream(
+            stepped: stepped, activity: activity, held: held, scope: scope,
+            cutoff: first.now().addingTimeInterval(-WalkedEstimate.askableWindow(for: .rebuild))
+        )
+        // Read and match first; nothing is written before every leg is matched.
+        for span in spans {
+            stream.startSpan()
+            try readPages(span, pageSize: first.historyPageSize, context: { makeContext(first.container) }) {
+                rows, snapshots, _ in
+                stream.read(rows, snapshots)
+                WalkedPassProfile.mark("read")
+                stream.matchReady(final: false)
+                WalkedPassProfile.mark("match")
+            }
+            stream.matchReady(final: true)
+            WalkedPassProfile.mark("match")
+        }
+        return try write(stream, plan: plan, spans: spans, seam: seam, shouldCommit: shouldCommit)
     }
 
     /// The first fix the pass holds back (eng A4), every fix from it on

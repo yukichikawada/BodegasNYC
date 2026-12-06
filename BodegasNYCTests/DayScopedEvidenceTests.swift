@@ -97,4 +97,30 @@ struct DayScopedEvidenceTests {
         let after = try D.rows(with, region: 2).days[key] ?? 0
         #expect(after > before, "next day's metres \(before) -> \(after)")
     }
+
+    /// protects=the bound on a day-scoped pass's one save (#251 PR B2, after QA): a late fix whose day-scoped
+    /// write would insert exactly as many new rows as one chunk (`rebuildChunkSize`) stays day-scoped and saves
+    /// once; with the chunk one row smaller the same pass falls back to a whole rebuild of the region (saved
+    /// in chunks); both equal the same delivery rebuilt whole; fails_when=the count includes updates or
+    /// deletes, the fallback keeps the day-scoped rows, or the rebuild after the fallback differs;
+    /// no_claim=the bound is exercised at a chunk size set to the pass's own count (N and N - 1, N found by a
+    /// first run), not at the shipped 2,000; Motion & Fitness appearing at the late fix makes the new rows.
+    @Test func aDayScopedSaveOverOneChunkFallsBackToAWholeRebuild() async throws {
+        let history = DayScopedRebuildTests.history(seed: 1)
+        let fixes = D.marked(history, .unknown)
+        let answers = X.activity(for: history)
+        let late = fixes.count / 2
+        let probe = try await LateFixRuns.compare(fixes, late: late, before: .unavailable, after: answers, chunkSize: 100_000)
+        let count = try #require(probe.inserts.max())
+        #expect(count >= 2 && probe.whole == 0 && !probe.scoped.isEmpty, "\(probe.inserts) \(probe.whole)")
+
+        let atBound = try await LateFixRuns.compare(fixes, late: late, before: .unavailable, after: answers, chunkSize: count)
+        #expect(atBound.differences.isEmpty, "\(atBound.differences)")
+        #expect(atBound.whole == 0 && atBound.scoped.count == probe.scoped.count, "at the bound it stays day-scoped")
+
+        let over = try await LateFixRuns.compare(fixes, late: late, before: .unavailable, after: answers, chunkSize: count - 1)
+        #expect(over.differences.isEmpty, "\(over.differences)")
+        #expect(over.whole >= 1 && over.scoped.count < probe.scoped.count, "over the bound it rebuilds whole")
+        print("B2 day-scoped bound: \(count) new rows; at the bound scoped \(atBound.scoped.count), over it whole \(over.whole)")
+    }
 }

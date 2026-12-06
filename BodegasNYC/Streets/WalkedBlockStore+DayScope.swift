@@ -110,6 +110,39 @@ nonisolated extension WalkedBlockStore {
         return .patched(changed: changed, removed: removed)
     }
 
+    /// The rows `writeDayScoped` would insert for `result`: its day block
+    /// rows, day rows and block masks that have no saved row yet.
+    func scopedInserts(
+        _ result: BlockMatcher.ModeResult,
+        days: Set<WalkedDayKey>,
+        mode: TravelMode,
+        in context: ModelContext
+    ) throws -> Int {
+        let dayValues = days.map(\.value)
+        struct Key: Hashable { let day: Int, id: UInt32 }
+        let savedDayBlocks = Set(try fetchDayBlocks(context, mode: mode, days: dayValues).map {
+            Key(day: $0.day, id: $0.physicalID)
+        })
+        let savedDays = Set(try fetchDays(context, mode: mode, days: dayValues).map(\.day))
+        var count = 0
+        var touched = Set<UInt32>()
+        for (day, delta) in result.days {
+            if !savedDays.contains(day.value) { count += 1 }
+            for id in delta.masks.keys {
+                touched.insert(id)
+                if !savedDayBlocks.contains(Key(day: day.value, id: id)) { count += 1 }
+            }
+        }
+        let regionID = region.id, modeValue = mode.rawValue
+        var saved = 0
+        for batch in Self.batches(of: touched.map(Int.init)) {
+            saved += try context.fetchCount(FetchDescriptor<RegionBlock>(predicate: #Predicate {
+                $0.region == regionID && $0.mode == modeValue && batch.contains($0.storedPhysicalID)
+            }))
+        }
+        return count + touched.count - saved
+    }
+
     static func batches(of ids: [Int], size: Int = 1_000) -> [[Int]] {
         stride(from: 0, to: ids.count, by: size).map { Array(ids[$0 ..< min($0 + size, ids.count)]) }
     }
