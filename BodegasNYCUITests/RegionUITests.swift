@@ -201,8 +201,8 @@ final class RegionUITests: XCTestCase {
 
     /// protects=design DS4.4 (the review's third new test): with Rewind open on Wednesday, a fix arriving in
     /// Lancaster does not change the day on screen; once Rewind closes the map follows the fix (the button
-    /// reads region 2, "Los Angeles County" since #251 PR B), which shows the fix did arrive; fails_when=the fix closes Rewind, moves its day or
-    /// swaps its region, or never lands; no_claim=a fix from the phone (`-UITestFixOnRewind` hands it to the
+    /// reads region 2, "Los Angeles County" since #251 PR B), which shows the fix did arrive;
+    /// fails_when=the fix closes Rewind, moves its day or swaps its region, or never lands; no_claim=a fix from the phone (`-UITestFixOnRewind` hands it to the
     /// view model, as the recorder or the distances' fix would), and a map settle (unit test
     /// `RegionWalksTests.rewindHoldsItsRegionAndDay`).
     @MainActor

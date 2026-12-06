@@ -49,7 +49,9 @@ struct StreetGridIdentityTests {
         Subject(
             tag: 2, name: "Los Angeles County", queries: 20_000,
             filters: [
-                .all, .walking(in: .lancaster),
+                // What `.walking(in: .lancaster)` was when the results were recorded (Lancaster's streets);
+                // #251 PR B made the county walk too, so the recorded filter is spelled out.
+                .all, SegmentFilter(areaCodes: [1], roadClasses: [0]),
                 SegmentFilter(areaCodes: [2], roadClasses: [0]), SegmentFilter(areaCodes: [1, 2], roadClasses: [1])
             ],
             maskAreas: [Region.lancaster.areas, [.lancaster], [.losAngelesCounty]]
