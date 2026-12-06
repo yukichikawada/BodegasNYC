@@ -36,6 +36,9 @@ actor BlockMatchingActor {
         /// save: 0 the deletion of the states of the regions it rebuilds,
         /// then each page's ride evidence and flips from 1.
         case historyPage(Int)
+        /// A history pass has read page n of history (from 1), before it
+        /// matches it; nothing is written yet (tests deliver fixes here).
+        case historyRead(Int)
         /// A pass has staged its writes; its generation check comes next.
         case beforeCheck
         /// A pass passed its check; its `save()` comes next.
@@ -155,8 +158,11 @@ actor BlockMatchingActor {
     /// `regionID` (#251 PR B2, tests).
     func scopedRebuilds(regionID: Int) -> [Set<WalkedDayKey>] { stores[regionID]?.scopedRebuilds ?? [] }
 
-    /// The new rows each day-scoped write in `regionID` counted (tests).
-    func scopedInsertCounts(regionID: Int) -> [Int] { stores[regionID]?.scopedInsertCounts ?? [] }
+    /// Each day-scoped save's new rows and evidence-plus-flip writes in
+    /// `regionID`, as counted before saving (tests).
+    func scopedSaveSizes(regionID: Int) -> [[Int]] {
+        (stores[regionID]?.scopedSaveSizes ?? []).map { [$0.inserts, $0.writes] }
+    }
 
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.

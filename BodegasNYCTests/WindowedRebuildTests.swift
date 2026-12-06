@@ -21,7 +21,8 @@ struct WindowedRebuildTests {
     private typealias X = RebuildFixtures
     private typealias F = StreetFixtures
 
-    private static let seeds: [UInt64] = [1, 2, 3, 4]
+    /// Seeds 1 and 2 by default; 1 to 4 with `TEST_RUNNER_BODEGAS_PERF_TESTS=1`.
+    private static var seeds: [UInt64] { X.exhaustive ? [1, 2, 3, 4] : [1, 2] }
 
     private static func flags(_ points: [WalkedPointSnapshot], _ region: Region) -> [Bool] {
         points.map { region.bounds.contains($0.coordinate) }
@@ -103,7 +104,7 @@ struct WindowedRebuildTests {
     /// the matcher (`ReferenceMatcher`), not `main`'s binary.
     @Test func everyPageSizeSavesTheOnePassRows() async throws {
         var runs = 0
-        for seed in Self.seeds.prefix(3) {
+        for seed in Self.seeds.prefix(X.exhaustive ? 3 : 1) {
             let history = Self.settledHistory(seed: seed)
             for marked in [true, false] {
                 let fixes = marked ? history : D.marked(history, .unknown)

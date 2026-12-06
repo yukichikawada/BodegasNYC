@@ -43,6 +43,7 @@ nonisolated extension WalkedBlockStore {
     static func readPages(
         _ span: TimeSpan,
         pageSize: Int,
+        unmatchedOnly: Bool = false,
         context: () -> ModelContext,
         body: (_ rows: [WalkedPoint], _ snapshots: [WalkedPointSnapshot], _ context: ModelContext) throws -> Void
     ) throws {
@@ -52,12 +53,18 @@ nonisolated extension WalkedBlockStore {
         let size = max(1, pageSize)
         while true {
             let pageContext = context()
-            var descriptor = FetchDescriptor<WalkedPoint>(
-                predicate: lowerIncluded
-                    ? #Predicate { $0.recordedAt >= lower && $0.recordedAt <= end }
-                    : #Predicate { $0.recordedAt > lower && $0.recordedAt <= end },
-                sortBy: [SortDescriptor(\.recordedAt)]
-            )
+            let bound = lower
+            let predicate: Predicate<WalkedPoint>
+            if unmatchedOnly {
+                predicate = lowerIncluded
+                    ? #Predicate { $0.isMatched == false && $0.recordedAt >= bound && $0.recordedAt <= end }
+                    : #Predicate { $0.isMatched == false && $0.recordedAt > bound && $0.recordedAt <= end }
+            } else {
+                predicate = lowerIncluded
+                    ? #Predicate { $0.recordedAt >= bound && $0.recordedAt <= end }
+                    : #Predicate { $0.recordedAt > bound && $0.recordedAt <= end }
+            }
+            var descriptor = FetchDescriptor<WalkedPoint>(predicate: predicate, sortBy: [SortDescriptor(\.recordedAt)])
             descriptor.fetchLimit = size
             var rows = try pageContext.fetch(descriptor)
             var done = rows.count < size
@@ -67,6 +74,7 @@ nonisolated extension WalkedBlockStore {
                     rows = try pageContext.fetch(
                         FetchDescriptor<WalkedPoint>(predicate: #Predicate { $0.recordedAt == last })
                     )
+                    if unmatchedOnly { rows.removeAll { $0.isMatched } }
                     lower = last
                     lowerIncluded = false
                 } else {
@@ -125,6 +133,29 @@ nonisolated extension WalkedBlockStore {
             $0.recordedAt >= start && $0.recordedAt <= end
         }))
         return ordered(rows)
+    }
+
+    /// `snapshots(in:context:)` as of `scope`'s plan: without the fixes
+    /// delivered since (`HistoryScope.unmatchedAtPlan`).
+    static func snapshots(
+        in span: TimeSpan, asOf scope: HistoryScope, context: ModelContext
+    ) throws -> [WalkedPointSnapshot] {
+        let start = span.start, end = span.end
+        let rows = try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate {
+            $0.recordedAt >= start && $0.recordedAt <= end
+        }))
+        return ordered(rows.filter { $0.isMatched || scope.unmatchedAtPlan.contains($0.id) })
+    }
+
+    /// The ids of every unmatched fix, read a page at a time.
+    static func unmatchedIDs(_ container: ModelContainer, pageSize: Int) throws -> Set<UUID> {
+        var ids = Set<UUID>()
+        let everything = TimeSpan(start: .distantPast, end: .distantFuture)
+        let context = { makeContext(container) }
+        try readPages(everything, pageSize: pageSize, unmatchedOnly: true, context: context) { rows, _, _ in
+            ids.formUnion(rows.map(\.id))
+        }
+        return ids
     }
 
     /// The span `core` with read context around it: at least

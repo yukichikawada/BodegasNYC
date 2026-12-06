@@ -22,6 +22,13 @@ nonisolated extension WalkedBlockStore {
         var withheld: [Region]
         /// The late fixes, in history order (they are read and flipped).
         var late: [WalkedPointSnapshot] = []
+        /// Every fix unmatched when the pass was planned (#251 PR B2, QA
+        /// round 2). The pass reads history as of its plan: a matched fix
+        /// was there (nothing else flips while a pass runs), an unmatched
+        /// one only if it is here. A fix delivered while the pass runs is
+        /// not read, so it neither shapes a leg nor gets flipped; the next
+        /// pass matches it.
+        var unmatchedAtPlan: Set<UUID> = []
         /// Oldest to newest fix at plan time; `nil` for an empty history.
         /// Fixes recorded after it are left for the next pass.
         var span: TimeSpan?
@@ -39,6 +46,7 @@ nonisolated extension WalkedBlockStore {
     ) throws -> Plan {
         let span = try historySpan(in: context)
         let late = scope.late, predecessor = scope.predecessor
+        let unmatched = try unmatchedIDs(stores[0].container, pageSize: stores[0].historyPageSize)
         let changed = try daysChanged(
             byLate: late, regions: stores.map(\.region).filter { !rebuilding.contains($0.id) }, in: context
         )
@@ -61,7 +69,9 @@ nonisolated extension WalkedBlockStore {
         }
         return Plan(
             kind: .rebuild, context: context, snapshots: [], unmatched: [], evidenceRows: [], steps: steps,
-            history: HistoryScope(predecessor: predecessor, withheld: scope.withheld, late: late, span: span)
+            history: HistoryScope(
+                predecessor: predecessor, withheld: scope.withheld, late: late, unmatchedAtPlan: unmatched, span: span
+            )
         )
     }
 
@@ -93,20 +103,16 @@ nonisolated extension WalkedBlockStore {
         WalkedPassProfile.mark("hold-back")
         var steps = plan.steps
         try widenForEvidence(&steps, stores: stores, scope: scope, activity: activity, in: context)
+        var page = 0
+        let pass = PassInputs(plan: plan, scope: scope, held: held, stores: stores, activity: activity)
         do {
             do {
-                return try readMatchAndWrite(
-                    plan, steps: steps, scope: scope, held: held, stores: stores, activity: activity,
-                    seam: seam, shouldCommit: shouldCommit
-                )
+                return try readMatchAndWrite(pass, steps: steps, page: &page, seam: seam, shouldCommit: shouldCommit)
             } catch let tooLarge as ScopeTooLarge {
                 // Nothing is written yet: match those regions again, whole, and save in chunks.
                 context.rollback()
                 for id in tooLarge.regionIDs { steps[id] = RegionStep(kind: .rebuild) }
-                return try readMatchAndWrite(
-                    plan, steps: steps, scope: scope, held: held, stores: stores, activity: activity,
-                    seam: seam, shouldCommit: shouldCommit
-                )
+                return try readMatchAndWrite(pass, steps: steps, page: &page, seam: seam, shouldCommit: shouldCommit)
             }
         } catch is HistoryCancelled {
             context.rollback()
@@ -117,17 +123,25 @@ nonisolated extension WalkedBlockStore {
         }
     }
 
-    /// One read, match and write of a history pass with `steps`.
+    /// What every attempt of a history pass reads with.
+    private struct PassInputs {
+        let plan: Plan
+        let scope: HistoryScope
+        let held: WalkedPointSnapshot?
+        let stores: [WalkedBlockStore]
+        let activity: VehicleActivity
+    }
+
+    /// One read, match and write of a history pass with `steps`; `page`
+    /// counts the pages read over every attempt (`.historyRead`).
     private static func readMatchAndWrite(
-        _ plan: Plan,
+        _ pass: PassInputs,
         steps: [Int: RegionStep],
-        scope: HistoryScope,
-        held: WalkedPointSnapshot?,
-        stores: [WalkedBlockStore],
-        activity: VehicleActivity,
+        page: inout Int,
         seam: (BlockMatchingActor.CommitPoint) throws -> Void,
         shouldCommit: () -> Bool
     ) throws -> Bool {
+        let (plan, scope, held, stores, activity) = (pass.plan, pass.scope, pass.held, pass.stores, pass.activity)
         guard let first = stores.first else { return false }
         let stepped = stores.compactMap { store in steps[store.region.id].map { (store, $0) } }
         let spans = try streamSpans(scope: scope, stepped: stepped, activity: activity, in: plan.context)
@@ -140,6 +154,8 @@ nonisolated extension WalkedBlockStore {
             stream.startSpan()
             try readPages(span, pageSize: first.historyPageSize, context: { makeContext(first.container) }) {
                 rows, snapshots, _ in
+                page += 1
+                try seam(.historyRead(page))
                 stream.read(rows, snapshots)
                 WalkedPassProfile.mark("read")
                 stream.matchReady(final: false)
@@ -164,7 +180,7 @@ nonisolated extension WalkedBlockStore {
         guard let span = scope.span, stores.contains(where: { $0.driving != nil }) else { return nil }
         let windowStart = span.end.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds)
         let before = try time(ofFix: 1, before: windowStart, in: context) ?? windowStart
-        let suffix = try snapshots(in: TimeSpan(start: before, end: span.end), context: context)
+        let suffix = try snapshots(in: TimeSpan(start: before, end: span.end), asOf: scope, context: context)
         // The new tail starts after the predecessor; a hold starts nowhere before it.
         let from = scope.predecessor.map { predecessor in
             suffix.firstIndex { WalkedPointSnapshot.sortsBefore(predecessor, $0) } ?? suffix.count

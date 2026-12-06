@@ -6,10 +6,12 @@ import SwiftData
 // - A pass that rebuilds no region whole (late fixes: regions rebuilt by
 //   days, the others matched incrementally) never deletes a match state: it
 //   writes its days' rows, masks, states, evidence and flips in one save, so
-//   an interruption leaves the store as it was. A day-scoped region whose
-//   save would insert more new rows than one chunk (`rebuildChunkSize`;
-//   updates in place and deletes do not count) is matched again whole
-//   instead (`ScopeTooLarge`), and saves as below.
+//   an interruption leaves the store as it was. When that save would
+//   insert more new rows than one chunk (`rebuildChunkSize`, over every
+//   region; updates in place and deletes do not count) or write more
+//   evidence and flips than one page (`historyPageSize`), its day-scoped
+//   regions are matched again whole instead (`ScopeTooLarge`) and it
+//   saves as below.
 // - A pass that rebuilds a region whole and has more to write than one page
 //   (evidence and flips) or more rows than one chunk deletes the states of
 //   the regions it rebuilds whole, then saves the evidence and flips page by
@@ -19,8 +21,9 @@ import SwiftData
 //   whole are written only in the last save, with that region's rows.
 // - Anything else saves once.
 nonisolated extension WalkedBlockStore {
-    /// Day-scoped regions whose one save would insert more rows than one
-    /// chunk (#251 PR B2): the pass matches them again, whole.
+    /// Day-scoped regions whose one save would be too large (#251 PR B2):
+    /// more new rows than one chunk, or more evidence and flips than one
+    /// page, over the whole save. The pass matches them again, whole.
     struct ScopeTooLarge: Error {
         let regionIDs: [Int]
     }
@@ -34,17 +37,23 @@ nonisolated extension WalkedBlockStore {
     ) throws -> Bool {
         let context = plan.context
         let results = stream.finish()
-        // A day-scoped region saves in the pass's one save: more new rows than one chunk rebuild it whole.
-        var tooLarge: [Int] = []
+        // Day-scoped regions save in the pass's one save, with every evidence and flip of the pass: more new
+        // rows than one chunk, or more evidence and flips than one page, rebuild them whole instead.
+        var scoped: [WalkedBlockStore] = []
+        var inserts = 0
         for result in results {
             guard result.step.kind == .rebuild, let days = result.step.days else { continue }
-            let inserts = try result.store.modes.reduce(0) {
+            scoped.append(result.store)
+            inserts += try result.store.modes.reduce(0) {
                 $0 + (try result.store.scopedInserts(result.result[$1], days: days, mode: $1, in: context))
             }
-            result.store.noteScopedInserts(inserts)
-            if inserts > result.store.rebuildChunkSize { tooLarge.append(result.store.region.id) }
         }
-        if !tooLarge.isEmpty { throw ScopeTooLarge(regionIDs: tooLarge) }
+        if let bound = scoped.first {
+            for store in scoped { store.noteScopedSave(inserts: inserts, writes: stream.writes.count) }
+            if inserts > bound.rebuildChunkSize || stream.writes.count > bound.historyPageSize {
+                throw ScopeTooLarge(regionIDs: scoped.map(\.region.id))
+            }
+        }
         guard let first = results.first?.store else {
             return try finishSave(stream.writes, [], plan, seam, shouldCommit)
         }
@@ -199,7 +208,7 @@ nonisolated extension WalkedBlockStore {
         let lookBack = start.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds)
         let readStart = try time(ofFix: 1, before: lookBack, in: context) ?? lookBack
         let readEnd = min(span.end, try time(ofFixAfter: end, in: context) ?? end)
-        let fixes = try snapshots(in: TimeSpan(start: readStart, end: readEnd), context: context)
+        let fixes = try snapshots(in: TimeSpan(start: readStart, end: readEnd), asOf: scope, context: context)
         var added: [Int: Set<WalkedDayKey>] = [:]
         for index in fixes.indices.dropFirst() {
             let fix = fixes[index], previous = fixes[index - 1]

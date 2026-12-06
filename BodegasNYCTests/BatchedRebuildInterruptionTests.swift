@@ -72,10 +72,12 @@ struct BatchedRebuildInterruptionTests {
     }
 
     /// protects=eng A7 for PR B2's batched passes, and QA finding 2: a whole rebuild (with region 1's new
-    /// fixes matched in the same pass), in pages of 32 fixes and chunks of 8 rows, interrupted before each of
+    /// fixes matched in the same pass), in pages of 160 fixes and chunks of 8 rows, interrupted before each of
     /// its saves in turn (the states' delete, which comes only after every leg is matched, every page, every
     /// row chunk, the last save), leaves region 2 with no match state and no summary to show from the
-    /// delete on (before it nothing is saved and the old state stands, as after any failed pass); a
+    /// delete on; interrupted after any page it reads (before it writes), or before the delete, it leaves
+    /// the state and every row, evidence and flag as they were (QA round 2: a delete moved back to the start
+    /// of the pass fails here); a
     /// day-scoped pass (a late fix), interrupted before its check or its one save, leaves both regions'
     /// rows, states, evidence and flags exactly as they were; a late fix whose day-scoped save would insert
     /// more than a chunk falls back to the whole rebuild and behaves as one; and a relaunch saves exactly what an
@@ -90,13 +92,15 @@ struct BatchedRebuildInterruptionTests {
         let chunk = setup == .lateFix ? 100_000 : 8
         let reference = try makeInMemoryModelContainer()
         let stamp = try await Self.prepare(setup, in: reference)
-        _ = await X.actor(reference, northStamp: stamp, activity: activity, pageSize: 32, chunkSize: chunk).catchUp()
+        _ = await X.actor(reference, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk).catchUp()
         let expected = try X.saved(reference)
         #expect(expected.matched.values.allSatisfy { $0 })
 
         // Every save point in turn: the numbered ones until the first that a pass does not reach.
         var interrupted: [BlockMatchingActor.CommitPoint] = []
-        let families: [(Int) -> BlockMatchingActor.CommitPoint] = [{ .historyPage($0) }, { .rebuildChunk($0) }]
+        let families: [(Int) -> BlockMatchingActor.CommitPoint] = [
+            { .historyRead($0 + 1) }, { .historyPage($0) }, { .rebuildChunk($0) }
+        ]
         var queue: [BlockMatchingActor.CommitPoint] = [.beforeCheck, .beforeSave]
         var family = 0, number = 0
         while true {
@@ -112,7 +116,7 @@ struct BatchedRebuildInterruptionTests {
             _ = try await Self.prepare(setup, in: container)
             let before = try X.saved(container)
             let hit = Hit()
-            let broken = X.actor(container, northStamp: stamp, activity: activity, pageSize: 32, chunkSize: chunk) { reached in
+            let broken = X.actor(container, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk) { reached in
                 if reached == point {
                     hit.mark()
                     throw Interrupted()
@@ -135,7 +139,11 @@ struct BatchedRebuildInterruptionTests {
                 let changed = try X.saved(container).differences(from: before)
                 #expect(changed.isEmpty, "\(setup) at \(point): the interrupted pass changed \(changed)")
             case .stampBump, .lateFixFallback:
-                if point != .historyPage(0) {
+                if case .historyRead = point {
+                    // Reading and matching: nothing written yet, the state and every row as they were.
+                    let changed = try X.saved(container).differences(from: before)
+                    #expect(state != nil && changed.isEmpty, "\(setup) at \(point): written before matching: \(changed)")
+                } else if point != .historyPage(0) {
                     #expect(state == nil, "\(setup) at \(point): a state survived")
                 }
             }
@@ -143,7 +151,7 @@ struct BatchedRebuildInterruptionTests {
             if state == nil {
                 #expect(fresh.walkedIDs.isEmpty && fresh.drivenIDs.isEmpty, "\(setup) at \(point): a partial result is shown")
             }
-            _ = await X.actor(container, northStamp: stamp, activity: activity, pageSize: 32, chunkSize: chunk).catchUp()
+            _ = await X.actor(container, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk).catchUp()
             let differences = try X.saved(container).differences(from: expected)
             #expect(differences.isEmpty, "\(setup) at \(point): \(differences)")
         }

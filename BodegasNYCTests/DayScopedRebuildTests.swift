@@ -41,12 +41,13 @@ struct DayScopedRebuildTests {
     /// changes is not rebuilt, a block mask is not the OR over its days, an estimate or evidence differs, the
     /// in-memory summary or days are not patched as saved, or a region rebuilds whole; no_claim=made-up
     /// streets; the precondition that saved rows are one pass's (what the batching equivalence tests prove)
-    /// is assumed, not tested here.
+    /// is assumed, not tested here; seed 1 at every position by default, seeds 2 and 3 too with
+    /// `TEST_RUNNER_BODEGAS_PERF_TESTS=1`.
     @Test(arguments: [true, false])
     func aLateFixAnywhereEqualsAWholeRebuild(marked: Bool) async throws {
         var failures: [String] = []
         var scopedPasses = 0, multiDay = 0, whole = 0, cases = 0
-        for seed: UInt64 in [1, 2, 3] {
+        for seed: UInt64 in X.exhaustive ? [1, 2, 3] : [1] {
             let history = Self.history(seed: seed)
             let fixes = marked ? history : D.marked(history, .unknown)
             let activity = marked ? VehicleActivity.unavailable : X.activity(for: history)
@@ -75,13 +76,13 @@ struct DayScopedRebuildTests {
 
     /// protects=the same with pages of 4 fixes (the late pass reads many pages; it still saves once and
     /// deletes no state); fails_when=a paged late pass differs from a whole rebuild; no_claim=one seed, every
-    /// fourth position.
+    /// eighth position (every fourth with `TEST_RUNNER_BODEGAS_PERF_TESTS=1`).
     @Test func aPagedLateFixEqualsAWholeRebuild() async throws {
         let history = Self.history(seed: 4)
         let fixes = D.marked(history, .unknown)
         let activity = X.activity(for: history)
         var failures: [String] = []
-        for late in stride(from: 0, to: fixes.count - 1, by: 4) {
+        for late in stride(from: 0, to: fixes.count - 1, by: X.exhaustive ? 4 : 8) {
             let outcome = try await LateFixRuns.compare(fixes, late: late, before: activity, after: activity, pageSize: 4)
             failures += outcome.differences.map { "late \(late): \($0)" }
         }

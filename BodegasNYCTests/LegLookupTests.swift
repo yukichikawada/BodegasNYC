@@ -13,8 +13,8 @@ import Testing
 @testable import BodegasNYC
 
 struct LegLookupTests {
-    /// protects=PR B2's leg lookups: on the bundled New York and Los Angeles County files, for 1,500 random
-    /// legs each (0 to 150 m, starting up to 40 m off a random block, one in five a freeway block, every
+    /// protects=PR B2's leg lookups: on the bundled New York and Los Angeles County files, for 800 random
+    /// legs each (1,500 with `TEST_RUNNER_BODEGAS_PERF_TESTS=1`) (0 to 150 m, starting up to 40 m off a random block, one in five a freeway block, every
     /// direction), every 2 m sample's
     /// nearest block within 30 m through the leg's lookup equals `nearestSegment` for it (segment, fraction,
     /// distance and projected point, bit for bit), with every filter the matcher uses: all blocks, walking,
@@ -35,7 +35,8 @@ struct LegLookupTests {
         var rng = SplitMix(state: UInt64(regionID) &* 1_009)
         var samples = 0, matched = 0, preferred = 0
         let freewayBlocks = (0 ..< grid.segmentCount).filter { grid.roadClass(for: $0) == StreetGrid.freewayClass }
-        for leg in 0 ..< 1_500 {
+        let legs = ProcessInfo.processInfo.environment["BODEGAS_PERF_TESTS"] == "1" ? 1_500 : 800
+        for leg in 0 ..< legs {
             // One leg in five starts by a freeway where the file has them.
             let block = leg % 5 == 0 && !freewayBlocks.isEmpty
                 ? freewayBlocks[Int.random(in: 0 ..< freewayBlocks.count, using: &rng)]

@@ -93,7 +93,12 @@ nonisolated extension WalkedBlockStore {
         /// window; `rows` are read, never changed. The evidence is the
         /// pass's (`BlockMatcher.evidence`): a leg whose end is unknown and
         /// whose start the activity covers.
-        func read(_ rows: [WalkedPoint], _ snapshots: [WalkedPointSnapshot]) {
+        func read(_ allRows: [WalkedPoint], _ allSnapshots: [WalkedPointSnapshot]) {
+            // As of the plan: a fix delivered since is not read (`HistoryScope.unmatchedAtPlan`).
+            let known = allRows.indices.filter {
+                allRows[$0].isMatched || scope.unmatchedAtPlan.contains(allRows[$0].id)
+            }
+            let rows = known.map { allRows[$0] }, snapshots = known.map { allSnapshots[$0] }
             let partial = stepped.filter { $0.1.kind != .rebuild || $0.1.days != nil }.map(\.0.region.bounds)
             for (index, row) in rows.enumerated() {
                 let fix = snapshots[index]

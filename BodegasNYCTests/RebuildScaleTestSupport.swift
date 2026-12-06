@@ -20,6 +20,10 @@ enum RebuildFixtures {
     private typealias D = DrivingFixtures
     private typealias F = StreetFixtures
 
+    /// The opt-in performance switch (`TEST_RUNNER_BODEGAS_PERF_TESTS=1`) also runs the exhaustive sweeps of
+    /// the #251 PR B2 tests (more seeds); without it a representative subset runs, every position of one seed.
+    static var exhaustive: Bool { ProcessInfo.processInfo.environment["BODEGAS_PERF_TESTS"] == "1" }
+
     /// Region 2: streets 20 to 25 along y = 80 and up x = 0, freeway 30 along y = 140; region 1: streets 10 to 12.
     static let north = StreetGrid(datasetStamp: 2, regionID: 2, segments: [
         F.segment(20, [(0, 80), (100, 80)], area: D.bothModes), F.segment(21, [(100, 80), (200, 80)], area: D.bothModes),
