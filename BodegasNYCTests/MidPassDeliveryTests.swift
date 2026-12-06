@@ -113,7 +113,10 @@ struct MidPassDeliveryTests {
 
     /// Runs `kind`'s pass with the fix at `index` delivered `when`, then one more pass: the saved state, or `nil`
     /// when the pass never got there.
-    private static func run(_ kind: Kind, delivering index: Int, when: When) async throws -> (X.Saved?, ModelContainer) {
+    /// Also how many times the first pass recounted (`.historyRecount`).
+    private static func run(
+        _ kind: Kind, delivering index: Int, when: When
+    ) async throws -> (saved: X.Saved?, container: ModelContainer, recounts: Int) {
         let fix = history[index]
         var early = history
         early.remove(at: index)
@@ -148,15 +151,17 @@ struct MidPassDeliveryTests {
             container: container, catalog: D.catalog, activityProvider: provider,
             loadGrid: { $0.id == 1 ? X.south : north }, onGridLoadFailure: { _ in },
             willCommit: { point in
+                if point == .historyRecount { fired.countRecount() }
                 guard let seam, point == seam, fired.fire() else { return }
                 try save()
             },
             rebuildChunkSize: kind == .fallback ? 1 : WalkedBlockStore.rebuildChunkSize, historyPageSize: 8
         )
         _ = await actor.catchUp()
-        guard fired.happened else { return (nil, container) }
+        let recounts = fired.recounts
+        guard fired.happened else { return (nil, container, recounts) }
         _ = await actor.catchUp()
-        return (try X.saved(container), container)
+        return (try X.saved(container), container, recounts)
     }
 
     private final class Fired: @unchecked Sendable {
@@ -165,6 +170,9 @@ struct MidPassDeliveryTests {
         func fire() -> Bool { lock.withLock { defer { done = true }; return !done } }
         func mark() { lock.withLock { done = true } }
         var happened: Bool { lock.withLock { done } }
+        private var recounted = 0
+        func countRecount() { lock.withLock { recounted += 1 } }
+        var recounts: Int { lock.withLock { recounted } }
     }
 
     /// The store equals a whole rebuild of itself, and the delivered fix is matched.
@@ -182,7 +190,8 @@ struct MidPassDeliveryTests {
     /// & Fitness query or after any page the pass reads, into region 1, region 2 or between them, is neither
     /// flipped without its legs nor kept in the legs the pass forms: after the next pass both regions' rows,
     /// states, evidence and flags equal a whole rebuild of the same store and the fix is matched;
-    /// fails_when=the pass flips a fix it did not plan for, or forms legs with it that no later pass revisits;
+    /// fails_when=the pass flips a fix it did not plan for, or forms legs with it that no later pass revisits, or a late
+    /// fix saved while an incremental pass is planned makes it read and match history twice (one recount, not two);
     /// no_claim=deliveries are saves from another context at seams; by default three fixes per region and one
     /// between (every fix with `TEST_RUNNER_BODEGAS_PERF_TESTS=1`), reads after pages 1 and 4 (every page with
     /// it).
@@ -193,9 +202,13 @@ struct MidPassDeliveryTests {
         var failures: [String] = []
         for index in Self.delivered {
             for when in [When.planning, .motionQuery] + reads {
-                let (saved, container) = try await Self.run(kind, delivering: index, when: when)
+                let (saved, container, recounts) = try await Self.run(kind, delivering: index, when: when)
                 guard let saved else { continue }
                 tried += 1
+                if kind == .incremental, when == .planning, recounts != 1 {
+                    // The late fix turns the incremental plan into a history plan, planned once (QA round 4).
+                    failures.append("\(kind) delivered \(index) \(when): \(recounts) recounts, not 1")
+                }
                 failures += try await Self.check(saved, container, kind: kind, fix: Self.history[index].id)
                     .map { "\(kind) delivered \(index) \(when): \($0)" }
             }

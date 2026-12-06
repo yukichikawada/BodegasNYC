@@ -131,15 +131,16 @@ nonisolated extension WalkedBlockStore {
             return try first.backfillPlan(context, steps: states.backfills)
         }
         let predecessor = try newestMatched(in: context)
-        var late = try lateFixes(behind: predecessor, withheld: withheld, in: context)
+        let late = try lateFixes(behind: predecessor, withheld: withheld, in: context)
         try seam(.planning)
         if states.rebuilds.isEmpty, late.isEmpty {
             let new = try newFixes(first, predecessor: predecessor, withheld: withheld, in: context)
-            // A late fix saved since the read above makes this a history pass after all.
-            late = new.late
-            if late.isEmpty {
+            guard !new.late.isEmpty else {
                 return try incrementalPlan(new, stores: stores, in: context)
             }
+            // A late fix saved since the count above makes this a history pass after all: plan it again from
+            // the start, so its count holds the fix and the pass is not read and matched for nothing (QA round 4).
+            return try plan(for: stores, withheld: withheld, allowsBackfill: allowsBackfill, seam: seam)
         }
         return try historyPlan(
             stores, rebuilding: states.rebuilds,
