@@ -109,13 +109,13 @@ nonisolated final class StreetGrid: Sendable {
     let routes: [Route]
     /// `vertexStarts[i] ..< vertexStarts[i + 1]` are segment `i`'s vertices.
     fileprivate let vertexStarts: [Int32]
-    fileprivate let latitudes: [Double]
-    fileprivate let longitudes: [Double]
-    /// Metres along the segment at each vertex (the segment's own plane).
-    fileprivate let cumulativeMeters: [Double]
+    /// As the file stores them, widened to `Double` where read (#251 A10).
+    fileprivate let vertices: GridVertices
     /// The segment each vertex belongs to.
     fileprivate let vertexSegment: [Int32]
-    fileprivate let indexByPhysicalID: [UInt32: Int32]
+    /// Only when `physicalIDs` is not strictly ascending (made-up grids);
+    /// every street file's is, and a lookup there is a binary search.
+    fileprivate let indexByPhysicalID: [UInt32: Int32]?
     fileprivate let cells: StreetGridCells
 
     var segmentCount: Int { physicalIDs.count }
@@ -168,38 +168,64 @@ nonisolated final class StreetGrid: Sendable {
         }
         streetBlockCounts = streets
         vertexStarts = parsed.vertexStarts
-        latitudes = parsed.latitudes
-        longitudes = parsed.longitudes
+        vertices = parsed.vertices
 
-        let vertexCount = parsed.latitudes.count
-        var cumulative = [Double](repeating: 0, count: vertexCount)
-        var owner = [Int32](repeating: 0, count: vertexCount)
-        var byID: [UInt32: Int32] = [:]
-        byID.reserveCapacity(parsed.physicalIDs.count)
+        var owner = [Int32](repeating: 0, count: parsed.vertices.count)
         for segment in 0 ..< parsed.physicalIDs.count {
-            byID[parsed.physicalIDs[segment]] = Int32(segment)
-            let start = Int(parsed.vertexStarts[segment])
-            let end = Int(parsed.vertexStarts[segment + 1])
-            guard start < end else { continue }
-            let scaleX = cos(parsed.latitudes[start] * .pi / 180) * Self.metersPerDegreeLongitudeAtEquator
-            owner[start] = Int32(segment)
-            for vertex in (start + 1) ..< end {
+            for vertex in Int(parsed.vertexStarts[segment]) ..< Int(parsed.vertexStarts[segment + 1]) {
                 owner[vertex] = Int32(segment)
-                let deltaX = (parsed.longitudes[vertex] - parsed.longitudes[vertex - 1]) * scaleX
-                let deltaY = (parsed.latitudes[vertex] - parsed.latitudes[vertex - 1]) * Self.metersPerDegreeLatitude
-                cumulative[vertex] = cumulative[vertex - 1] + (deltaX * deltaX + deltaY * deltaY).squareRoot()
             }
         }
-        cumulativeMeters = cumulative
         vertexSegment = owner
-        indexByPhysicalID = byID
+        indexByPhysicalID = Self.indexIfUnordered(parsed.physicalIDs)
         cells = StreetGridCells(
-            latitudes: parsed.latitudes,
-            longitudes: parsed.longitudes,
+            vertices: parsed.vertices,
             vertexStarts: parsed.vertexStarts,
+            vertexSegment: owner,
             physicalIDs: parsed.physicalIDs,
             kinds: zip(parsed.areaCodes, parsed.roadClasses).map { SegmentFilter.kind(areaCode: $0, roadClass: $1) }
         )
+    }
+
+    /// `nil` when `physicalIDs` is strictly ascending (a binary search
+    /// finds any id); otherwise each id's index, the last where one repeats.
+    private static func indexIfUnordered(_ physicalIDs: [UInt32]) -> [UInt32: Int32]? {
+        if zip(physicalIDs, physicalIDs.dropFirst()).allSatisfy({ $0 < $1 }) { return nil }
+        var byID: [UInt32: Int32] = [:]
+        byID.reserveCapacity(physicalIDs.count)
+        for (segment, physicalID) in physicalIDs.enumerated() {
+            byID[physicalID] = Int32(segment)
+        }
+        return byID
+    }
+
+    /// Metres along the centerline from its segment's first vertex to
+    /// `vertex`, in the segment's own plane: a running sum from the first
+    /// vertex, step by step in vertex order, so every value is the one the
+    /// grid kept per vertex before #251 PR A2. `meters(at: end, ...)` also
+    /// gives the values at `edge` and `edge + 1` on the way.
+    fileprivate func meters(at vertex: Int, edge: Int = -1) -> Along {
+        let start = Int(vertexStarts[Int(vertexSegment[vertex])])
+        let scaleX = cos(vertices.latitude(start) * .pi / 180) * Self.metersPerDegreeLongitudeAtEquator
+        var along = Along()
+        var current = start + 1
+        while current <= vertex {
+            let deltaX = (vertices.longitude(current) - vertices.longitude(current - 1)) * scaleX
+            let deltaY = (vertices.latitude(current) - vertices.latitude(current - 1)) * Self.metersPerDegreeLatitude
+            along.total += (deltaX * deltaX + deltaY * deltaY).squareRoot()
+            if current == edge { along.atEdge = along.total }
+            if current == edge + 1 { along.afterEdge = along.total }
+            current += 1
+        }
+        return along
+    }
+
+    /// Metres along a centerline: at an edge's first vertex, at its second,
+    /// and at the vertex asked for (0 where the walk did not pass).
+    fileprivate struct Along {
+        var atEdge = 0.0
+        var afterEdge = 0.0
+        var total = 0.0
     }
 }
 
@@ -207,7 +233,14 @@ nonisolated final class StreetGrid: Sendable {
 
 nonisolated extension StreetGrid {
     func index(ofPhysicalID physicalID: UInt32) -> Int? {
-        indexByPhysicalID[physicalID].map(Int.init)
+        if let indexByPhysicalID { return indexByPhysicalID[physicalID].map(Int.init) }
+        var low = 0
+        var high = physicalIDs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if physicalIDs[middle] < physicalID { low = middle + 1 } else { high = middle }
+        }
+        return low < physicalIDs.count && physicalIDs[low] == physicalID ? low : nil
     }
 
     /// The area code of the block at `index`.
@@ -225,24 +258,17 @@ nonisolated extension StreetGrid {
 
     /// The vertices' bounding box: `(minLatitude, maxLatitude, minLongitude,
     /// maxLongitude)`; zeros for an empty grid.
-    var vertexBounds: RegionBounds {
-        RegionBounds(
-            minLatitude: latitudes.min() ?? 0,
-            maxLatitude: latitudes.max() ?? 0,
-            minLongitude: longitudes.min() ?? 0,
-            maxLongitude: longitudes.max() ?? 0
-        )
-    }
+    var vertexBounds: RegionBounds { vertices.bounds }
 
     func polyline(for index: Int) -> [Coordinate] {
         (Int(vertexStarts[index]) ..< Int(vertexStarts[index + 1])).map {
-            Coordinate(latitude: latitudes[$0], longitude: longitudes[$0])
+            Coordinate(latitude: vertices.latitude($0), longitude: vertices.longitude($0))
         }
     }
 
     /// The block's length in metres along its centerline.
     func length(of index: Int) -> Double {
-        cumulativeMeters[Int(vertexStarts[index + 1]) - 1]
+        meters(at: Int(vertexStarts[index + 1]) - 1).total
     }
 
     /// The nearest block edge to `coordinate` within `radius` metres among
@@ -255,16 +281,45 @@ nonisolated extension StreetGrid {
         let edgeFraction = hit.fraction
         let distance = hit.distance
         let segment = Int(vertexSegment[edge])
-        let total = cumulativeMeters[Int(vertexStarts[segment + 1]) - 1]
-        let edgeStart = cumulativeMeters[edge]
-        let along = edgeStart + edgeFraction * (cumulativeMeters[edge + 1] - edgeStart)
+        let walked = meters(at: Int(vertexStarts[segment + 1]) - 1, edge: edge)
+        let total = walked.total
+        let edgeStart = walked.atEdge
+        let along = edgeStart + edgeFraction * (walked.afterEdge - edgeStart)
         let fraction = total > 0 ? min(1, max(0, along / total)) : 0
         // Linear in degrees is linear in the local plane, so this is the
         // planar projection the distance was measured to.
+        let startLatitude = vertices.latitude(edge), startLongitude = vertices.longitude(edge)
         let projected = Coordinate(
-            latitude: latitudes[edge] + edgeFraction * (latitudes[edge + 1] - latitudes[edge]),
-            longitude: longitudes[edge] + edgeFraction * (longitudes[edge + 1] - longitudes[edge])
+            latitude: startLatitude + edgeFraction * (vertices.latitude(edge + 1) - startLatitude),
+            longitude: startLongitude + edgeFraction * (vertices.longitude(edge + 1) - startLongitude)
         )
         return Match(segment: segment, fraction: fraction, distance: distance, coordinate: projected)
+    }
+}
+
+// MARK: - Memory (#251 PR A2)
+
+nonisolated extension StreetGrid {
+    /// The bytes each array holds, count times element stride (a
+    /// dictionary's by its capacity, keys and values only): where a grid's
+    /// memory goes, for `StreetGridMemoryTests`. Not resident bytes: the
+    /// allocator's rounding and the process's other memory are not in it.
+    /// `cells` shares the vertices, `vertexSegment` and `physicalIDs` with
+    /// the grid (copy on write, never written), so they count once.
+    var memoryBreakdown: [(name: String, bytes: Int)] {
+        func size<T>(_ array: [T]) -> Int { array.count * MemoryLayout<T>.stride }
+        let entry = MemoryLayout<UInt32>.stride + MemoryLayout<Int32>.stride
+        return [
+            ("vertices", vertices.bytes),
+            ("vertexSegment", size(vertexSegment)),
+            ("vertexStarts", size(vertexStarts)),
+            ("physicalIDs", size(physicalIDs)),
+            ("areaCodes", size(areaCodes)),
+            ("roadClasses", size(roadClasses)),
+            ("indexByPhysicalID", (indexByPhysicalID?.capacity ?? 0) * entry),
+            ("cells.starts", size(cells.starts)),
+            ("cells.edges", size(cells.edges)),
+            ("cells.kinds", size(cells.kinds))
+        ]
     }
 }

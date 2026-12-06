@@ -144,7 +144,7 @@ nonisolated extension StreetGridCells {
         for cell in 0 ..< (rows * columns) {
             var bits: UInt8 = 0
             for slot in Int(starts[cell]) ..< Int(starts[cell + 1]) {
-                let kind = kinds[Int(edges[slot])]
+                let kind = kinds[Int(vertexSegment[Int(edges[slot])])]
                 guard streets.admits(kind: kind) else { continue }
                 bits |= UInt8(truncatingIfNeeded: kind)
                 if bits == all { break }
