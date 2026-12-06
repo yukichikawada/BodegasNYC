@@ -23,7 +23,13 @@ struct WalkRunsMap: View {
     /// The line past the run cap: "Zoom in to see your blocks.", or for a
     /// shared walk "Zoom in to see the blocks.".
     var overCapText = AppCopy.zoomInForBlocksTitle.copy.text
+    /// The day's drives (#251 DS3.4): the gold line under the walk. Empty
+    /// outside a region with driving.
+    var drivenRuns: [WalkedRun] = []
+    /// The walk's colour: the region's (#251 DS1).
+    var walkedColor: Color = .walked
     @State private var index: WalkedRunIndex?
+    @State private var drivenIndex = WalkedRunIndex.empty
     @State private var display = WalkedOverlayDisplay(visible: .runs([]), lineWidth: WalkedOverlay.widthBands[0].width)
     /// The last settled camera region, for a reload's redraw and the zoom
     /// actions.
@@ -41,11 +47,13 @@ struct WalkRunsMap: View {
             if let index {
                 Map(position: $position, interactionModes: [.pan, .zoom]) {
                     if case .runs(let runs) = display.visible {
+                        DrivenTrail(runs: display.drivenRuns, lineWidth: display.lineWidth)
                         WalkedTrail(
                             runs: runs,
                             lineWidth: display.lineWidth,
                             isContrastIncreased: colorSchemeContrast == .increased,
-                            style: trail
+                            style: trail,
+                            walkedColor: walkedColor
                         )
                     }
                 }
@@ -74,16 +82,23 @@ struct WalkRunsMap: View {
                 Button(action.name) { perform(action) }
             }
         }
-        .onChange(of: runs, initial: true) { _, runs in
-            guard let runs else { return }
+        .onChange(of: RunsKey(walked: runs, driven: drivenRuns), initial: true) { _, key in
+            guard let runs = key.walked else { return }
             let reloaded = WalkedRunIndex(runs: runs)
+            drivenIndex = WalkedRunIndex(runs: key.driven)
             if index == nil {
-                position = .region(Self.fittedRegion(runs))
+                position = .region(Self.fittedRegion(runs + key.driven))
             } else if let settledRegion {
                 settle(index: reloaded, region: settledRegion)
             }
             index = reloaded
         }
+    }
+
+    /// What a reload depends on: the walk's runs and the day's drives.
+    private struct RunsKey: Equatable {
+        let walked: [WalkedRun]?
+        let driven: [WalkedRun]
     }
 
     /// The VoiceOver actions (DS6), in the order VoiceOver offers them.
@@ -110,7 +125,7 @@ struct WalkRunsMap: View {
     }
 
     private func perform(_ action: CameraAction) {
-        let runs = index?.runs ?? runs ?? []
+        let runs = (index?.runs ?? runs ?? []) + drivenIndex.runs
         let settled = settledRegion ?? Self.fittedRegion(runs)
         withAnimation(.easeInOut(duration: 0.3)) {
             position = .region(action.region(from: settled, runs: runs))
@@ -125,7 +140,8 @@ struct WalkRunsMap: View {
             showsOverlay: true,
             region: WalkedRegion(region),
             visibleHeightMeters: region.span.latitudeDelta * StreetGrid.metersPerDegreeLatitude,
-            isCameraMoving: false
+            isCameraMoving: false,
+            driven: drivenIndex
         )
         if changed { display = next }
     }

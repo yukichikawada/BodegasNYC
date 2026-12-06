@@ -120,13 +120,18 @@ nonisolated extension AppCopy {
         return "\(longMonth(first)) \(first.day) to \(longMonth(last)) \(last.day), \(last.year)"
     }
 
-    /// The place a shared walk was walked (#249 design DS4.4), "Lancaster",
-    /// leading its dates in the picture, the text, the link's title and the
-    /// spoken previews; `nil` for New York City, whose walks read as before
-    /// (and whose links stay version 1, readable by 1.2.0).
+    /// The place a shared walk was walked (#249 design DS4.4), leading its
+    /// dates in the picture, the text, the link's title and the spoken
+    /// previews: the area walked (#251 PR C), "Lancaster" for a walk in
+    /// Lancaster, else the region's name ("Los Angeles County" for a walk
+    /// elsewhere in the county or across both); `nil` for New York City,
+    /// whose walks read as before (and whose links stay version 1, readable
+    /// by 1.2.0).
     static func sharedWalkPlace(_ walk: SharedWalk) -> String? {
-        guard walk.regionID != RegionCatalog.legacyRegionID else { return nil }
-        return RegionCatalog.shipped.region(id: walk.regionID)?.placeName
+        guard walk.regionID != RegionCatalog.legacyRegionID,
+              let region = RegionCatalog.shipped.region(id: walk.regionID)
+        else { return nil }
+        return region.walkPlaceName(areaCode: walk.areaCode)
     }
 
     /// The dates with the place first, "Lancaster · Nov 3–9, 2026"; the

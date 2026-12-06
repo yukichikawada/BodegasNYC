@@ -19,7 +19,9 @@ colors:
   pin-glow-bathroom: "#FF375F" # bathroomPinGlow asset (#210), the same in both appearances. The bathroom pin's glow only
   accent-bathroom: "#FF2D55"  # bathroomPin, systemPink asset color; dark #FF375F. The bathroom pin and nothing else (#210)
   star: "#FFCC00"             # systemYellow; dark #FFD60A. Rating stars only
-  walked: "#0891B2"           # walked asset (#154); dark #5AE3FF, Increase Contrast #066A85 / #A0F0FF. Walked trail and walked-history marks only (#170)
+  walked: "#0891B2"           # walked asset (#154); dark #5AE3FF, Increase Contrast #066A85 / #A0F0FF. Walked trail and walked-history marks only (#170), New York City's palette
+  walkedPacific: "#1D4ED8"    # walkedPacific asset (#251 DS1); dark #6EA8FF, Increase Contrast #1E3A8A / #A9CBFF. Los Angeles County's walked trail and every mark of a walk there
+  driven: "#9A6700"           # driven asset (#251 DS1); dark #FFD60A, Increase Contrast #7A5200 / #FFE98A. Los Angeles County's driven line, the stripes' gold and the calendar's drive dash; never on a control
   error: "#FF3B30"            # systemRed as text only (form errors, destructive actions); dark #FF453A. The only red in the app (#154)
 typography:
   display:
@@ -132,8 +134,8 @@ components:
     form: "52pt Liquid Glass circle for a symbol face; the text face a fixed-width glass capsule 52pt tall, as wide as its widest strings (NYC over <0.1%)"
     material: "system Liquid Glass (.glassEffect(.regular.interactive())); label-coloured foreground, no tint, no custom shadow, no outer container"
     text: ".caption2 semibold scope label over .footnote semibold monospacedDigit percentage, 2pt apart, centred; capped at .xxLarge with the large-content viewer (cap exception 2)"
-    scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle); AV in Lancaster, California (#249 DS1: Antelope Valley; VoiceOver, the large-content viewer and Your Blocks say Lancaster); outside every region, the last active region's label"
-    streetsWalkedVoiceOver: "label Your Blocks (Streets Walked on the intro face), hint \"Shows your block counts.\" in every region (the intro face keeps \"Explains how recording works.\"); value the full place, the percentage or counting, and Recording paused (\"Brooklyn, 3.2 percent\"); the large-content title the full place and state, never the short label (\"Brooklyn 3.2%\", \"Lancaster —\", \"New York City 3.2%, Recording paused\") (#249 DS4.6)"
+    scopeLabels: "MN, BK, QN, BX, SI, or NYC (none or several boroughs in view, and before the first settle); in Los Angeles County AV with Lancaster's number while the map's centre is on Lancaster's streets (#249 DS1: Antelope Valley), else LA with the county's (#251 DS3.3), each the blocks walked or driven, counted once; VoiceOver, the large-content viewer and Your Blocks say Lancaster or Los Angeles County in full; outside every region, the last active region's label"
+    streetsWalkedVoiceOver: "label Your Blocks (Streets Walked on the intro face; Your Streets in Los Angeles County, #251 DS2), hint \"Shows your block counts.\" in every region (the intro face keeps \"Explains how recording works.\"); value the full place, the percentage or counting, and Recording paused (\"Brooklyn, 3.2 percent\"); the large-content title the full place and state, never the short label (\"Brooklyn 3.2%\", \"Lancaster —\", \"Los Angeles County <0.1%\", \"New York City 3.2%, Recording paused\") (#249 DS4.6, #251 DS3.3)"
     placement: "16pt from the trailing safe area; on the card's baseline (24pt attribution clearance + 8pt) with no card or with a card beside them; 12pt above a card that covers their column"
     motion: "the bottom slot's 0.25s ease-in-out; opacity only under Reduce Motion; label and percentage cross-fade 0.15s ease-out, instant under Reduce Motion"
     hidden: "during placement and the whole first-add sequence, with their hit targets and accessibility elements; Rewind first for room, when the three-button stack would leave under 44pt below MapKit's controls (it stays open if it was; the card's close still closes it, #220 spec rule 2); Streets Walked also when under 44pt would remain below MapKit's top-trailing controls as they show (measured: 16pt below the safe top, 44pt each, 10pt apart; the compass only off north, the pitch toggle at 840 m or closer; so in phone landscape it hides only with both up), and when Streets Walked is unavailable"
@@ -180,9 +182,12 @@ a New Yorker." Every decision below serves that: the data and the words carry th
 
 **Key characteristics:**
 - The map is always on screen; everything else floats over it or slides over it.
-- Only six saturated colors exist on the map and all six are data: pin green, cat orange,
-  bathroom pink (#210), star yellow, walked cyan, shared-walk violet (#177 DS1). Red is errors
-  only (#154).
+- Every saturated color on the map is data: pin green, cat orange, bathroom pink (#210), star
+  yellow, shared-walk violet (#177 DS1), and the walked region's palette (#251 DS1). A region carries
+  its palette as it carries its voice: New York City's is the walked cyan alone; Los Angeles County's
+  is the `walkedPacific` blue for walks and the `driven` gold for drives, a block walked and driven
+  drawn as stripes (the gold line under the blue in dashes). No region's palette changes another's
+  marks, and a region never shows two palettes on its map. Red is errors only (#154).
 - Violet is a walk someone sent you and nothing else. Where it ever shares a map with cyan, the
   two also differ in shape: yours breadcrumbs, theirs a solid line at every band. No violet
   controls, washes or badges. The one solid line of yours: Rewind's selected day's new blocks
@@ -241,7 +246,9 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   blue (`.tint(.blue)` on the Map): it is status, not a control.
 - Red is text only: form errors and destructive actions in sheets (#154). Nothing on the map is red.
 - Orange is the cat and only the cat (cat pins, the cat symbol in the onboarding spine, the
-  first-add card, the noBodegas empty state), and the Streets Walked intro's symbol (#126 D3). Yellow is stars and only stars.
+  first-add card, the noBodegas empty state), and the Streets Walked intro's symbol (#126 D3). Yellow is stars and only stars,
+  and the driven line in Los Angeles (#251 DS1: the `driven` gold, its stripes and the calendar's drive
+  dash). The gold never appears on a control.
 - Pink is the bathroom pin and nothing else (#210): a bodega with a bathroom and no cat. A cat
   wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
   detail data points, onboarding) is not pink.
@@ -249,6 +256,14 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   and its per-day bars, Rewind's ruler dots and its selected day's new-block line, and nothing else
   (#154, superseding #108 D1; widened by #170 D2, #188 and #220): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
+  In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
+  (#251 DS1): the trail, the calendar's dots, Rewind's ruler and new-block line, the Progress line and
+  bars, the recap's frames and the shared picture (#6EA8FF, the asset's dark value, on those always-dark
+  images). A drive there is a solid `driven` gold line, 4pt and 3pt at the breadcrumb bands and the
+  walked widths at the line bands, freeways included, under the walked trail; a block walked and driven
+  is stripes at the walked width: the gold line with the blue over it in dashes, dash and gap each twice
+  the width, flat ends, at every band. Increase Contrast resolves both assets to their contrast slots
+  and draws no track. The calendar marks a driven day with a 10 x 3pt gold dash after the dot's slot.
   A mark is never a wash: no fill under the chart line (#170 DS6), and a dot is never the only
   signal (the day's number is `.primary` when walked, DS8.1). A bar's lighter part (blocks walked
   before, the same cyan at 35%, the breadcrumb track's tone) is always closed by a 1pt outline in the
@@ -944,8 +959,10 @@ version of the app. Update, then tap the link again.", "This link couldn't be op
 send it again."), and for the two update states a second section with one "Update" row in the
 tint that opens the App Store page. VoiceOver: the map is one element, "Map of a shared walk.",
 valued "November 3 to November 9, 2026, 38 blocks, 6 new to them, 2.1 miles." plus "estimate" and
-"some blocks not shown" when they apply, with the place first outside New York City ("Lancaster,
-November 3, 2026, ...", #249 DS4.4; the subtitle reads "Lancaster · Nov 3, 2026"); a version 2 link
+"some blocks not shown" when they apply, with the place first outside New York City: the area walked ("Lancaster,
+November 3, 2026, ..." for a walk in Lancaster, "Los Angeles County, ..." for one elsewhere in the
+county or across both, #249 DS4.4, #251 PR C; the subtitle reads "Lancaster · Nov 3, 2026"), the
+same place in the share text, the link's title and the picture's value; a version 2 link
 draws from its own region's street file, so a Lancaster walk shows on a phone that never walked
 there, and a region this version does not know reads as a newer link format (#249 A5); a held sheet posts a screen change so VoiceOver starts at
 the title; escape is Done. Nothing is saved and no location is asked for.
@@ -1364,3 +1381,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-01 | #221 PR 3 month-end card (eng E12, E13, E15; design D3, D4, D6, DS6): a `MapBottomCard` content under the streets banner and over "Zoom in to see your blocks.", held back during placement, the first add's whole sequence and Rewind; `play.rectangle` `.secondary`, "October is in." over the month's real numbers, Play Recap and the close; offered for the last finished month with a new block until Play Recap, Close or opening Recap at it, then never again; Play Recap plays the month once its picture is ready (not under VoiceOver, which lands on "Day") | The owner wants the month offered when it ends without a notification; a card that waits until acted on is not lost to a busy open, and a month with no new block has nothing to play |
 | 2026-12-01 | #221 PR 2 recap video (eng D3, E5, E10, E11, E15, E16; design DS1, DS3 items 5 and 6, DS5, DS7, DS8): Share Video on the Recap tab makes the whole month's recap frames as an H.264 `.mp4` (1080 x 1920, 30 fps, no audio, Rec. 709) and hands the file, "Walks, October 2026.mp4", to the system share sheet; four privacy lines above it; a determinate making state with Cancel; the failure line above the button; the app gains the add-only Photos key | The video is the recap's exported medium; the probe found the share sheet offers Save Video (and Save Image) only with the add-only key, while the app itself never asks for Photos |
 | 2026-12-04 | #249 PR 3b regions (spec PR 3 steps 3 to 5; eng A5, A9; design DS4.5 to DS4.7): distances to bodegas follow the region of the location fix, blocks in New York City only; elsewhere "Around the corner" under the same rule, miles in the same format, and "Under 0.1 miles" for what rounds to zero miles; a share outside New York City carries a version 2 link (`#2.`, the region id first) that draws from its region's street file, while New York City's links stay version 1 byte for byte; a region a build does not know reads as a newer format and a version 2 link that does not decode as damaged; the Streets Walked button's hint is "Shows your block counts." in every region and its large-content title the full place and state; Clear History asks "Delete walks in every region?" once two regions have walked blocks | Design review DS4.5 to DS4.7 and eng review A5 and A9, owner accepted all. New Yorkers measure in blocks, nobody else does; a link that names no region would read Lancaster ids against New York's streets |
+| 2026-12-05 | #251 PR C Los Angeles screens (design DS1, DS2, DS3.1 to DS3.9; eng E1, A11, A12, A14): a region carries a palette and a voice; Los Angeles County walks in the `walkedPacific` blue (#1D4ED8 / #6EA8FF; Increase Contrast #1E3A8A / #A9CBFF) and drives in the `driven` gold (#9A6700 / #FFD60A; #7A5200 / #FFE98A), a block walked and driven as stripes, driven under walked; the feature is "Your Streets" and the calendar "Walks and Drives" there, freeways "the 405"; Your Blocks lists a Los Angeles County total and a Lancaster row, each blocks walked or driven counted once with "212 walked · 1,904 driven" under it, a Freeways section by route ("31 of 96 miles", by driven tenths, driven routes first, "Each direction counts."), the Motion row's "Drives aren't counted without Motion & Fitness." and, off every street inside the rectangle, "Blocks aren't counted here yet. Your history is still saved."; the map button says AV while the map's centre is on Lancaster's streets, else LA; a driven calendar day gets a gold dash and opens; Rewind says "Walks only for now.", Progress and the bars "Blocks walked", and Rewind hides the driven layer; a shared walk, and each recap month (its place line, VoiceOver value, picture and video), names the area walked: "Lancaster" for a walk only there, else "Los Angeles County" | Owner's choice on the third colour board (Pacific blue and gold) and the design review's decisions; New York City changes by no pixel and no character |

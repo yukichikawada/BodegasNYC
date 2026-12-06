@@ -141,7 +141,8 @@ struct StreetsWalkedButtonFace: Equatable {
     var accessibilityLabel: String {
         switch tap {
         case .yourBlocks: AppCopy.YourBlocks.title.copy.text
-        case .intro: AppCopy.StreetsWalkedIntro.title.copy.text
+        // "Your Streets" in Los Angeles County (#251 DS2).
+        case .intro: AppCopy.voiced(AppCopy.StreetsWalkedIntro.title.copy, .featureTitle, in: region.voice).text
         }
     }
 

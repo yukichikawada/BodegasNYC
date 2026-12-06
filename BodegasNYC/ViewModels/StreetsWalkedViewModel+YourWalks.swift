@@ -29,12 +29,19 @@ extension StreetsWalkedViewModel {
         let generation = matcher.generation
         let shown = region.id
         let outcomes = await matcher.histories(showing: shown)
+        // The driving days (#251 DS3.4): the calendar's only, read while it
+        // can show them, never by Rewind or the month-end card alone.
+        let drives = isYourWalksOpen ? await matcher.drivenHistories(showing: shown) : [:]
         guard matcher.generation == generation else { return }
         for (id, outcome) in outcomes {
             guard case .ready(let history) = outcome else { continue }
             if history.version != regionHistories[id]?.version || regionHistories[id] == nil {
                 regionHistories[id] = history
             }
+        }
+        for (id, history) in drives where history.version != regionDrivenHistories[id]?.version
+            || regionDrivenHistories[id] == nil {
+            regionDrivenHistories[id] = history
         }
         switch outcomes[shown] {
         case .ready:
@@ -53,10 +60,23 @@ extension StreetsWalkedViewModel {
         await matcher.dayRuns(day, regionID: region.id)
     }
 
-    /// The regions `day` was walked in, in the order walked (#249 design
-    /// DS2): the calendar's day opens one section per region.
+    /// One day's driven runs in `region` (#251 DS3.4); none without driving.
+    func driveDayRuns(_ day: WalkedDayKey, in region: Region) async -> [WalkedRun] {
+        guard region.hasDriving else { return [] }
+        return await matcher.drivenDayRuns(day, regionID: region.id)
+    }
+
+    /// Whether `day` has a block walked or, where the region drives, driven
+    /// in `region`: the calendar opens it (#251 DS3.4).
+    func dayHasBlocks(_ day: WalkedDayKey, in region: Region) -> Bool {
+        regionHistories[region.id]?.summary(for: day)?.isWalked == true
+            || regionDrivenHistories[region.id]?.summary(for: day)?.isWalked == true
+    }
+
+    /// The regions `day` was walked or driven in, in the order walked (#249
+    /// design DS2): the calendar's day opens one section per region.
     func walkDayRegions(_ day: WalkedDayKey) async -> [Region] {
-        let walked = matcher.catalog.regions.filter { regionHistories[$0.id]?.summary(for: day)?.isWalked == true }
+        let walked = matcher.catalog.regions.filter { dayHasBlocks(day, in: $0) }
         guard walked.count > 1 else { return walked }
         let order = await matcher.walkOrder(of: walked.map(\.id), on: day)
         return order.compactMap { matcher.catalog.region(id: $0) }
@@ -67,6 +87,32 @@ extension StreetsWalkedViewModel {
     var calendarHistory: WalkedHistory? {
         let read = matcher.catalog.regions.compactMap { regionHistories[$0.id] }
         return WalkedHistory.calendar(merging: read)
+    }
+
+    /// The calendar's driving days (#251 DS3.4), every driving region's on
+    /// one list; `nil` with none read.
+    var calendarDrivenHistory: WalkedHistory? {
+        let read = matcher.catalog.regions.compactMap { regionDrivenHistories[$0.id] }
+        return WalkedHistory.calendar(merging: read)
+    }
+
+    /// The walked days whose dot takes a region's own colour (#251 DS1): a
+    /// day walked only in regions with that palette. A day walked in New
+    /// York City keeps the cyan.
+    var calendarDayPalettes: [WalkedDayKey: RegionPalette] {
+        var palettes: [WalkedDayKey: RegionPalette] = [:]
+        var newYorkDays = Set<WalkedDayKey>()
+        for region in matcher.catalog.regions {
+            for day in regionHistories[region.id]?.walkedDays ?? [] {
+                if region.palette == .newYork {
+                    newYorkDays.insert(day.day)
+                } else {
+                    palettes[day.day] = region.palette
+                }
+            }
+        }
+        for day in newYorkDays { palettes[day] = nil }
+        return palettes
     }
 
     /// The Progress chart's data (PR 2, DS6), from the history already read,
@@ -91,7 +137,9 @@ extension StreetsWalkedViewModel {
             isRecording: recordingState == .recording,
             pausedProblem: recordingState.pausedProblem,
             now: now,
-            layout: YourWalksContent.layoutCalendar(in: region.timeZone)
+            layout: YourWalksContent.layoutCalendar(in: region.timeZone),
+            drivenHistory: calendarDrivenHistory,
+            dayPalettes: calendarDayPalettes
         )
     }
 }

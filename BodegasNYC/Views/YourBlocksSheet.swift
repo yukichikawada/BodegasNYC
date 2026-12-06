@@ -54,11 +54,19 @@ struct YourBlocksSheet: View {
                     } footer: {
                         if content.regions.isEmpty { footer(content) }
                     }
+                } else if content.isOffStreet {
+                    // #251 DS3.7: the same place and shape, in the region's voice.
+                    Section {
+                        Text(AppCopy.SoCal.offStreet.copy.text)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .accessibilityIdentifier("yourBlocks.offStreet")
+                    }
                 }
                 ForEach(content.regions) { section in
                     regionSections(section, content: content, isLast: section.id == content.regions.last?.id)
                 }
-                motionSection(content.motionRow)
+                motionSection(content.motionRow, drivesNote: content.showsDrivesNeedMotion)
                 statusSection(content.status)
             }
             .listStyle(.insetGrouped)
@@ -101,6 +109,7 @@ struct YourBlocksSheet: View {
     @ViewBuilder
     private func regionSections(_ section: YourBlocksRegion, content: YourBlocksContent, isLast: Bool) -> some View {
         let isActive = section.id == content.regions.first?.id && !content.isOutside
+        let zeroLine = isActive && content.showsZeroLine
         if let failure = Self.failureLine(section.phase) {
             Section {
                 Text(failure.copy.text)
@@ -113,52 +122,87 @@ struct YourBlocksSheet: View {
                 YourBlocksRow(row: section.citywide)
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    citywideFooter(section.phase, showsZeroLine: isActive && content.showsZeroLine)
-                    if isLast { footer(content) }
+                    citywideFooter(section.phase, voice: content.voice, showsZeroLine: zeroLine)
+                    if isLast, section.freeways.isEmpty { footer(content) }
                 }
             }
+            freewaySection(section, content: content, isLast: isLast)
         } else {
             Section {
                 YourBlocksRow(row: section.citywide)
             } footer: {
-                citywideFooter(section.phase, showsZeroLine: isActive && content.showsZeroLine)
+                citywideFooter(section.phase, voice: content.voice, showsZeroLine: zeroLine)
             }
             Section {
                 ForEach(section.areas) { YourBlocksRow(row: $0) }
             } footer: {
-                if isLast { footer(content) }
+                if isLast, section.freeways.isEmpty { footer(content) }
+            }
+            freewaySection(section, content: content, isLast: isLast)
+        }
+    }
+
+    /// The Freeways section under the areas (#251 DS3.1): one row per route,
+    /// "Each direction counts." under it; the sheet's footer follows when
+    /// it is the last region's.
+    @ViewBuilder
+    private func freewaySection(_ section: YourBlocksRegion, content: YourBlocksContent, isLast: Bool) -> some View {
+        if !section.freeways.isEmpty {
+            Section {
+                ForEach(section.freeways) { YourBlocksFreewayRow(freeway: $0) }
+            } header: {
+                Text(AppCopy.SoCal.freewaysHeader.copy.text)
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(AppCopy.SoCal.freewaysFooter.copy.text)
+                    if isLast { footer(content) }
+                }
             }
         }
     }
 
     @ViewBuilder
-    private func citywideFooter(_ phase: YourBlocksContent.Phase, showsZeroLine: Bool) -> some View {
+    private func citywideFooter(
+        _ phase: YourBlocksContent.Phase, voice: RegionVoice, showsZeroLine: Bool
+    ) -> some View {
         switch phase {
         case .counting where showsCountingStatus:
             Text(AppCopy.YourBlocks.countingStatus.withTrailingEllipsis)
         case .zero where showsZeroLine:
-            Text(AppCopy.emptyNoStreetsBody.copy.text)
+            Text(AppCopy.voiced(AppCopy.emptyNoStreetsBody.copy, .zeroBody, in: voice).text)
         default:
             EmptyView()
         }
     }
 
+    /// The Motion row (design D6); in a region with driving it opens with
+    /// "Drives aren't counted without Motion & Fitness." over its action
+    /// (#251 DS3.6).
     @ViewBuilder
-    private func motionSection(_ row: YourBlocksContent.MotionRow) -> some View {
+    private func motionSection(_ row: YourBlocksContent.MotionRow, drivesNote: Bool) -> some View {
         switch row {
         case .hidden:
             EmptyView()
         case .allowAccess:
             Section {
+                if drivesNote { drivesNeedMotionLine }
                 Button(AppCopy.YourBlocks.allowMotionAccess.copy.text) {
                     Task { await viewModel.requestMotionAccess() }
                 }
             }
         case .openSettings:
             Section {
+                if drivesNote { drivesNeedMotionLine }
                 Button(AppCopy.YourBlocks.openSettings.copy.text) { openSettings() }
             }
         }
+    }
+
+    private var drivesNeedMotionLine: some View {
+        Text(AppCopy.SoCal.drivesNeedMotion.copy.text)
+            .font(.body)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("yourBlocks.drivesNeedMotion")
     }
 
     /// The status line over its one action, a plain tint row.
@@ -195,88 +239,12 @@ struct YourBlocksSheet: View {
 
     private func footer(_ content: YourBlocksContent) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(AppCopy.YourBlocks.footer.copy.text)
+            // A listed region that drives (#251 DS3.2): walked or driven,
+            // and a block walked and driven counts once.
+            Text(content.listsDriving ? AppCopy.SoCal.yourBlocksFooter.copy.text : AppCopy.YourBlocks.footer.copy.text)
             if content.isMotionDenied {
                 Text(AppCopy.YourBlocks.motionDenied.copy.text)
             }
         }
-    }
-}
-
-/// One place's row: name over count, percent trailing; stacked at the
-/// accessibility sizes. One VoiceOver element (design D11).
-private struct YourBlocksRow: View {
-    let row: YourBlocksContent.Row
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        layout
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(row.accessibilityLabel)
-            .accessibilityIdentifier(row.accessibilityIdentifier)
-    }
-
-    @ViewBuilder
-    private var layout: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            stacked
-        } else {
-            ViewThatFits(in: .horizontal) {
-                sideBySide
-                stacked
-            }
-        }
-    }
-
-    private var sideBySide: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                name
-                count
-            }
-            Spacer(minLength: 0)
-            percent
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
-    private var stacked: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            name
-            count
-            percent
-        }
-    }
-
-    private var name: some View {
-        Text(row.name)
-            .font(.body)
-    }
-
-    /// "412 of 9,300 blocks"; the city's "412 blocks" with "of 99,360" in
-    /// `textMuted`; "—" while counting.
-    private var count: some View {
-        countText
-            .font(.subheadline)
-            .monospacedDigit()
-    }
-
-    private var countText: Text {
-        guard let walked = row.walked, let total = row.total else {
-            return Text(AppCopy.countingPlaceholder).foregroundStyle(Color.textMuted)
-        }
-        guard row.area == nil else {
-            return Text(AppCopy.boroughBlockCount(walked: walked, total: total).text).foregroundStyle(Color.textMuted)
-        }
-        let parts = AppCopy.citywideBlockCountParts(walked: walked, total: total)
-        let walkedText = Text(parts.walked).foregroundStyle(.primary)
-        return Text("\(walkedText) \(Text(parts.total).foregroundStyle(Color.textMuted))")
-    }
-
-    private var percent: some View {
-        Text(row.percentText)
-            .font(.body)
-            .monospacedDigit()
     }
 }

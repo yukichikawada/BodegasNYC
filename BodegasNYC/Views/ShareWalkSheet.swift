@@ -56,7 +56,14 @@ struct ShareWalkSheet: View {
         self.onShared = onShared
         let today = WalkedDayKey(date: now, in: region.timeZone) // the region's own day (A13)
         _form = State(initialValue: viewModel.regionHistories[region.id].flatMap {
-            ShareWalkForm(history: $0, preset: preset, today: today, regionID: region.id)
+            // The parsed file names the area walked (#251 PR C); never parses here.
+            ShareWalkForm(
+                history: $0,
+                preset: preset,
+                today: today,
+                regionID: region.id,
+                grid: StreetGridLoader.shared.loadedGrid(for: region.id)
+            )
         })
     }
 

@@ -43,60 +43,6 @@ nonisolated struct WalkedRun: Identifiable, @unchecked Sendable, Equatable {
     }
 }
 
-/// What the walked layer draws: the visible runs (or over the cap) and the
-/// stroke width. It changes only when the camera is at rest (design D10), so
-/// nothing the Map's content reads changes during a pan or pinch (the R3
-/// device trace showed a graph update on every mid-gesture region change).
-nonisolated struct WalkedOverlayDisplay: Sendable, Equatable {
-    var visible = WalkedOverlay.Visible.runs([])
-    /// Rewind's day's new blocks (#220 DS1), drawn over `visible`; empty otherwise.
-    var newRuns: [WalkedRun] = []
-    var lineWidth = WalkedOverlay.widestBeyond
-
-    /// Recomputes for the current data and settled camera. While the camera
-    /// moves it does nothing; the settle that ends the gesture calls it
-    /// again. A history at or under the settled band's run cap draws whole,
-    /// whatever the region (#119): the visible list is the index's own
-    /// array, so a pan settle compares it with itself (`Array ==` returns on
-    /// shared storage, no per-run work) and writes nothing. A larger history
-    /// is culled through the spatial index, so the cost follows the cells in
-    /// view. Returns whether anything the map draws changed; when nothing
-    /// did, the caller writes no state and the Map's content is not touched.
-    @discardableResult
-    mutating func refresh(
-        index: WalkedRunIndex,
-        showsOverlay: Bool,
-        region: WalkedRegion?,
-        visibleHeightMeters: Double?,
-        isCameraMoving: Bool,
-        newRuns: [WalkedRun] = []
-    ) -> Bool {
-        guard !isCameraMoving else { return false }
-        let before = self
-        if let visibleHeightMeters {
-            lineWidth = WalkedOverlay.lineWidth(visibleHeightMeters: visibleHeightMeters, current: lineWidth)
-        }
-        self.newRuns = []
-        if showsOverlay, let region {
-            // The cap follows the settled width's style (#154 eng D8) and
-            // counts Rewind's new runs with the rest (#220 spec rule 11).
-            let cap = WalkedOverlay.maxVisibleRuns(for: WalkedOverlay.trailStyle(width: lineWidth))
-            if index.runs.count + newRuns.count <= cap {
-                visible = .runs(index.runs)
-                self.newRuns = newRuns
-            } else if case .runs(let new) = WalkedOverlay.visible(newRuns, in: region, cap: cap) {
-                visible = index.visible(in: region, cap: cap - new.count)
-                if case .runs = visible { self.newRuns = new }
-            } else {
-                visible = .overCap
-            }
-        } else {
-            visible = .runs([])
-        }
-        return self != before
-    }
-}
-
 /// The overlay's pure rules (#108 spec Implementation 6, eng R3, design D2/D3).
 nonisolated enum WalkedOverlay {
     /// More visible runs than this and the whole layer hides (design D3).

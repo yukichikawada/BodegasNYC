@@ -144,7 +144,7 @@ struct WalkHistoryImportSheet: View {
     private func previewSections(_ preview: WalkHistoryTransfer.ImportPreview) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text(Copy.heading.copy.text)
+                Text(AppCopy.voiced(Copy.heading.copy, .importHeading, in: voice).text)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($focus, equals: .heading)
@@ -173,13 +173,17 @@ struct WalkHistoryImportSheet: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         } footer: {
-            Text(Copy.footer.copy.text)
+            Text(AppCopy.voiced(Copy.footer.copy, .importFooter, in: voice).text)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
+    /// The active region's voice (#251 DS3.8): walks and drives in Los
+    /// Angeles County.
+    var voice: RegionVoice { viewModel.region.voice }
+
     private func line(_ copy: Copy) -> some View {
-        Text(copy.copy.text)
+        Text(copy == .ownWalks ? AppCopy.voiced(copy.copy, .importOwnHistory, in: voice).text : copy.copy.text)
             .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -242,7 +246,7 @@ extension WalkHistoryImportSheet {
                 }
             case .done:
                 Button(action: onShowYourWalks) {
-                    label(Copy.showYourWalks.copy.text)
+                    label(AppCopy.voiced(Copy.showYourWalks.copy, .showCalendar, in: voice).text)
                 }
                 .buttonStyle(.borderedProminent)
                 if viewModel.recordingState == .off {

@@ -156,13 +156,18 @@ struct MapBottomCard: View {
     /// The close button, shown only for dismissible content (`noStreets`,
     /// every recorder problem, the recap card).
     let onDismiss: () -> Void
+    /// The no-streets card's body in the active region's voice (#251 DS2):
+    /// "Walk or drive somewhere." in Los Angeles County.
+    var voice: RegionVoice = .newYork
 
     var body: some View {
         switch content {
         case .emptyState(let state):
             TextSlotCard(
                 title: state.title.text,
-                message: state.body?.copy.text,
+                message: state == .noStreets
+                    ? AppCopy.voiced(AppCopy.emptyNoStreetsBody.copy, .zeroBody, in: voice).text
+                    : state.body?.copy.text,
                 action: state.action?.copy.text,
                 isDismissible: state.isDismissible,
                 onAction: onAction,

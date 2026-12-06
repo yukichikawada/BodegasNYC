@@ -20,8 +20,57 @@ nonisolated struct SharedWalk: Sendable, Equatable {
     /// The region walked (#249): the block ids are its street file's, and
     /// its days are keyed in its zone. A link carries it from version 2.
     var regionID: Int = RegionCatalog.legacyRegionID
+    /// The one area every block is in, when there is one (#251 PR C): a
+    /// walk in Lancaster is named "Lancaster", one elsewhere in the county
+    /// or across both "Los Angeles County". Worked out from the street file
+    /// (`placed(on:)`), never carried in a link.
+    var areaCode: UInt8?
 
     var blockCount: Int { blockIDs.count }
+
+    /// This walk with `areaCode` read from `grid`: the area of its blocks
+    /// when they share one, else none. Ids the file does not know are
+    /// skipped, as the drawing skips them.
+    func placed(on grid: StreetGrid) -> SharedWalk {
+        var placed = self
+        placed.areaCode = grid.sharedAreaCode(of: blockIDs)
+        return placed
+    }
+}
+
+nonisolated extension StreetGrid {
+    /// The one area code every known block of `ids` has, else `nil` (none
+    /// known, or two areas). Ids the file does not know are skipped.
+    func sharedAreaCode(of ids: Set<UInt32>) -> UInt8? {
+        var codes = Set<UInt8>()
+        for id in ids {
+            guard let index = index(ofPhysicalID: id) else { continue }
+            codes.insert(areaCode(for: index))
+            if codes.count > 1 { return nil }
+        }
+        return codes.first
+    }
+}
+
+nonisolated extension Region {
+    /// The place a walk is named by (#251 PR C): the listed area all its
+    /// blocks are in ("Lancaster"), else the region ("Los Angeles County").
+    func walkPlaceName(areaCode: UInt8?) -> String {
+        guard let areaCode, let area = area(code: areaCode), area.isListed else { return name }
+        return area.name
+    }
+}
+
+/// How a recap names its month outside New York City (#251 PR C): by the
+/// area walked that month, as a shared walk is named. `grid` is the
+/// region's file when it is already parsed; without it the region's name.
+nonisolated struct RecapPlace: Sendable {
+    let region: Region
+    let grid: StreetGrid?
+
+    func name(for blockIDs: Set<UInt32>) -> String {
+        region.walkPlaceName(areaCode: grid?.sharedAreaCode(of: blockIDs))
+    }
 }
 
 nonisolated extension WalkedHistory {

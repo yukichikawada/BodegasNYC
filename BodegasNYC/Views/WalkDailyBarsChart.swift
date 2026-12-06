@@ -28,6 +28,9 @@ struct WalkDailyBarsChart: View {
     @State private var voiceOverPosition: Int?
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The region's walked colour and its walks-only label (#251 DS1, DS3.5).
+    @Environment(\.walkedColor) private var walkedColor
+    @Environment(\.showsWalksOnly) private var showsWalksOnly
 
     static let plotHeight: CGFloat = 140
     /// The walked-before tint (DS1, the breadcrumb track's tone).
@@ -86,6 +89,13 @@ struct WalkDailyBarsChart: View {
     private func header(_ selected: WalkDailyBars.Bar?) -> some View {
         let atRest = selected == nil
         return VStack(alignment: .leading, spacing: 4) {
+            if showsWalksOnly {
+                // #251 DS3.5: the bars are walks only in a region that drives.
+                Text(AppCopy.SoCal.blocksWalked.copy.text)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textMuted)
+                    .accessibilityIdentifier("yourWalks.bars.blocksWalked")
+            }
             Text(AppCopy.walkBarsHeading(bars.unit).text)
                 .font(.headline)
                 .foregroundStyle(.primary)
@@ -157,7 +167,7 @@ struct WalkDailyBarsChart: View {
                         yStart: .value("Blocks", 0),
                         yEnd: .value("Blocks", bar.new)
                     )
-                    .foregroundStyle(Color.walked)
+                    .foregroundStyle(walkedColor)
                 }
                 if bar.repeated > 0, !isContrastIncreased {
                     RectangleMark(
@@ -166,7 +176,7 @@ struct WalkDailyBarsChart: View {
                         yStart: .value("Blocks", bar.new),
                         yEnd: .value("Blocks", bar.total)
                     )
-                    .foregroundStyle(Color.walked.opacity(Self.repeatOpacity))
+                    .foregroundStyle(walkedColor.opacity(Self.repeatOpacity))
                 }
             }
         }
@@ -200,7 +210,7 @@ struct WalkDailyBarsChart: View {
                 if let plotFrame = proxy.plotFrame {
                     let origin = geometry[plotFrame].origin
                     WalkDailyBarsOutlines(rects: outlineRects(proxy))
-                        .stroke(Color.walked, lineWidth: 1)
+                        .stroke(walkedColor, lineWidth: 1)
                         .offset(x: origin.x, y: origin.y)
                 }
             }
@@ -249,6 +259,7 @@ private nonisolated struct WalkDailyBarsOutlines: Shape {
 struct WalkDailyBarsLegend: View {
     let isContrastIncreased: Bool
     @ScaledMetric(relativeTo: .subheadline) private var square: CGFloat = 8
+    @Environment(\.walkedColor) private var walkedColor
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -260,13 +271,13 @@ struct WalkDailyBarsLegend: View {
 
     @ViewBuilder private var items: some View {
         HStack(spacing: 4) {
-            Rectangle().fill(Color.walked).frame(width: square, height: square)
+            Rectangle().fill(walkedColor).frame(width: square, height: square)
             Text(AppCopy.YourWalks.barsLegendNew.copy.text)
         }
         HStack(spacing: 4) {
             Rectangle()
-                .fill(isContrastIncreased ? Color.clear : Color.walked.opacity(WalkDailyBarsChart.repeatOpacity))
-                .overlay(Rectangle().strokeBorder(Color.walked, lineWidth: 1))
+                .fill(isContrastIncreased ? Color.clear : walkedColor.opacity(WalkDailyBarsChart.repeatOpacity))
+                .overlay(Rectangle().strokeBorder(walkedColor, lineWidth: 1))
                 .frame(width: square, height: square)
             Text(AppCopy.YourWalks.barsLegendWalkedBefore.copy.text)
         }

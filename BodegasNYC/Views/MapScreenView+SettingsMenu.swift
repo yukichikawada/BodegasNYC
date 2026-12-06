@@ -30,7 +30,11 @@ extension MapScreenView {
                     streetsSheetOrigin = .yourWalksButton
                     streetsSheet = .yourWalks
                 } label: {
-                    Label(AppCopy.YourWalks.title.copy.text, systemImage: "calendar")
+                    // "Walks and Drives" in Los Angeles County (#251 DS2).
+                    Label(
+                        AppCopy.voiced(AppCopy.YourWalks.title.copy, .calendarTitle, in: streetsVoice).text,
+                        systemImage: "calendar"
+                    )
                 }
                 .accessibilityHint(AppCopy.YourWalks.menuHint.copy.text)
                 .accessibilityFocused($focusedTopBarButton, equals: .yourWalks)
@@ -60,7 +64,10 @@ extension MapScreenView {
             settingsSections?.accountSection
         case .showBlocks(let isEnabled):
             if let streetsWalkedViewModel {
-                Section(AppCopy.MapButtons.streetsWalkedSection.copy.text) {
+                let section = AppCopy.voiced(
+                    AppCopy.MapButtons.streetsWalkedSection.copy, .featureTitle, in: streetsVoice
+                )
+                Section(section.text) {
                     Toggle(
                         AppCopy.showBlocksToggle.copy.text,
                         isOn: Binding(

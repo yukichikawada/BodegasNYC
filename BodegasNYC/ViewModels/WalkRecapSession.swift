@@ -63,6 +63,9 @@ final class WalkRecapSession {
     @ObservationIgnored let pinTimeout: Duration
     /// The zone of the region the recap is about (#249 A13): the month's 4 a.m.
     @ObservationIgnored let timeZone: TimeZone
+    /// The colours of the region the recap is about (#251 DS1): a Los
+    /// Angeles month's frames draw its blue.
+    @ObservationIgnored let palette: RegionPalette
 
     /// Builds a month's layers (the matcher's job; tests gate it).
     typealias Layers = @MainActor @Sendable (WalkRecapMonth, WalkedHistory) async -> WalkRecapLayers?
@@ -83,9 +86,11 @@ final class WalkRecapSession {
         snapshotTimeout: Duration = SharedWalkCard.snapshotTimeout,
         pinTimeout: Duration = SharedWalkCard.snapshotTimeout,
         video: WalkRecapVideoMaker = WalkRecapVideoMaker(),
-        timeZone: TimeZone = RegionCatalog.shipped.firstRun.timeZone
+        timeZone: TimeZone = RegionCatalog.shipped.firstRun.timeZone,
+        palette: RegionPalette = .newYork
     ) {
         self.timeZone = timeZone
+        self.palette = palette
         selected = month
         cardMonth = fromCard ? month : nil
         autoplay = cardMonth
@@ -111,7 +116,8 @@ final class WalkRecapSession {
             recordPlayed: { [weak viewModel] fromCard in viewModel?.recapPlayed(fromCard: fromCard) },
             fromCard: fromCard,
             video: WalkRecapVideoMaker(recordShared: { [weak viewModel] in viewModel?.recapVideoShared() }),
-            timeZone: viewModel.region.timeZone
+            timeZone: viewModel.region.timeZone,
+            palette: viewModel.region.palette
         )
     }
 
@@ -211,7 +217,9 @@ final class WalkRecapSession {
         if state.needsPinsOnly(for: request), let picture = state.picture {
             let bodegas = await ownBodegas(for: request, month: month, source: source)
             guard !Task.isCancelled else { return }
-            let scene = WalkRecapScene.make(layers: picture.layers, snapshot: picture.snapshot, bodegas: bodegas)
+            let scene = WalkRecapScene.make(
+                layers: picture.layers, snapshot: picture.snapshot, bodegas: bodegas, palette: palette
+            )
             let result = WalkRecapState.Result.picture(
                 layers: picture.layers,
                 snapshot: picture.snapshot,
@@ -245,7 +253,7 @@ final class WalkRecapSession {
             state.pictureMade(.failed, for: request, current: currentRequest)
             return
         }
-        let scene = WalkRecapScene.make(layers: layers, snapshot: snapshot, bodegas: bodegas)
+        let scene = WalkRecapScene.make(layers: layers, snapshot: snapshot, bodegas: bodegas, palette: palette)
         let result = WalkRecapState.Result.picture(
             layers: layers,
             snapshot: snapshot,

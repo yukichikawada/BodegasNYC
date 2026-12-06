@@ -154,6 +154,10 @@ struct WalkProgressChart: View {
     @Binding var selectedDay: Int?
     /// The day VoiceOver has stepped to; `nil` reads the range summary.
     @State private var voiceOverIndex: Int?
+    /// The region's walked colour (#251 DS1).
+    @Environment(\.walkedColor) private var walkedColor
+    /// "Blocks walked" over the header in a region with driving (DS3.5).
+    @Environment(\.showsWalksOnly) private var showsWalksOnly
 
     static let plotHeight: CGFloat = 240
 
@@ -199,6 +203,12 @@ struct WalkProgressChart: View {
     private func header(_ selected: WalkProgressSlice.Point?) -> some View {
         let atRest = selected == nil
         return VStack(alignment: .leading, spacing: 2) {
+            if showsWalksOnly {
+                Text(AppCopy.SoCal.blocksWalked.copy.text)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textMuted)
+                    .accessibilityIdentifier("yourWalks.progress.blocksWalked")
+            }
             ZStack(alignment: .leading) {
                 Text(AppCopy.walkDayBlocks(headline).text).opacity(atRest ? 1 : 0)
                 Text(AppCopy.walkDayBlocks(selected?.count ?? headline).text).opacity(atRest ? 0 : 1)
@@ -223,12 +233,12 @@ struct WalkProgressChart: View {
             ForEach(slice.linePoints) { point in
                 LineMark(x: .value("Day", point.index), y: .value("Blocks", point.count))
                     .interpolationMethod(.stepEnd)
-                    .foregroundStyle(Color.walked)
+                    .foregroundStyle(walkedColor)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             if slice.isSingleDay {
                 PointMark(x: .value("Day", 0), y: .value("Blocks", slice.counts[0]))
-                    .foregroundStyle(Color.walked)
+                    .foregroundStyle(walkedColor)
                     .symbolSize(64)
             }
             if let selected {
@@ -236,7 +246,7 @@ struct WalkProgressChart: View {
                     .foregroundStyle(Color.textMuted)
                     .lineStyle(StrokeStyle(lineWidth: 1))
                 PointMark(x: .value("Day", selected.index), y: .value("Blocks", selected.count))
-                    .foregroundStyle(Color.walked)
+                    .foregroundStyle(walkedColor)
                     .symbolSize(48)
             }
         }

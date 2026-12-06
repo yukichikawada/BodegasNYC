@@ -55,7 +55,7 @@ struct StreetsWalkedIntroSheet: View {
                     if pinsBar { buttonBar(content) }
                 }
             }
-            .navigationTitle(AppCopy.StreetsWalkedIntro.title.copy.text)
+            .navigationTitle(voiced(.title, .featureTitle).text)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -75,7 +75,7 @@ struct StreetsWalkedIntroSheet: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Color.catPin)
                 .accessibilityHidden(true)
-            Text(AppCopy.StreetsWalkedIntro.headline.copy.text)
+            Text(voiced(.headline, .introHeadline).text)
                 .font(.display(.largeTitle))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -106,8 +106,13 @@ struct StreetsWalkedIntroSheet: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// `copy`, or in Los Angeles County `soCal` (#251 DS2, DS3.8).
+    private func voiced(_ copy: AppCopy.StreetsWalkedIntro, _ soCal: AppCopy.SoCal) -> CopyString {
+        AppCopy.voiced(copy.copy, soCal, in: viewModel.region.voice)
+    }
+
     private func muted(_ copy: AppCopy.StreetsWalkedIntro) -> some View {
-        Text(copy.copy.text)
+        Text(copy == .whatItDoes ? voiced(copy, .introBody).text : copy.copy.text)
             .font(.title3)
             .foregroundStyle(Color.textMuted)
             .fixedSize(horizontal: false, vertical: true)

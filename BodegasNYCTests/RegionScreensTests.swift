@@ -246,7 +246,8 @@ struct RegionScreensTests {
         let face = StreetsWalkedButtonFace(
             hasHistory: true, recordingState: .off, count: .ready, scope: nil, region: .lancaster, progress: progress
         )
-        #expect(face.scopeLabel == "AV" && face.percentText == "0%")
+        // #251 PR C (DS3.3): the region's own scope reads "LA"; Lancaster's stays "AV".
+        #expect(face.scopeLabel == "LA" && face.percentText == "0%")
         #expect(face.accessibilityValue == "Los Angeles County, 0 percent")
         let row = YourBlocksContent.Row(area: nil, region: .lancaster, walked: 3, total: 8_484)
         #expect(row.name == "Los Angeles County")

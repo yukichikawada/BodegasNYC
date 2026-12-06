@@ -58,8 +58,59 @@ nonisolated struct RouteProgress: Sendable, Equatable, Identifiable {
     let name: String
     let drivenMeters: Double
     let totalMeters: Double
+    /// The metres driven counted by tenths (#251 PR C, design DS3.1): each
+    /// block adds its driven tenths of ten times its length, so 3 km driven
+    /// on one 5.6 km single-edge block reads as driven, not as zero. What
+    /// the Freeways rows show; `drivenMeters` (whole blocks at 6 of 10
+    /// tenths) is kept as PR B wrote it.
+    var drivenTenthMeters: Double = 0
 
     var id: UInt16 { routeID }
+
+    /// The rows' order (DS3.1): routes with something driven first, then
+    /// the rest, each by route number.
+    static func ordered(_ routes: [RouteProgress]) -> [RouteProgress] {
+        routes.sorted { lhs, rhs in
+            let (left, right) = (lhs.drivenTenthMeters > 0, rhs.drivenTenthMeters > 0)
+            return left == right ? lhs.routeID < rhs.routeID : left
+        }
+    }
+
+    /// The driven tenths of a block's mask, 0 to 10.
+    static func tenths(_ mask: UInt16) -> Int {
+        (mask & 0x3FF).nonzeroBitCount
+    }
+}
+
+/// The driven layer's runs (#251 PR C item 2): a region's blocks split by
+/// what they have, each chained into runs as the walked trail is. A block
+/// walked and driven is in `both` only, so the map draws it once, as
+/// stripes; `walkedOnly` is the blue trail's, `drivenOnly` the gold line's.
+nonisolated struct WalkedModeRuns: Sendable, Equatable {
+    var walkedOnly: WalkedRunIndex
+    var drivenOnly: WalkedRunIndex
+    var both: WalkedRunIndex
+
+    init(walkedOnly: WalkedRunIndex, drivenOnly: WalkedRunIndex, both: WalkedRunIndex) {
+        self.walkedOnly = walkedOnly
+        self.drivenOnly = drivenOnly
+        self.both = both
+    }
+
+    /// The three layers of `walked` and `driven` blocks on `grid`.
+    init(walked: Set<UInt32>, driven: Set<UInt32>, grid: StreetGrid) {
+        let both = walked.intersection(driven)
+        self.init(
+            walkedOnly: WalkedRunIndex(runs: WalkedOverlay.runs(walkedIDs: walked.subtracting(both), grid: grid)),
+            drivenOnly: WalkedRunIndex(runs: WalkedOverlay.runs(walkedIDs: driven.subtracting(both), grid: grid)),
+            both: WalkedRunIndex(runs: WalkedOverlay.runs(walkedIDs: both, grid: grid))
+        )
+    }
+
+    /// No driving: the walked trail is every walked run.
+    static func walkingOnly(_ walked: WalkedRunIndex) -> WalkedModeRuns {
+        WalkedModeRuns(walkedOnly: walked, drivenOnly: .empty, both: .empty)
+    }
 }
 
 /// What a saved match pass hands the view model: the walked blocks, their
@@ -80,6 +131,9 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
     var modeCounts: [AreaModeCounts] = []
     /// Per freeway route of the grid, in the file's route order.
     var routes: [RouteProgress] = []
+    /// The map's three layers (#251 PR C); `nil` with nothing driven, when
+    /// the walked trail is `runIndex` itself.
+    var modeRuns: WalkedModeRuns?
 
     var runs: [WalkedRun] { runIndex.runs }
 
@@ -140,18 +194,37 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
                 total: grid.streetBlockCounts[$0.code] ?? 0
             )
         }
-        routes = grid.routes.map { route in
-            var drivenMeters = 0.0, totalMeters = 0.0
-            for physicalID in route.physicalIDs {
-                guard let index = grid.index(ofPhysicalID: physicalID) else { continue }
-                let length = grid.length(of: index)
-                totalMeters += length
-                if drivenIDs.contains(physicalID) { drivenMeters += length }
-            }
-            return RouteProgress(
-                routeID: route.id, name: route.name, drivenMeters: drivenMeters, totalMeters: totalMeters
-            )
+        routes = grid.routes.map { Self.routeProgress($0, drivenIDs: drivenIDs, driven: driven, grid: grid) }
+        if !drivenIDs.isEmpty { modeRuns = WalkedModeRuns(walked: walked, driven: drivenIDs, grid: grid) }
+    }
+
+    /// One route's metres driven, whole blocks and by tenths (#251 PR C), of
+    /// all its metres.
+    private static func routeProgress(
+        _ route: StreetGrid.Route,
+        drivenIDs: Set<UInt32>,
+        driven: [UInt32: UInt16],
+        grid: StreetGrid
+    ) -> RouteProgress {
+        var drivenMeters = 0.0, totalMeters = 0.0, tenthMeters = 0.0
+        for physicalID in route.physicalIDs {
+            guard let index = grid.index(ofPhysicalID: physicalID) else { continue }
+            let length = grid.length(of: index)
+            totalMeters += length
+            if drivenIDs.contains(physicalID) { drivenMeters += length }
+            if let mask = driven[physicalID] { tenthMeters += Double(RouteProgress.tenths(mask)) / 10 * length }
         }
+        var progress = RouteProgress(
+            routeID: route.id, name: route.name, drivenMeters: drivenMeters, totalMeters: totalMeters
+        )
+        progress.drivenTenthMeters = tenthMeters
+        return progress
+    }
+
+    /// What the map's walked trail draws: every walked run, or with driving
+    /// the walked-only ones (`modeRuns`).
+    var layers: WalkedModeRuns {
+        modeRuns ?? .walkingOnly(runIndex)
     }
 
     /// This summary with runs that equal one in `previous` replaced by that
@@ -159,9 +232,15 @@ nonisolated struct WalkedSummary: Sendable, Equatable {
     /// `runsVersion` advanced only if the runs changed.
     func reconciled(with previous: WalkedSummary) -> WalkedSummary {
         var result = self
+        // The driven layer and its counts (#251 PR C) move the version too,
+        // so a drive that adds no walked run still reaches the screens.
+        let drivingSame = drivenIDs == previous.drivenIDs && modeCounts == previous.modeCounts
+            && routes == previous.routes
         if runs == previous.runs {
             result.runIndex = previous.runIndex
-            result.runsVersion = previous.runsVersion
+            // Same blocks of every kind: the same layers, polylines and all.
+            if drivingSame { result.modeRuns = previous.modeRuns }
+            result.runsVersion = drivingSame ? previous.runsVersion : previous.runsVersion &+ 1
             return result
         }
         let old = Dictionary(previous.runs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

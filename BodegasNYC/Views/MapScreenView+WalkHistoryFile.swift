@@ -73,7 +73,7 @@ extension MapScreenView {
             // anchors a dialog to its source, and from a menu item that has
             // closed it landed off to one side. An alert is centred.
             .alert(
-                AppCopy.HistoryFile.exportConfirmTitle.copy.text,
+                AppCopy.voiced(AppCopy.HistoryFile.exportConfirmTitle.copy, .exportConfirmTitle, in: streetsVoice).text,
                 isPresented: $historyExport.isConfirming
             ) {
                 Button(AppCopy.HistoryFile.exportAction.copy.text) {
@@ -105,7 +105,7 @@ extension MapScreenView {
     private func clearHistoryDialog(_ content: some View) -> some View {
         content
             .alert(
-                (streetsWalkedViewModel?.clearHistoryConfirmTitle ?? .clearHistoryConfirmTitle).copy.text,
+                (streetsWalkedViewModel?.clearHistoryConfirmTitleCopy ?? AppCopy.clearHistoryConfirmTitle.copy).text,
                 isPresented: $showingClearConfirmation
             ) {
                 Button(AppCopy.deleteHistoryAction.copy.text, role: .destructive) {
@@ -125,7 +125,7 @@ extension MapScreenView {
                 }
                 Button(AppCopy.cancelAction.copy.text, role: .cancel) {}
             } message: {
-                Text(AppCopy.clearHistoryConfirmBody.copy.text)
+                Text(AppCopy.voiced(.clearHistoryConfirmBody, .clearHistoryConfirmBody, in: streetsVoice).text)
             }
             // Export First's handoff: presented once the Clear dialog's
             // binding is false, never in the same update as its dismissal.
@@ -136,10 +136,14 @@ extension MapScreenView {
             }
     }
 
+    /// The active region's voice (#251 DS3.8): walks and drives in Los
+    /// Angeles County.
+    var streetsVoice: RegionVoice { streetsWalkedViewModel?.region.voice ?? .newYork }
+
     /// DS2's body and where to send the file, then D12's parts line when the
     /// history comes as more than one file.
     private var exportConfirmMessage: String {
-        let body = AppCopy.HistoryFile.exportConfirmBody.copy.text
+        let body = AppCopy.voiced(AppCopy.HistoryFile.exportConfirmBody.copy, .exportConfirmBody, in: streetsVoice).text
             + " " + AppCopy.HistoryFile.exportConfirmNextStep.copy.text
         guard historyExport.partCount > 1 else { return body }
         return body + " " + AppCopy.historyFileParts(historyExport.partCount).text

@@ -18,12 +18,12 @@ nonisolated extension AppCopy {
         /// The map button's scope labels (#213 PR 2): one borough, or the
         /// city when the camera shows none or more than one.
         case newYorkCityShort, manhattanShort, brooklynShort, queensShort, bronxShort, statenIslandShort
-        /// Region 2 and its one area (#249). "Los Angeles County" is the
-        /// catalog's region name and is not shown yet (design DS4.1); the
-        /// screens say "Lancaster", and the map button "AV" (DS1).
+        /// Region 2 and its Lancaster area (#249). "Los Angeles County" is
+        /// the region's name, its total row and its button's place since
+        /// #251 PR C (design DS3.2, DS3.3); Lancaster's row and its "AV"
+        /// scope (#249 DS1) sit under it.
         case losAngelesCounty, lancaster, lancasterShort
-        /// The county area's map-button label (#251 design DS3.3), in the
-        /// catalog from PR A and on no screen until its area has a mode.
+        /// The county's map-button label, "LA" (#251 design DS3.3).
         case losAngelesCountyShort
         /// Your Blocks outside every region (#249 design DS3), in the status
         /// section's place for a failure; `.primary`, no symbol, no action.
@@ -142,13 +142,26 @@ nonisolated extension AppCopy {
     /// A row's one VoiceOver element (design D11): "Manhattan, 412 of 9,300
     /// blocks, 4.4 percent.", "Queens, 3 of 37,882 blocks, less than 0.1
     /// percent.", or, while the first count runs, "Manhattan, counting.".
-    static func yourBlocksRowLabel(_ area: Area?, in region: Region, walked: Int?, total: Int?) -> CopyString {
+    ///
+    /// In a region with driving (#251 DS3.2) the count is blocks walked or
+    /// driven, and the second line follows: "Lancaster, 2,116 of 8,112
+    /// blocks, 26 percent, 212 walked, 1,904 driven.".
+    static func yourBlocksRowLabel(
+        _ area: Area?,
+        in region: Region,
+        walked: Int?,
+        total: Int?,
+        modes: YourBlocksContent.ModeLine? = nil
+    ) -> CopyString {
         let name = YourBlocks.place(area, in: region)
         guard let walked, let total else {
             return CopyString(kind: .body, text: "\(name), \(countingSpoken).")
         }
         let percent = spokenPercent(AreaProgress.percent(walked: walked, total: total))
-        return CopyString(kind: .body, text: "\(name), \(grouped(walked)) of \(grouped(total)) blocks, \(percent).")
+        let counts = "\(name), \(grouped(walked)) of \(grouped(total)) blocks, \(percent)"
+        guard let modes else { return CopyString(kind: .body, text: counts + ".") }
+        let parts = modeCountParts(walked: modes.walked, driven: modes.driven)
+        return CopyString(kind: .body, text: "\(counts), \(parts.walked.text), \(parts.driven.text).")
     }
 
     /// The trailing percent (#213, owner decision 2026-11-30): "0%", "<0.1%",

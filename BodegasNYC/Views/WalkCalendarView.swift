@@ -68,7 +68,7 @@ private struct WalkMonthSection: View {
                 .padding(.horizontal, 16)
             Group {
                 if usesList {
-                    WalkDayList(days: month.walkedDays)
+                    WalkDayList(days: month.openedDays)
                 } else {
                     WalkMonthGrid(month: month)
                 }
@@ -89,7 +89,17 @@ private struct WalkMonthSection: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             let parts = month.summaryParts
-            if !parts.isEmpty {
+            let modeLines = month.modeLines
+            if !modeLines.isEmpty {
+                // A month with a drive (#251 DS3.4): the day's two lines.
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(modeLines, id: \.self) { Text($0) }
+                }
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(Color.textMuted)
+                .accessibilityElement(children: .combine)
+            } else if !parts.isEmpty {
                 Text(parts.joined(separator: AppCopy.walksSeparator))
                     .font(.subheadline)
                     .monospacedDigit()
@@ -145,12 +155,20 @@ private struct WalkMonthGrid: View {
 /// `textMuted` otherwise; today bold, never green, DS1) over a 6 pt `walked`
 /// dot when a block was walked (E3). A walked day is one button into its
 /// map; any other day reads its date only and is not a button (DS8.5).
+///
+/// In Los Angeles County (#251 DS3.4) the dot takes the region's blue, a
+/// driven day gets a short `driven` gold dash (the line's shape), and a day
+/// with both shows the dot then the dash; a driven day opens like a walked
+/// one. A day with neither keeps the empty slot, so numbers never move.
 private struct WalkDayCell: View {
     let day: WalkCalendarDay
     @ScaledMetric(relativeTo: .body) private var dotGap: CGFloat = 4
 
+    /// The dash: 10 x 3 pt, a short piece of the 3pt line.
+    static let dashSize = CGSize(width: 10, height: 3)
+
     var body: some View {
-        if day.isWalked {
+        if day.opensDay {
             NavigationLink(value: day.key) { label }
                 .buttonStyle(.plain)
                 .accessibilityLabel(day.accessibilityLabel)
@@ -168,11 +186,20 @@ private struct WalkDayCell: View {
                 .font(.body)
                 .fontWeight(day.isToday ? .bold : .regular)
                 .monospacedDigit()
-                .foregroundStyle(day.isWalked || day.isToday ? Color.primary : Color.textMuted)
-            Circle()
-                .fill(Color.walked)
-                .frame(width: 6, height: 6)
-                .opacity(day.isWalked ? 1 : 0)
+                .foregroundStyle(day.opensDay || day.isToday ? Color.primary : Color.textMuted)
+            HStack(spacing: 2) {
+                Circle()
+                    .fill(day.palette.walkedColor)
+                    .frame(width: 6, height: 6)
+                    .opacity(day.isWalked ? 1 : 0)
+                if day.isDriven {
+                    Capsule()
+                        .fill(Color.driven)
+                        .frame(width: Self.dashSize.width, height: Self.dashSize.height)
+                        .accessibilityIdentifier("yourWalks.drivenDash")
+                }
+            }
+            .frame(height: 6)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .padding(.vertical, 4)
@@ -194,8 +221,8 @@ private struct WalkDayList: View {
                             .font(.body)
                             .fontWeight(day.isToday ? .bold : .regular)
                             .foregroundStyle(.primary)
-                        if let summary = day.summary {
-                            Text(Self.counts(summary))
+                        ForEach(Self.lines(day), id: \.self) { line in
+                            Text(line)
                                 .font(.subheadline)
                                 .monospacedDigit()
                                 .foregroundStyle(Color.textMuted)
@@ -213,6 +240,17 @@ private struct WalkDayList: View {
                 .accessibilityIdentifier("yourWalks.day.\(day.key.value)")
             }
         }
+    }
+
+    /// The day's counts: "14 blocks, 9 new · 1.4 miles", or with a drive
+    /// (#251 DS3.4) one line per mode, "14 blocks walked, 1.4 miles" and
+    /// "212 blocks driven, 18 miles".
+    static func lines(_ day: WalkCalendarDay) -> [String] {
+        guard day.isDriven else { return day.summary.map { [counts($0)] } ?? [] }
+        var lines: [String] = []
+        if let walked = day.summary, walked.isWalked { lines.append(AppCopy.walkDayModeLine(walked, mode: .walking)) }
+        if let driven = day.driven { lines.append(AppCopy.walkDayModeLine(driven, mode: .driving)) }
+        return lines
     }
 
     /// "14 blocks, 9 new · 1.4 miles".

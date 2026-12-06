@@ -32,8 +32,13 @@ struct YourBlocksContent: Equatable {
     struct Row: Equatable, Identifiable {
         var area: Area?
         var region: Region
+        /// The blocks counted: walked, or in a region with driving walked or
+        /// driven, counted once (#251 DS3.2).
         var walked: Int?
         var total: Int?
+        /// "212 walked · 1,904 driven" under the count, in a region with
+        /// driving once counted (#251 DS3.2); `nil` otherwise.
+        var modes: ModeLine?
 
         var id: Int { Int(area?.code ?? 0) }
 
@@ -52,8 +57,14 @@ struct YourBlocksContent: Equatable {
         }
 
         var accessibilityLabel: String {
-            AppCopy.yourBlocksRowLabel(area, in: region, walked: walked, total: total).text
+            AppCopy.yourBlocksRowLabel(area, in: region, walked: walked, total: total, modes: modes).text
         }
+    }
+
+    /// A row's second line in a region with driving (#251 DS3.2).
+    struct ModeLine: Equatable {
+        var walked: Int
+        var driven: Int
     }
 
     /// The active region's phase, total and areas (`regions`' first unless
@@ -70,7 +81,14 @@ struct YourBlocksContent: Equatable {
     /// "Blocks aren't counted here yet. Your walks are still saved." opens
     /// the sheet (design DS3).
     var isOutside: Bool
+    /// Inside a driving region's rectangle but off its streets (#251
+    /// DS3.7): "Blocks aren't counted here yet. Your history is still
+    /// saved." opens the sheet, the region still listed.
+    var isOffStreet: Bool
     var motionRow: MotionRow
+    /// "Drives aren't counted without Motion & Fitness." in the Motion row
+    /// (#251 DS3.6): the active region drives and the row shows.
+    var showsDrivesNeedMotion: Bool
     /// What pauses recording, if anything (#123 design DS3); the status
     /// section reads it (`status`), and it drops the zero line.
     var pausedProblem: RecorderProblem?
@@ -80,7 +98,14 @@ struct YourBlocksContent: Equatable {
     /// "Walk somewhere. This fills in on its own." under a zero count, but
     /// not while paused (DS3), nor outside every region (#249 DS3): walking
     /// would not fill anything in.
-    var showsZeroLine: Bool { phase == .zero && pausedProblem == nil && !isOutside }
+    var showsZeroLine: Bool { phase == .zero && pausedProblem == nil && !isOutside && !isOffStreet }
+
+    /// The active region's voice, for its zero line and footer (#251 DS2).
+    var voice: RegionVoice
+
+    /// Whether a listed region drives: the footer adds "A block walked and
+    /// driven counts once." (#251 DS3.2).
+    var listsDriving: Bool { regions.contains { $0.region.hasDriving } }
 
     init(
         countState: StreetsWalkedViewModel.CountState,
@@ -91,18 +116,30 @@ struct YourBlocksContent: Equatable {
         pausedProblem: RecorderProblem? = nil,
         motion: MotionAuthorization,
         otherRegions: [YourBlocksRegion] = [],
-        isOutside: Bool = false
+        isOutside: Bool = false,
+        modeCounts: [AreaModeCounts] = [],
+        routes: [RouteProgress] = [],
+        isOffStreet: Bool = false
     ) {
         let active = YourBlocksRegion(
-            region: region, countState: countState, hasCounted: hasCounted, progress: progress
+            region: region,
+            countState: countState,
+            hasCounted: hasCounted,
+            progress: progress,
+            modeCounts: modeCounts,
+            routes: routes
         )
         phase = active.phase
         areas = active.areas
         citywide = active.citywide
         let listsActive = !isOutside || progress.contains { $0.walked > 0 }
+            || (region.hasDriving && modeCounts.contains { $0.either > 0 })
         regions = (listsActive ? [active] : []) + otherRegions
         self.isOutside = isOutside
+        self.isOffStreet = isOffStreet && !isOutside
+        voice = region.voice
         motionRow = Self.motionRow(authorization: motion, isRecording: isRecording)
+        showsDrivesNeedMotion = region.hasDriving && motionRow != .hidden
         self.pausedProblem = pausedProblem
         isMotionDenied = motion == .denied
         status = YourBlocksStatus.from(isRecording: isRecording, pausedProblem: pausedProblem)
@@ -144,35 +181,104 @@ struct YourBlocksRegion: Equatable, Identifiable {
     var region: Region
     var phase: YourBlocksContent.Phase
     var citywide: YourBlocksContent.Row
-    /// In the region's area order; empty for a region with one counted area.
+    /// In the region's area order: its listed areas (`Region.listedAreas`),
+    /// none for a region with one counted area.
     var areas: [YourBlocksContent.Row]
+    /// The Freeways section (#251 DS3.1): a driving region's routes once
+    /// counted, driven first, each group by number; empty otherwise.
+    var freeways: [YourBlocksFreeway] = []
 
     var id: Int { region.id }
 
+    /// - Parameters:
+    ///   - progress: walked blocks per counted area.
+    ///   - modeCounts: per counted area, walked, driven and either (#251);
+    ///     a region with driving counts and lists by them once they are in.
+    ///   - routes: per freeway route, metres driven (#251 DS3.1).
     init(
         region: Region,
         countState: StreetsWalkedViewModel.CountState,
         hasCounted: Bool,
-        progress: [AreaProgress]
+        progress: [AreaProgress],
+        modeCounts: [AreaModeCounts] = [],
+        routes: [RouteProgress] = []
     ) {
         self.region = region
-        let phase = YourBlocksContent.phase(countState: countState, hasCounted: hasCounted, progress: progress)
+        let drives = region.hasDriving && modeCounts.count == progress.count
+        let counted = drives
+            ? modeCounts.map { AreaProgress(area: $0.area, walked: $0.either, total: $0.total) }
+            : progress
+        let phase = YourBlocksContent.phase(countState: countState, hasCounted: hasCounted, progress: counted)
         self.phase = phase
-        let byArea = Dictionary(progress.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
+        let byArea = Dictionary(counted.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
+        let modesByArea = Dictionary(modeCounts.map { ($0.area, $0) }, uniquingKeysWith: { first, _ in first })
         let showsValues = phase == .zero || phase == .counted
-        let counted = region.countedAreas
-        areas = counted.count < 2 ? [] : counted.map { area in
+        func modeLine(_ counts: [AreaModeCounts]) -> YourBlocksContent.ModeLine? {
+            guard drives, showsValues else { return nil }
+            return YourBlocksContent.ModeLine(
+                walked: counts.reduce(0) { $0 + $1.walked }, driven: counts.reduce(0) { $0 + $1.driven }
+            )
+        }
+        areas = region.listedAreas.map { area in
             let entry = showsValues ? byArea[area] : nil
-            return YourBlocksContent.Row(area: area, region: region, walked: entry?.walked, total: entry?.total)
+            return YourBlocksContent.Row(
+                area: area,
+                region: region,
+                walked: entry?.walked,
+                total: entry?.total,
+                modes: modeLine(modesByArea[area].map { [$0] } ?? [])
+            )
         }
         citywide = showsValues
             ? YourBlocksContent.Row(
                 area: nil,
                 region: region,
-                walked: progress.reduce(0) { $0 + $1.walked },
-                total: progress.reduce(0) { $0 + $1.total }
+                walked: counted.reduce(0) { $0 + $1.walked },
+                total: counted.reduce(0) { $0 + $1.total },
+                modes: modeLine(modeCounts)
             )
             : YourBlocksContent.Row(area: nil, region: region)
+        if drives, showsValues {
+            freeways = RouteProgress.ordered(routes).map(YourBlocksFreeway.init)
+        }
+    }
+}
+
+/// One Freeways row (#251 design DS3.1): "the 405" over "31 of 96 miles",
+/// the percent trailing, both directions in each figure ("Each direction
+/// counts."). Miles are driven tenths (`RouteProgress.drivenTenthMeters`).
+struct YourBlocksFreeway: Equatable, Identifiable {
+    var routeID: UInt16
+    var drivenMeters: Double
+    var totalMeters: Double
+
+    init(_ route: RouteProgress) {
+        routeID = route.routeID
+        drivenMeters = route.drivenTenthMeters
+        totalMeters = route.totalMeters
+    }
+
+    init(routeID: UInt16, drivenMeters: Double, totalMeters: Double) {
+        self.routeID = routeID
+        self.drivenMeters = drivenMeters
+        self.totalMeters = totalMeters
+    }
+
+    var id: UInt16 { routeID }
+    var accessibilityIdentifier: String { "yourBlocks.freeway.\(routeID)" }
+    var name: String { AppCopy.freewayName(routeID) }
+    var milesText: String { AppCopy.freewayMiles(drivenMeters: drivenMeters, totalMeters: totalMeters) }
+
+    /// Whole metres, so the percent keeps the app's integer rules.
+    var percent: AreaProgress.Percent {
+        AreaProgress.percent(walked: Int(drivenMeters.rounded(.down)), total: Int(totalMeters.rounded()))
+    }
+
+    var percentText: String { AppCopy.percentText(percent) }
+
+    /// "the 405, 31 of 96 miles, 32 percent".
+    var accessibilityLabel: String {
+        AppCopy.freewayRowLabel(routeID, drivenMeters: drivenMeters, totalMeters: totalMeters)
     }
 }
 

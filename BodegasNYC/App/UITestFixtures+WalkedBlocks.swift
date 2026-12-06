@@ -43,15 +43,17 @@ nonisolated extension UITestFixtures {
             [] // -UITestImportFixture or -UITestEmptyWalks alone: an empty store
         }
         fixes += lancasterWalkFixture(now: now) // -UITestLancasterWalk (#249)
+        fixes += losAngelesFixture(now: now) // -UITestLosAngeles (#251 PR C)
         for fix in fixes {
-            context.insert(
-                WalkedPoint(
-                    id: fix.id,
-                    latitude: fix.coordinate.latitude,
-                    longitude: fix.coordinate.longitude,
-                    recordedAt: fix.recordedAt
-                )
+            let point = WalkedPoint(
+                id: fix.id,
+                latitude: fix.coordinate.latitude,
+                longitude: fix.coordinate.longitude,
+                recordedAt: fix.recordedAt
             )
+            // A drive's automotive marks (#251); a walk's stay unknown.
+            if fix.ride != .unknown { point.ride = fix.ride }
+            context.insert(point)
         }
         guard (try? context.save()) != nil else { return nil }
         return container

@@ -153,7 +153,10 @@ enum SharedWalkCard {
         let image = renderer.image { context in
             let mapRect = CGRect(origin: .zero, size: mapSize)
             snapshot.image.draw(in: mapRect)
-            drawTrail(runs, on: snapshot, in: mapRect, width: trailWidth, context: context.cgContext)
+            // A Los Angeles walk's picture draws its blue (#251 DS1).
+            let color = RegionPalette.of(regionID: walk.regionID).pictureTrailColor
+            let paths = projectTrail(runs, on: snapshot)
+            strokeTrail(paths, in: mapRect, width: trailWidth, context: context.cgContext, color: color)
             let band = CGRect(x: 0, y: mapSize.height, width: size.width, height: size.height - mapSize.height)
             bandColor.setFill()
             context.fill(band)
@@ -161,16 +164,6 @@ enum SharedWalkCard {
         }
         guard let png = image.pngData() else { return nil }
         return SharedWalkPicture(walk: walk, png: png, image: image)
-    }
-
-    private static func drawTrail(
-        _ runs: [WalkedRun],
-        on snapshot: WalkMapSnapshot,
-        in mapRect: CGRect,
-        width: CGFloat,
-        context: CGContext
-    ) {
-        strokeTrail(projectTrail(runs, on: snapshot), in: mapRect, width: width, context: context)
     }
 
     /// The runs' simplified points on `snapshot` (#221 eng E7, E8): a
@@ -192,7 +185,8 @@ enum SharedWalkCard {
         _ paths: [[CGPoint]],
         in mapRect: CGRect,
         width: CGFloat,
-        context: CGContext
+        context: CGContext,
+        color: UIColor = trailColor
     ) {
         context.saveGState()
         clipToMap(mapRect)
@@ -205,7 +199,7 @@ enum SharedWalkCard {
         path.lineWidth = width
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
-        trailColor.setStroke()
+        color.setStroke()
         path.stroke()
         context.restoreGState()
     }
