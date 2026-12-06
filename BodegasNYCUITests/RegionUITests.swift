@@ -231,6 +231,10 @@ final class RegionUITests: XCTestCase {
         rewind.tap()
         let day = app.descendants(matching: .any)["rewind.day"]
         XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
+        // The card slides in (the slot's SwiftUI transition still runs under
+        // `-UITestNoAnimations`): the chevron's offset comes from its height
+        // at rest, or the tap can land on the map under it (#264).
+        XCTAssertTrue(day.waitUntilAtRest(timeout: 5), "the Rewind card never came to rest")
         let chevron = CGVector(dx: 22, dy: day.frame.height - 29)
         day.coordinate(withNormalizedOffset: .zero).withOffset(chevron).tap()
         XCTAssertTrue(
