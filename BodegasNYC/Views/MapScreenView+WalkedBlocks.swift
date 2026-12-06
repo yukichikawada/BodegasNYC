@@ -11,21 +11,31 @@ import UIKit
 // animate `MapPolyline` changes, so there is no fade, #113), and past the
 // cap (500 runs for breadcrumbs, 1,000 for a line, #154 D8) nothing is drawn
 // and the bottom card says to zoom in (D3).
+//
+// In Los Angeles County (#251 design DS1) the walked trail takes the region's
+// blue, a block driven and not walked is a gold line under it, and a block
+// walked and driven is stripes; driven under walked, all under the labels,
+// pins and the location dot. New York City draws its cyan trail alone.
 extension MapScreenView {
     @MapContentBuilder
     var walkedBlockOverlay: some MapContent {
         if case .runs(let runs) = walkedDisplay.visible {
+            let walkedColor = streetsWalkedViewModel?.region.palette.walkedColor ?? .walked
+            DrivenTrail(runs: walkedDisplay.drivenRuns, lineWidth: walkedDisplay.lineWidth)
+            BothTrail(runs: walkedDisplay.bothRuns, lineWidth: walkedDisplay.lineWidth, walkedColor: walkedColor)
             // Shared with the Your Walks day map (#170 eng A8).
             WalkedTrail(
                 runs: runs,
                 lineWidth: walkedDisplay.lineWidth,
-                isContrastIncreased: colorSchemeContrast == .increased
+                isContrastIncreased: colorSchemeContrast == .increased,
+                walkedColor: walkedColor
             )
             // Rewind's day's new blocks, over the rest (#220 DS1).
             WalkedNewBlocksTrail(
                 runs: walkedDisplay.newRuns,
                 lineWidth: walkedDisplay.lineWidth,
-                isContrastIncreased: colorSchemeContrast == .increased
+                isContrastIncreased: colorSchemeContrast == .increased,
+                walkedColor: walkedColor
             )
         }
     }
@@ -93,7 +103,8 @@ extension MapScreenView {
             liveIndex: streetsWalkedViewModel.walkedRunIndex,
             showsLiveOverlay: streetsWalkedViewModel.showsWalkedOverlay,
             isRewindOpen: streetsWalkedViewModel.isRewindOpen,
-            rewindLayer: streetsWalkedViewModel.rewindLayer
+            rewindLayer: streetsWalkedViewModel.rewindLayer,
+            liveLayers: streetsWalkedViewModel.region.hasDriving ? streetsWalkedViewModel.walkedLayers : nil
         )
         var next = walkedDisplay
         let changed = next.refresh(
@@ -102,7 +113,9 @@ extension MapScreenView {
             region: lastVisibleRegion.map(WalkedRegion.init),
             visibleHeightMeters: height,
             isCameraMoving: isCameraMoving,
-            newRuns: source.newRuns
+            newRuns: source.newRuns,
+            driven: source.driven,
+            both: source.both
         )
         guard changed else { return }
         walkedDisplay = next

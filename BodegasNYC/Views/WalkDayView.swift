@@ -55,14 +55,15 @@ struct WalkDayView: View {
         .navigationTitle(AppCopy.walkDayTitle(day).text)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !regions.isEmpty {
+            if regions.contains(where: { Self.isWalked(day, in: $0, viewModel: viewModel) }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareWalkEntryButton(focus: $isEntryFocused) { isSharing = true }
                 }
             }
         }
         .sheet(isPresented: $isSharing, onDismiss: shareFormDidDismiss) {
-            if let first = regions.first {
+            // Share a Walk is walks only (#251 DS3.5): the first region walked.
+            if let first = regions.first(where: { Self.isWalked(day, in: $0, viewModel: viewModel) }) {
                 ShareWalkSheet(viewModel: viewModel, region: first, preset: day) { didShare = true }
             }
         }
@@ -71,11 +72,16 @@ struct WalkDayView: View {
         }
     }
 
-    /// The regions with a walked block on `day`, in catalog order.
+    /// Whether `day` has a walked block in `region`: Share a Walk is walks
+    /// only (#251 DS3.5).
+    static func isWalked(_ day: WalkedDayKey, in region: Region, viewModel: StreetsWalkedViewModel) -> Bool {
+        viewModel.regionHistories[region.id]?.summary(for: day)?.isWalked == true
+    }
+
+    /// The regions with a walked block on `day`, or where the region
+    /// drives a driven one (#251 DS3.4), in catalog order.
     static func walkedRegions(_ day: WalkedDayKey, viewModel: StreetsWalkedViewModel) -> [Region] {
-        viewModel.matcher.catalog.regions.filter {
-            viewModel.regionHistories[$0.id]?.summary(for: day)?.isWalked == true
-        }
+        viewModel.matcher.catalog.regions.filter { viewModel.dayHasBlocks(day, in: $0) }
     }
 
     /// After a completed share, VoiceOver goes back to the entry button
@@ -93,12 +99,14 @@ private struct WalkDaySingle: View {
     let region: Region
     let viewModel: StreetsWalkedViewModel
     @State private var runs: [WalkedRun]?
+    @State private var drivenRuns: [WalkedRun] = []
     @State private var position: MapCameraPosition = .automatic
     @State private var barHeight: CGFloat = 0
 
     var body: some View {
         let history = viewModel.regionHistories[region.id]
         let summary = history?.summary(for: day)
+        let driven = viewModel.regionDrivenHistories[region.id]?.summary(for: day)
         GeometryReader { geometry in
             let roomForMap = geometry.size.height - barHeight
             ScrollView {
@@ -107,11 +115,18 @@ private struct WalkDaySingle: View {
                         runs: runs,
                         position: $position,
                         accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
-                        accessibilityValue: summary.map { AppCopy.walkDaySummary($0).text } ?? ""
+                        accessibilityValue: WalkDaySummaryBar.mapValue(summary, driven: driven, region: region),
+                        drivenRuns: drivenRuns,
+                        walkedColor: region.palette.walkedColor
                     )
                     .frame(height: max(WalkDayView.minimumMapHeight, roomForMap))
-                    WalkDaySummaryBar(summary: summary, isEstimate: history?.isEstimate(day) ?? false)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    WalkDaySummaryBar(
+                        summary: summary,
+                        isEstimate: history?.isEstimate(day) ?? false,
+                        driven: region.hasDriving ? driven : nil,
+                        showsModes: region.hasDriving
+                    )
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                 }
             }
             .scrollDisabled(roomForMap >= WalkDayView.minimumMapHeight)
@@ -122,6 +137,7 @@ private struct WalkDaySingle: View {
         // first load fits the camera (`WalkRunsMap`); a reload keeps where
         // the person panned.
         .task(id: WalkDayRunsKey(day: day, regionID: region.id, version: history?.version)) {
+            drivenRuns = await viewModel.driveDayRuns(day, in: region)
             runs = await viewModel.walkDayRuns(day, in: region)
         }
     }
@@ -134,11 +150,13 @@ private struct WalkDayRegionSection: View {
     let region: Region
     let viewModel: StreetsWalkedViewModel
     @State private var runs: [WalkedRun]?
+    @State private var drivenRuns: [WalkedRun] = []
     @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
         let history = viewModel.regionHistories[region.id]
         let summary = history?.summary(for: day)
+        let driven = viewModel.regionDrivenHistories[region.id]?.summary(for: day)
         VStack(alignment: .leading, spacing: 8) {
             Text(region.placeName)
                 .font(.headline)
@@ -148,12 +166,20 @@ private struct WalkDayRegionSection: View {
                 runs: runs,
                 position: $position,
                 accessibilityLabel: AppCopy.YourWalks.dayMapLabel.copy.text,
-                accessibilityValue: summary.map { AppCopy.walkDaySummary($0).text } ?? ""
+                accessibilityValue: WalkDaySummaryBar.mapValue(summary, driven: driven, region: region),
+                drivenRuns: drivenRuns,
+                walkedColor: region.palette.walkedColor
             )
             .frame(height: WalkDayView.sectionMapHeight)
-            WalkDaySummaryBar(summary: summary, isEstimate: history?.isEstimate(day) ?? false)
+            WalkDaySummaryBar(
+                summary: summary,
+                isEstimate: history?.isEstimate(day) ?? false,
+                driven: region.hasDriving ? driven : nil,
+                showsModes: region.hasDriving
+            )
         }
         .task(id: WalkDayRunsKey(day: day, regionID: region.id, version: history?.version)) {
+            drivenRuns = await viewModel.driveDayRuns(day, in: region)
             runs = await viewModel.walkDayRuns(day, in: region)
         }
     }
@@ -168,15 +194,41 @@ private struct WalkDayRunsKey: Hashable {
 }
 
 /// Two lines (DS4), stacking at accessibility sizes, and the estimate line
-/// on an estimated day (DS5).
+/// on an estimated day (DS5). In a region with driving (#251 DS3.4) one
+/// line per mode the day has: "14 blocks walked, 1.4 miles" (`.body`) and
+/// "212 blocks driven, 18 miles".
 private struct WalkDaySummaryBar: View {
     let summary: WalkedDaySummary?
     let isEstimate: Bool
+    var driven: WalkedDaySummary?
+    var showsModes = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The day map's VoiceOver value: "14 blocks, 9 new, 1.4 miles.", or
+    /// with driving both modes' lines (DS3.4).
+    static func mapValue(_ summary: WalkedDaySummary?, driven: WalkedDaySummary?, region: Region) -> String {
+        guard region.hasDriving else { return summary.map { AppCopy.walkDaySummary($0).text } ?? "" }
+        let lines = modeLines(summary, driven: driven)
+        return lines.isEmpty ? "" : lines.joined(separator: ", ") + "."
+    }
+
+    static func modeLines(_ summary: WalkedDaySummary?, driven: WalkedDaySummary?) -> [String] {
+        var lines: [String] = []
+        if let summary, summary.isWalked { lines.append(AppCopy.walkDayModeLine(summary, mode: .walking)) }
+        if let driven, driven.isWalked { lines.append(AppCopy.walkDayModeLine(driven, mode: .driving)) }
+        return lines
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let summary {
+            if showsModes {
+                ForEach(Self.modeLines(summary, driven: driven), id: \.self) { line in
+                    Text(line)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("walkDay.modeLine")
+                }
+            } else if let summary {
                 let layout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))

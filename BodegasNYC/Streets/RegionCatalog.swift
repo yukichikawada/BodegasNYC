@@ -8,6 +8,23 @@ nonisolated enum TravelMode: Int, Sendable, Hashable, CaseIterable {
     case driving = 1
 }
 
+/// Whose words a region's screens use (#251 design DS2): New York City
+/// keeps its voice and the word "walks"; Los Angeles County says "Your
+/// Streets", "Walks and Drives" and "the 405". The strings are `AppCopy`'s
+/// (`AppCopy.SoCal`); New York's never change by a character.
+nonisolated enum RegionVoice: Sendable, Hashable {
+    case newYork
+    case southernCalifornia
+}
+
+/// Whose colours a region's marks take (#251 design DS1): New York City's
+/// `walked` cyan; Los Angeles County's `walkedPacific` blue for walks and
+/// `driven` gold for drives (`RegionPalette+Colors.swift`).
+nonisolated enum RegionPalette: Sendable, Hashable {
+    case newYork
+    case losAngeles
+}
+
 /// How a region reads a short distance (#249 spec PR 1 item 1, design
 /// DS4.5): `BlockDistance` reads the style of the region the fix is in.
 nonisolated enum DistanceStyle: Sendable, Hashable {
@@ -24,6 +41,11 @@ nonisolated struct Area: Sendable, Hashable, Identifiable {
     /// The map button's scope label (MN, BK, ...).
     let shortName: String
     let modes: Set<TravelMode>
+    /// Whether the area has its own row in Your Blocks and its own scope on
+    /// the map button (#251 design DS3.2, DS3.3). Los Angeles County's
+    /// second area, the county outside Lancaster, is not listed: its count
+    /// is the region's total row, and the button reads the county there.
+    var isListed = true
 
     var id: UInt8 { code }
 
@@ -68,6 +90,10 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
     let streetFile: String
     /// In display order (Your Blocks' rows).
     let areas: [Area]
+    /// Whose words the region's screens use (#251 design DS2).
+    var voice: RegionVoice = .newYork
+    /// Whose colours its marks take (#251 design DS1).
+    var palette: RegionPalette = .newYork
 
     func area(code: UInt8) -> Area? {
         areas.first { $0.code == code }
@@ -80,6 +106,20 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
     /// row, no total and no share of the region's.
     var countedAreas: [Area] {
         areas.filter { !$0.modes.isEmpty }
+    }
+
+    /// Whether any area drives (#251): the region's screens show driving.
+    var hasDriving: Bool {
+        areas.contains { $0.modes.contains(.driving) }
+    }
+
+    /// The areas with a row of their own in Your Blocks under the region's
+    /// total (#251 design DS3.2): none for a region with one counted area,
+    /// else the listed ones (New York City's five boroughs; Lancaster alone
+    /// in Los Angeles County).
+    var listedAreas: [Area] {
+        let counted = countedAreas
+        return counted.count < 2 ? [] : counted.filter(\.isListed)
     }
 
     /// The region's name on screen (#249 design DS4.1): a region with one
@@ -186,14 +226,19 @@ nonisolated extension Area {
         code: 2,
         name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
         shortName: AppCopy.YourBlocks.losAngelesCountyShort.copy.text,
-        modes: [.walking, .driving]
+        modes: [.walking, .driving],
+        // #251 DS3.2, DS3.3: the county's number is the region's total row
+        // and the button's "LA"; only Lancaster has a row and a scope.
+        isListed: false
     )
 }
 
 nonisolated extension Region {
     /// Region 2 (#249, #251): Los Angeles County, both areas walked and
-    /// driven since #251 PR B (the screens show walking only until PR C;
-    /// the short name stays "AV" until PR C picks the county's). Bounds: `la-county-streets.bin`'s vertices span
+    /// driven since #251 PR B, shown with both since PR C: the map button
+    /// says "LA" for the county and "AV" with Lancaster in view (design
+    /// DS3.3), in the Southern California voice and the Pacific blue and
+    /// gold palette (DS1, DS2). Bounds: `la-county-streets.bin`'s vertices span
     /// longitude -118.944504 to -117.649666 and latitude 32.806278 (San
     /// Clemente Island) to 34.823277; grown by 0.01 degrees and rounded
     /// outward to 4 places. The rectangle also takes in most of Orange
@@ -203,7 +248,7 @@ nonisolated extension Region {
     static let lancaster = Region(
         id: 2,
         name: AppCopy.YourBlocks.losAngelesCounty.copy.text,
-        shortName: AppCopy.YourBlocks.lancasterShort.copy.text,
+        shortName: AppCopy.YourBlocks.losAngelesCountyShort.copy.text,
         timeZone: TimeZone(identifier: "America/Los_Angeles")!,
         bounds: RegionBounds(
             minLatitude: 32.7962, maxLatitude: 34.8333, minLongitude: -118.9546, maxLongitude: -117.6396
@@ -212,6 +257,8 @@ nonisolated extension Region {
         span: 0.2,
         distanceStyle: .miles,
         streetFile: "la-county-streets",
-        areas: [.lancaster, .losAngelesCounty]
+        areas: [.lancaster, .losAngelesCounty],
+        voice: .southernCalifornia,
+        palette: .losAngeles
     )
 }

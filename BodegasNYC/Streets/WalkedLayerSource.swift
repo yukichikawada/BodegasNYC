@@ -19,6 +19,11 @@ nonisolated struct WalkedLayerSource: Equatable, Sendable {
     /// The selected day's new blocks (design DS1), drawn over `index`.
     let newRuns: [WalkedRun]
     let showsOverlay: Bool
+    /// The driven-only and the walked-and-driven runs (#251 PR C): the live
+    /// layer's, and none while Rewind is open (design DS3.5: Rewind is
+    /// walks only, so the driven layer hides).
+    var driven: WalkedRunIndex = .empty
+    var both: WalkedRunIndex = .empty
 
     /// - Parameters:
     ///   - liveIndex: `StreetsWalkedViewModel.walkedRunIndex`.
@@ -27,14 +32,27 @@ nonisolated struct WalkedLayerSource: Equatable, Sendable {
     ///     13), without changing the setting.
     ///   - rewindLayer: the selected day's layer; `nil` until the first one
     ///     lands, when the live layer (the same blocks as today) stands in.
+    ///   - liveLayers: the live layer split by mode (#251 PR C): its walked
+    ///     runs replace `liveIndex` and its driven and both runs draw with
+    ///     them while Rewind is closed. `nil` draws `liveIndex` alone.
     static func select(
         liveIndex: WalkedRunIndex,
         showsLiveOverlay: Bool,
         isRewindOpen: Bool,
-        rewindLayer: WalkRewindLayer?
+        rewindLayer: WalkRewindLayer?,
+        liveLayers: WalkedModeRuns? = nil
     ) -> WalkedLayerSource {
         guard isRewindOpen else {
-            return WalkedLayerSource(index: liveIndex, newRuns: [], showsOverlay: showsLiveOverlay)
+            guard let liveLayers else {
+                return WalkedLayerSource(index: liveIndex, newRuns: [], showsOverlay: showsLiveOverlay)
+            }
+            return WalkedLayerSource(
+                index: liveLayers.walkedOnly,
+                newRuns: [],
+                showsOverlay: showsLiveOverlay,
+                driven: liveLayers.drivenOnly,
+                both: liveLayers.both
+            )
         }
         return WalkedLayerSource(
             index: rewindLayer?.base ?? liveIndex,

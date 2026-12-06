@@ -53,6 +53,14 @@ extension StreetsWalkedViewModel {
     /// in every region?" once two regions have walked blocks (the regions
     /// Your Blocks lists), else the title it has always had. Export First
     /// stays either way.
+    /// The title in the active region's voice (#251 DS3.8): walks and
+    /// drives in Los Angeles County.
+    var clearHistoryConfirmTitleCopy: CopyString {
+        let soCal: AppCopy.SoCal = clearHistoryConfirmTitle == .clearHistoryConfirmTitleEveryRegion
+            ? .clearHistoryConfirmTitleEveryRegion : .clearHistoryConfirmTitle
+        return AppCopy.voiced(clearHistoryConfirmTitle.copy, soCal, in: region.voice)
+    }
+
     var clearHistoryConfirmTitle: AppCopy {
         let walkedRegions = regionCounts.values.filter(\.hasWalkedBlocks).count
         return walkedRegions >= 2 ? .clearHistoryConfirmTitleEveryRegion : .clearHistoryConfirmTitle

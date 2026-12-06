@@ -100,9 +100,34 @@ nonisolated struct AreaCellMask: Sendable, Equatable {
 
     /// The scope the map button shows for `region` (#213 spec 3): exactly one
     /// area gives that area; none, or more than one, the whole region (`nil`).
+    ///
+    /// A region with an area that is not listed (Los Angeles County outside
+    /// Lancaster, #251 design DS3.3) reads its listed area only when that
+    /// area's streets are at the map's centre (its cell or the 8 around):
+    /// "AV" while the map is on Lancaster, "LA" otherwise, so a county-wide
+    /// view that also takes in Lancaster reads the county.
     func scope(for region: MKCoordinateRegion) -> Area? {
-        let found = areas(in: region)
-        return found.count == 1 ? found.first : nil
+        guard areas.contains(where: { !$0.isListed }) else {
+            let found = areas(in: region)
+            return found.count == 1 ? found.first : nil
+        }
+        let centre = Coordinate(latitude: region.center.latitude, longitude: region.center.longitude)
+        let bits = bitsNear(centre)
+        let listed = areas.filter { $0.isListed && bits & Self.bit(for: $0.code) != 0 }
+        return listed.count == 1 ? listed.first : nil
+    }
+
+    /// The OR of `coordinate`'s cell and the 8 around it; 0 off the grid.
+    private func bitsNear(_ coordinate: Coordinate) -> UInt8 {
+        let centreRow = row(coordinate.latitude)
+        let centreColumn = column(coordinate.longitude)
+        var bits: UInt8 = 0
+        for row in (centreRow - 1) ... (centreRow + 1) where (0 ..< rows).contains(row) {
+            for column in (centreColumn - 1) ... (centreColumn + 1) where (0 ..< columns).contains(column) {
+                bits |= cells[row * columns + column]
+            }
+        }
+        return bits
     }
 
     /// Whether `coordinate`'s cell, or one of the 8 cells around it, holds

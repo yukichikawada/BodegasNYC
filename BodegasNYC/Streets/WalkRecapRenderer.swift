@@ -126,8 +126,12 @@ nonisolated enum WalkRecapRenderer {
     ) {
         scene.map.draw(in: mapRect)
         let drawn = layers(of: scene, presentation)
-        SharedWalkCard.strokeTrail(drawn.plain, in: mapRect, width: scene.trailWidth, context: context)
-        SharedWalkCard.strokeTrail(drawn.new, in: mapRect, width: scene.trailWidth * 2, context: context)
+        SharedWalkCard.strokeTrail(
+            drawn.plain, in: mapRect, width: scene.trailWidth, context: context, color: scene.trailColor
+        )
+        SharedWalkCard.strokeTrail(
+            drawn.new, in: mapRect, width: scene.trailWidth * 2, context: context, color: scene.trailColor
+        )
         guard !drawn.pins.isEmpty else { return }
         context.saveGState()
         SharedWalkCard.clipToMap(mapRect)
@@ -212,6 +216,8 @@ nonisolated struct WalkRecapScene: @unchecked Sendable {
     let days: [[[CGPoint]]]
     /// The owner's bodegas inside the map, by the step they appear from.
     let pins: [Pin]
+    /// The trail's colour: the region's on the dark picture (#251 DS1).
+    var trailColor: UIColor = SharedWalkCard.trailColor
 
     /// Projects `layers` and `bodegas` onto `snapshot`, on the main actor,
     /// where a snapshot may be read (`WalkMapSnapshot`). A bodega outside
@@ -220,7 +226,8 @@ nonisolated struct WalkRecapScene: @unchecked Sendable {
     static func make(
         layers: WalkRecapLayers,
         snapshot: WalkMapSnapshot,
-        bodegas: [WalkRecapOwnBodega]
+        bodegas: [WalkRecapOwnBodega],
+        palette: RegionPalette = .newYork
     ) -> WalkRecapScene {
         let bounds = CGRect(origin: .zero, size: WalkRecapRenderer.mapSize)
         var images: [String: UIImage] = [:]
@@ -239,7 +246,8 @@ nonisolated struct WalkRecapScene: @unchecked Sendable {
             trailWidth: SharedWalkCard.trailWidth(for: layers.fittedRegion),
             before: SharedWalkCard.projectTrail(layers.before, on: snapshot),
             days: layers.days.map { SharedWalkCard.projectTrail($0, on: snapshot) },
-            pins: pins
+            pins: pins,
+            trailColor: palette.pictureTrailColor
         )
     }
 

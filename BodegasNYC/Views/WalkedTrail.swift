@@ -27,6 +27,9 @@ struct WalkedTrail: MapContent {
     /// contrast slot there.
     let isContrastIncreased: Bool
     var style: Style = .walked
+    /// Your walk's colour: the region's (#251 DS1), the `walked` cyan in
+    /// New York City, the `walkedPacific` blue in Los Angeles County.
+    var walkedColor: Color = .walked
 
     /// How `style` draws a band of `width`: a shared walk is a solid line at
     /// every band; yours follows `WalkedOverlay.trailStyle`.
@@ -38,7 +41,7 @@ struct WalkedTrail: MapContent {
     }
 
     var body: some MapContent {
-        let color = style == .shared ? Color.sharedWalk : Color.walked
+        let color = style == .shared ? Color.sharedWalk : walkedColor
         switch Self.trailStyle(style, width: lineWidth) {
         case .line(let width):
             ForEach(runs) { run in
@@ -86,6 +89,8 @@ struct WalkedNewBlocksTrail: MapContent {
     let runs: [WalkedRun]
     let lineWidth: Double
     let isContrastIncreased: Bool
+    /// The region's walked colour (#251 DS1).
+    var walkedColor: Color = .walked
 
     /// The solid line's width and the track under it (`nil`: none).
     nonisolated static func stroke(width: Double, isContrastIncreased: Bool) -> (line: Double, track: Double?) {
@@ -101,7 +106,7 @@ struct WalkedNewBlocksTrail: MapContent {
             ForEach(runs) { run in
                 MapPolyline(run.polyline)
                     .stroke(
-                        Color.walked.opacity(0.35),
+                        walkedColor.opacity(0.35),
                         style: StrokeStyle(lineWidth: track, lineCap: .round, lineJoin: .round)
                     )
                     .mapOverlayLevel(level: .aboveRoads)
@@ -109,7 +114,7 @@ struct WalkedNewBlocksTrail: MapContent {
         }
         ForEach(runs) { run in
             MapPolyline(run.polyline)
-                .stroke(Color.walked, style: StrokeStyle(lineWidth: stroke.line, lineCap: .round, lineJoin: .round))
+                .stroke(walkedColor, style: StrokeStyle(lineWidth: stroke.line, lineCap: .round, lineJoin: .round))
                 .mapOverlayLevel(level: .aboveRoads)
         }
     }

@@ -103,6 +103,9 @@ final class StreetsWalkedViewModel {
     /// the calendar reads them all), whether the first read failed, and
     /// whether the sheet is open (history is read after every pass only then).
     var regionHistories: [Int: WalkedHistory] = [:]
+    /// The driving days of each region that drives (#251 PR C, DS3.4): the
+    /// calendar's dashes and a driven day's lines and map.
+    var regionDrivenHistories: [Int: WalkedHistory] = [:]
     var walksHistoryFailed = false
     var isYourWalksOpen = false
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
@@ -319,6 +322,7 @@ final class StreetsWalkedViewModel {
     func importDidSave() {
         for id in regionCounts.keys { regionCounts[id]?.hasCounted = false }
         regionHistories = [:]
+        regionDrivenHistories = [:]
         walksHistoryFailed = false
         hasHistory = storedPointCount() > 0
     }

@@ -11,6 +11,14 @@ struct RegionCount {
     /// The walked blocks chained for drawing (eng R3), with their spatial
     /// index, built off the main actor.
     var runIndex = WalkedRunIndex.empty
+    /// Per area, blocks walked, driven and either (#251 PR C, design DS3.2);
+    /// empty before a count. Every region has them; only a region with
+    /// driving shows them.
+    var modeCounts: [AreaModeCounts] = []
+    /// Per freeway route, metres driven of all (DS3.1).
+    var routes: [RouteProgress] = []
+    /// The map's walked-only, driven-only and both layers (#251 PR C).
+    var layers = WalkedModeRuns.walkingOnly(.empty)
     /// The region's store's `runsVersion` last applied; `nil` after a
     /// clear. Only ever compared with the same region's (A4).
     var runsVersion: Int?
@@ -24,6 +32,9 @@ struct RegionCount {
         walkedIDs = summary.walkedIDs
         runIndex = summary.runIndex
         progress = summary.progress
+        modeCounts = summary.modeCounts
+        routes = summary.routes
+        layers = summary.layers
     }
 
     /// Clear History: nothing walked, the totals kept (#113).
@@ -32,6 +43,11 @@ struct RegionCount {
         runIndex = .empty
         runsVersion = nil
         progress = progress.map { AreaProgress(area: $0.area, walked: 0, total: $0.total) }
+        modeCounts = modeCounts.map { AreaModeCounts(area: $0.area, walked: 0, driven: 0, either: 0, total: $0.total) }
+        routes = routes.map {
+            RouteProgress(routeID: $0.routeID, name: $0.name, drivenMeters: 0, totalMeters: $0.totalMeters)
+        }
+        layers = .walkingOnly(.empty)
     }
 
     /// A Clear History overtook the pass: a count in progress settles back.
@@ -52,8 +68,19 @@ struct RegionCount {
         if !hasCounted, state != .unavailable { state = .failed }
     }
 
-    /// Whether Your Blocks lists the region (design DS4.2).
-    var hasWalkedBlocks: Bool { progress.contains { $0.walked > 0 } }
+    /// Whether Your Blocks lists the region (design DS4.2): a block walked,
+    /// or in a region with driving one driven (#251 DS3.2).
+    var hasWalkedBlocks: Bool {
+        progress.contains { $0.walked > 0 } || modeCounts.contains { $0.either > 0 }
+    }
+
+    /// The counts the region's screens read: walked over street blocks, or
+    /// with driving blocks walked or driven, counted once (#251 DS3.2,
+    /// DS3.3), as `AreaProgress` so the percent rules stay one.
+    func countedProgress(in region: Region) -> [AreaProgress] {
+        guard region.hasDriving, modeCounts.count == progress.count else { return progress }
+        return modeCounts.map { AreaProgress(area: $0.area, walked: $0.either, total: $0.total) }
+    }
 }
 
 // The active region (#249 spec PR 3 item 1, eng A1, A4, design DS4.4): the

@@ -20,8 +20,28 @@ nonisolated struct SharedWalk: Sendable, Equatable {
     /// The region walked (#249): the block ids are its street file's, and
     /// its days are keyed in its zone. A link carries it from version 2.
     var regionID: Int = RegionCatalog.legacyRegionID
+    /// The one area every block is in, when there is one (#251 PR C): a
+    /// walk in Lancaster is named "Lancaster", one elsewhere in the county
+    /// or across both "Los Angeles County". Worked out from the street file
+    /// (`placed(on:)`), never carried in a link.
+    var areaCode: UInt8?
 
     var blockCount: Int { blockIDs.count }
+
+    /// This walk with `areaCode` read from `grid`: the area of its blocks
+    /// when they share one, else none. Ids the file does not know are
+    /// skipped, as the drawing skips them.
+    func placed(on grid: StreetGrid) -> SharedWalk {
+        var codes = Set<UInt8>()
+        for id in blockIDs {
+            guard let index = grid.index(ofPhysicalID: id) else { continue }
+            codes.insert(grid.areaCode(for: index))
+            if codes.count > 1 { break }
+        }
+        var placed = self
+        placed.areaCode = codes.count == 1 ? codes.first : nil
+        return placed
+    }
 }
 
 nonisolated extension WalkedHistory {

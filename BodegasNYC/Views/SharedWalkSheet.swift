@@ -25,12 +25,18 @@ struct SharedWalkSheet: View {
     /// Bumped by Retry.
     @State private var attempt = 0
     @State private var barHeight: CGFloat = 0
+    /// The area of the walk's blocks, once its street file has loaded.
+    @State private var placedArea: UInt8?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let walk = SharedWalkScreen.walk(in: item.result)
+        let walk = SharedWalkScreen.walk(in: item.result).map { walk in
+            var placed = walk
+            placed.areaCode = placedArea
+            return placed
+        }
         NavigationStack {
             content
                 .background(Color(.systemGroupedBackground))
@@ -193,6 +199,12 @@ struct SharedWalkSheet: View {
         guard let walk = SharedWalkScreen.walk(in: item.result) else { return }
         drawing = .loading
         position = .automatic
+        placedArea = nil
         drawing = await SharedWalkDrawing.load(walk)
+        // The area walked names it once the file has loaded (#251 PR C).
+        if walk.regionID != RegionCatalog.legacyRegionID,
+           let grid = StreetGridLoader.shared.loadedGrid(for: walk.regionID) {
+            placedArea = walk.placed(on: grid).areaCode
+        }
     }
 }

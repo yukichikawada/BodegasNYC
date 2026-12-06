@@ -18,7 +18,7 @@ struct MapScreenView: View {
     /// process. It never selects a region by itself (eng A1).
     static let fallbackCamera: MKCoordinateRegion = {
         #if DEBUG
-        if let center = UITestFixtures.mapCenter { return fallbackCamera(center: center, span: 0.2) }
+        if let center = UITestFixtures.mapCenter { return fallbackCamera(center: center, span: UITestFixtures.mapSpan) }
         #endif
         let region = RegionCatalog.shipped.lastActiveRegion(in: .standard)
         return fallbackCamera(center: region.center, span: region.span)
@@ -200,7 +200,8 @@ struct MapScreenView: View {
                     // Never while paused: walking would fill nothing in (#123 DS3).
                     isTrackingEnabled: $0.recordingState == .recording,
                     hasCounted: $0.hasCounted && $0.countState != .unavailable,
-                    hasWalkedBlocks: !$0.walkedBlockIDs.isEmpty,
+                    // A drive is a counted block too in Los Angeles County (#251 DS3.2).
+                    hasWalkedBlocks: $0.countedProgress.contains { $0.walked > 0 },
                     isDismissed: $0.isEmptyBannerDismissed
                 )
             } ?? false,
@@ -359,7 +360,8 @@ extension MapScreenView {
                 MapBottomCard(
                     content: content,
                     onAction: { performBottomCardAction(for: content) },
-                    onDismiss: { dismissBottomCard(content) }
+                    onDismiss: { dismissBottomCard(content) },
+                    voice: streetsWalkedViewModel?.region.voice ?? .newYork
                 )
                 .id(content)
                 .transition(slotTransition)

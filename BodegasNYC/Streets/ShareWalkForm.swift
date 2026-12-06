@@ -41,6 +41,9 @@ struct ShareWalkForm {
     private(set) var history: WalkedHistory
     /// The region the history is (#249): held for the form's life (DS4.4).
     let regionID: Int
+    /// The region's street file, when it has loaded, to name the area walked
+    /// (#251 PR C, `SharedWalk.placed(on:)`); `nil` names the region.
+    let grid: StreetGrid?
     let today: WalkedDayKey
     private(set) var start: WalkedDayKey
     private(set) var end: WalkedDayKey
@@ -63,16 +66,18 @@ struct ShareWalkForm {
         history: WalkedHistory,
         preset day: WalkedDayKey,
         today: WalkedDayKey,
-        regionID: Int = RegionCatalog.legacyRegionID
+        regionID: Int = RegionCatalog.legacyRegionID,
+        grid: StreetGrid? = nil
     ) {
         guard let first = history.walkedDays.first?.day else { return nil }
         self.history = history
         self.regionID = regionID
+        self.grid = grid
         self.today = max(today, first)
         let preset = min(max(day, first), self.today)
         start = preset
         end = preset
-        walk = history.shareSummary(from: preset, to: preset, regionID: regionID)
+        walk = Self.placed(history.shareSummary(from: preset, to: preset, regionID: regionID), on: grid)
         link = Self.link(for: walk)
     }
 
@@ -185,8 +190,15 @@ struct ShareWalkForm {
     }
 
     private mutating func recompute() {
-        walk = history.shareSummary(from: start, to: end, regionID: regionID)
+        walk = Self.placed(history.shareSummary(from: start, to: end, regionID: regionID), on: grid)
         link = Self.link(for: walk)
+    }
+
+    /// `walk` named by its area when the grid is here and the region has
+    /// more than one (#251 PR C); New York City's walks are unchanged.
+    private static func placed(_ walk: SharedWalk, on grid: StreetGrid?) -> SharedWalk {
+        guard let grid, walk.regionID != RegionCatalog.legacyRegionID else { return walk }
+        return walk.placed(on: grid)
     }
 
     /// The link for `walk`, `nil` when it has no blocks or encodes

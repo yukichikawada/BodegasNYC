@@ -49,6 +49,12 @@ nonisolated final class StreetGridLoader: Sendable {
         }
     }
 
+    /// `regionID`'s grid if it is already parsed, never parsing it: safe on
+    /// the main actor (#251 PR C, the share form's place name).
+    func loadedGrid(for regionID: Int) -> StreetGrid? {
+        state.withLock { $0[regionID] }
+    }
+
     /// Parses attempted so far for `regionID` (tests).
     func loads(for regionID: Int) -> Int { loadCounts.withLock { $0[regionID] ?? 0 } }
 

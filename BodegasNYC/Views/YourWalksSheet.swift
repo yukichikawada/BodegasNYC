@@ -58,14 +58,16 @@ struct YourWalksSheet: View {
 
     var body: some View {
         let content = viewModel.yourWalks()
+        // "Walks and Drives" in Los Angeles County (#251 DS2).
+        let title = AppCopy.voiced(AppCopy.YourWalks.title.copy, .calendarTitle, in: viewModel.region.voice).text
         NavigationStack(path: $path) {
             calendarOrProgress(content)
                 .background(Color(.systemGroupedBackground))
-                .navigationTitle(AppCopy.YourWalks.title.copy.text)
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
-                        Text(AppCopy.YourWalks.title.copy.text)
+                        Text(title)
                             .font(.headline)
                             .lineLimit(1)
                             .onTapGesture { if tab != .recap { scrollToCurrentMonth += 1 } }
@@ -159,6 +161,9 @@ struct YourWalksSheet: View {
                         WalkCalendarView(content: content, scrollToCurrentMonth: scrollToCurrentMonth)
                     case .progress:
                         WalkProgressView(content: content, progress: viewModel.walkProgress(), range: $range)
+                            // The region's blue, and "Blocks walked" where it drives (#251 DS1, DS3.5).
+                            .environment(\.walkedColor, viewModel.region.palette.walkedColor)
+                            .environment(\.showsWalksOnly, viewModel.region.hasDriving)
                     case .recap:
                         recapTab(content)
                     }
@@ -202,7 +207,7 @@ struct YourWalksSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AppCopy.emptyNoStreetsTitle.copy.text)
                             .font(.subheadline)
-                        Text(AppCopy.emptyNoStreetsBody.copy.text)
+                        Text(AppCopy.voiced(.emptyNoStreetsBody, .zeroBody, in: viewModel.region.voice).text)
                             .font(.footnote)
                     }
                     .foregroundStyle(Color.textMuted)

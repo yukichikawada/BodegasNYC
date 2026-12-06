@@ -92,11 +92,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             locationPermissionClient: locationPermissionClient,
             modelContainer: streetsWalkedContainer,
             recorder: walkRecorder,
+            motion: Self.makeMotionProvider(),
             telemetry: telemetry,
             historyTransfer: walkHistoryTransfer
         )
         streetsWalkedViewModel = viewModel
         return viewModel
+    }
+
+    /// CoreMotion, except under `-UITestMotionDenied` (#251 DS3.6), where
+    /// Motion & Fitness reads denied.
+    private static func makeMotionProvider() -> any MotionActivityProviding {
+        #if DEBUG
+        if UITestFixtures.deniesMotion { return UITestDeniedMotionProvider() }
+        #endif
+        return CoreMotionActivityProvider()
     }
 
     /// The live backend, except under `-UITestLocationAlways` (#213 PR 3),

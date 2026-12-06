@@ -21,12 +21,16 @@ struct RewindRuler: View {
     @State private var ruledWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    /// The region's walked colour for the dots (#251 DS1).
+    @Environment(\.walkedColor) private var walkedColor
 
     private var isContrastIncreased: Bool { contrast == .increased }
 
     var body: some View {
         let position = dragPosition ?? Double(selectionIndex)
-        RewindRulerCanvas(position: position, ticks: ticks, isContrastIncreased: isContrastIncreased)
+        RewindRulerCanvas(
+            position: position, ticks: ticks, isContrastIncreased: isContrastIncreased, walkedColor: walkedColor
+        )
             .animation(dragPosition != nil || reduceMotion ? nil : .easeOut(duration: 0.15), value: position)
             // Labels cap at .xxLarge (DESIGN.md's third cap exception).
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -87,6 +91,7 @@ private struct RewindRulerCanvas: View, Animatable {
     var position: Double
     let ticks: [WalkRewindTick]
     let isContrastIncreased: Bool
+    let walkedColor: Color
 
     var animatableData: Double {
         get { position }
@@ -114,7 +119,7 @@ private struct RewindRulerCanvas: View, Animatable {
                     context.fill(Path(tickRect), with: tickStyle)
                     if tick.isWalked {
                         let dot = CGRect(x: tickX - 3, y: baseline - height - 2 - 6, width: 6, height: 6)
-                        context.fill(Path(ellipseIn: dot), with: .color(.walked))
+                        context.fill(Path(ellipseIn: dot), with: .color(walkedColor))
                     }
                     if let label = tick.labelText {
                         context.draw(

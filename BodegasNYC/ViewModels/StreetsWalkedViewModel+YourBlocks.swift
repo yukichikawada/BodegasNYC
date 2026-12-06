@@ -58,7 +58,12 @@ extension StreetsWalkedViewModel {
         let others = matcher.catalog.regions.compactMap { other -> YourBlocksRegion? in
             guard other.id != region.id, let count = regionCounts[other.id], count.hasWalkedBlocks else { return nil }
             return YourBlocksRegion(
-                region: other, countState: count.state, hasCounted: count.hasCounted, progress: count.progress
+                region: other,
+                countState: count.state,
+                hasCounted: count.hasCounted,
+                progress: count.progress,
+                modeCounts: count.modeCounts,
+                routes: count.routes
             )
         }
         return YourBlocksContent(
@@ -70,7 +75,10 @@ extension StreetsWalkedViewModel {
             pausedProblem: recordingState.pausedProblem,
             motion: motionAuthorization,
             otherRegions: others,
-            isOutside: isOutsideEveryRegion
+            isOutside: isOutsideEveryRegion,
+            modeCounts: modeCounts,
+            routes: freewayRoutes,
+            isOffStreet: isOffStreet
         )
     }
 }

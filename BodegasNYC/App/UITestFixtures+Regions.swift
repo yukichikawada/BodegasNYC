@@ -10,7 +10,7 @@ nonisolated extension UITestFixtures {
     /// without a pan.
     static let mapCenterArgument = "-UITestMapCenter"
 
-    static let mapCenter: Coordinate? = coordinate(after: mapCenterArgument)
+    static let mapCenter: Coordinate? = coordinate(after: mapCenterArgument) ?? losAngelesCornerCenter
 
     /// `-UITestBodegaAt <latitude>,<longitude>` (#249 PR 3b): the fixture
     /// bodega stands there instead of Lower Manhattan, so a test can measure
@@ -33,7 +33,7 @@ nonisolated extension UITestFixtures {
 
     /// Either region argument asks for the in-memory store.
     static var seedsRegionStore: Bool {
-        seedsLancasterWalk || (isEnabled && CommandLine.arguments.contains(emptyWalksArgument))
+        seedsLancasterWalk || seedsLosAngeles || (isEnabled && CommandLine.arguments.contains(emptyWalksArgument))
     }
 
     /// `-UITestFixOnRewind <latitude>,<longitude>`: two seconds after
