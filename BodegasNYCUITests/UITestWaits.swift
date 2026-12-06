@@ -120,9 +120,9 @@ extension XCUIElement {
     /// turns off UIKit animations only, so a SwiftUI `.transition` still runs,
     /// the element exists from its first frame, and XCUITest's idle wait does
     /// not wait for it. A frame read mid-transition is neither the start nor
-    /// the end position (#264: the map's Rewind card, mid-slide, read 156 and
-    /// 172 pt tall against 136.5 at rest, and an offset computed from that
-    /// height tapped the map under the card). Each check reads one snapshot,
+    /// the end position (#264: the map's Rewind card, mid-slide, read
+    /// 156 and 172 pt tall, taller than at rest, and an offset computed from
+    /// that height tapped the map under the card). Each check reads one snapshot,
     /// so a missing element reads as "not yet".
     @MainActor
     func waitUntilAtRest(timeout: TimeInterval, interval: TimeInterval = 0.15) -> Bool {
