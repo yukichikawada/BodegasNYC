@@ -67,7 +67,9 @@ final class RewindUITests: XCTestCase {
 
         // The Previous Day chevron is hidden from VoiceOver (the adjustable
         // action covers it), so it is tapped where it sits: the leading
-        // 44 pt of the ruler row at the card's bottom.
+        // 44 pt of the ruler row at the card's bottom, once the card has
+        // finished sliding in (#264).
+        XCTAssertTrue(day.waitUntilAtRest(timeout: 5), "the Rewind card never came to rest")
         let chevron = CGVector(dx: 22, dy: day.frame.height - 29)
         day.coordinate(withNormalizedOffset: .zero).withOffset(chevron).tap()
         XCTAssertTrue(

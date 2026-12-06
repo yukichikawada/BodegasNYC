@@ -114,6 +114,31 @@ extension XCUIElement {
         waitUntil("to be hittable", timeout: timeout) { $0.exists && $0.isHittable }
     }
 
+    /// Waits until the element exists and its frame has stayed the same from
+    /// one check to the next, `interval` apart. For a coordinate tap on an
+    /// element that arrives with a SwiftUI transition: `-UITestNoAnimations`
+    /// turns off UIKit animations only, so a SwiftUI `.transition` still runs,
+    /// the element exists from its first frame, and XCUITest's idle wait does
+    /// not wait for it. A frame read mid-transition is neither the start nor
+    /// the end position (#264: the map's Rewind card, mid-slide, read
+    /// 156 and 172 pt tall, taller than at rest, and an offset computed from
+    /// that height tapped the map under the card). Each check reads one snapshot,
+    /// so a missing element reads as "not yet".
+    @MainActor
+    func waitUntilAtRest(timeout: TimeInterval, interval: TimeInterval = 0.15) -> Bool {
+        var last = CGRect.null
+        return XCTContext.runActivity(named: "Waiting \(timeout)s for \(description) to come to rest") { _ in
+            pollUntil(timeout: timeout, interval: interval) {
+                guard let frame = try? snapshot().frame else {
+                    last = .null
+                    return false
+                }
+                defer { last = frame }
+                return frame == last
+            }
+        }
+    }
+
     /// Polls `condition` on this element, in an activity named like
     /// XCUITest's own waits ("Waiting 5.0s for ... to ...") so the result
     /// bundle's timeline and `scripts/ui-test-profile.py` count it as a wait.
