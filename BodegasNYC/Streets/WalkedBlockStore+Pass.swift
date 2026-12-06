@@ -116,6 +116,7 @@ nonisolated extension WalkedBlockStore {
             return try first.backfillPlan(context, steps: states.backfills)
         }
         let new = try newFixes(first, withheld: withheld, in: context)
+        WalkedPassProfile.mark("fetch unmatched")
         if states.rebuilds.isEmpty, new.late.isEmpty {
             guard !new.flipped.isEmpty, let oldestNew = new.ordered.first else { return nil }
             let newIDs = Set(new.ordered.map(\.id))
@@ -199,7 +200,9 @@ nonisolated extension WalkedBlockStore {
         in context: ModelContext
     ) throws -> Plan {
         let all = try stores[0].fetchPaged(context, predicate: nil)
+        WalkedPassProfile.mark("fetch all")
         let snapshots = ordered(all)
+        WalkedPassProfile.mark("order")
         let rebuilds = rebuilding.union(regionsChanged(byLate: new.late, in: snapshots, regions: stores.map(\.region)))
         let tailStart = new.predecessor.map { newest in
             snapshots.firstIndex { WalkedPointSnapshot.sortsBefore(newest, $0) } ?? snapshots.count
@@ -296,13 +299,17 @@ nonisolated extension WalkedBlockStore {
         // Only the predecessor and the new fixes of an incremental pass
         // (#192 eng E5).
         let evidence = BlockMatcher.evidence(plan.legSnapshots, activity: activity)
+        WalkedPassProfile.mark("evidence")
         var plan = plan
         plan.legEndLimit = holdBack(plan, stores: stores, activity: activity)
+        WalkedPassProfile.mark("hold-back")
         let held = Set(plan.snapshots.dropFirst(plan.legEndLimit ?? plan.snapshots.count).map(\.id))
         let context = plan.context
         let matched = stores.compactMap { store -> (WalkedBlockStore, RegionStep, BlockMatcher.MatchResult)? in
             guard let step = plan.steps[store.region.id] else { return nil }
-            return (store, step, store.match(step, of: plan, activity: activity))
+            let result = store.match(step, of: plan, activity: activity)
+            WalkedPassProfile.mark("match region \(store.region.id)")
+            return (store, step, result)
         }
         var staged: [(WalkedBlockStore, Staged)] = []
         do {
@@ -312,16 +319,19 @@ nonisolated extension WalkedBlockStore {
                 chunked[store.region.id] = try store.writeChunkedRebuild(
                     result, in: context, chunkSize: store.rebuildChunkSize, seam: seam
                 )
+                WalkedPassProfile.mark("chunked rows region \(store.region.id)")
             }
             for (store, step, result) in matched {
                 staged.append((store, try store.stage(
                     step, result: result, of: plan, evidence: evidence, chunked: chunked[store.region.id]
                 )))
+                WalkedPassProfile.mark("stage region \(store.region.id)")
             }
             for point in plan.unmatched where !held.contains(point.id) {
                 point.isMatched = true
             }
             saveEvidence(evidence.filter { !held.contains($0.key) }, on: plan.evidenceRows)
+            WalkedPassProfile.mark("flip and evidence staged")
             try seam(.beforeCheck)
             guard shouldCommit() else {
                 context.rollback()
@@ -329,6 +339,7 @@ nonisolated extension WalkedBlockStore {
             }
             try seam(.beforeSave)
             try context.save()
+            WalkedPassProfile.mark("save")
         } catch {
             context.rollback()
             throw error
