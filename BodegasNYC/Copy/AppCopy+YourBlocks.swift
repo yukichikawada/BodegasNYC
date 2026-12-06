@@ -18,12 +18,12 @@ nonisolated extension AppCopy {
         /// The map button's scope labels (#213 PR 2): one borough, or the
         /// city when the camera shows none or more than one.
         case newYorkCityShort, manhattanShort, brooklynShort, queensShort, bronxShort, statenIslandShort
-        /// Region 2 and its one area (#249). "Los Angeles County" is the
-        /// catalog's region name and is not shown yet (design DS4.1); the
-        /// screens say "Lancaster", and the map button "AV" (DS1).
+        /// Region 2 and its Lancaster area (#249). "Los Angeles County" is
+        /// the region's name, its total row and its button's place since
+        /// #251 PR C (design DS3.2, DS3.3); Lancaster's row and its "AV"
+        /// scope (#249 DS1) sit under it.
         case losAngelesCounty, lancaster, lancasterShort
-        /// The county area's map-button label (#251 design DS3.3), in the
-        /// catalog from PR A and on no screen until its area has a mode.
+        /// The county's map-button label, "LA" (#251 design DS3.3).
         case losAngelesCountyShort
         /// Your Blocks outside every region (#249 design DS3), in the status
         /// section's place for a failure; `.primary`, no symbol, no action.
