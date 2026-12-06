@@ -163,7 +163,9 @@ nonisolated struct StreetGridCells: Sendable {
         var endLongitude: Double
     }
 
-    private struct Best {
+    /// The running nearest edge of one lookup (`nearestEdge`, and a leg's
+    /// lookups, `StreetGrid+Leg.swift`).
+    struct Best {
         let point: Coordinate
         let scaleX: Double
         let scaleY: Double

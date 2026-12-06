@@ -108,15 +108,15 @@ nonisolated final class StreetGrid: Sendable {
     /// Format 3's freeway routes, by id; empty for formats 1 and 2.
     let routes: [Route]
     /// `vertexStarts[i] ..< vertexStarts[i + 1]` are segment `i`'s vertices.
-    fileprivate let vertexStarts: [Int32]
+    let vertexStarts: [Int32]
     /// As the file stores them, widened to `Double` where read (#251 A10).
-    fileprivate let vertices: GridVertices
+    let vertices: GridVertices
     /// The segment each vertex belongs to.
-    fileprivate let vertexSegment: [Int32]
+    let vertexSegment: [Int32]
     /// Only when `physicalIDs` is not strictly ascending (made-up grids);
     /// every street file's is, and a lookup there is a binary search.
     fileprivate let indexByPhysicalID: [UInt32: Int32]?
-    fileprivate let cells: StreetGridCells
+    let cells: StreetGridCells
 
     var segmentCount: Int { physicalIDs.count }
     var totalBlockCount: Int { blockCounts.values.reduce(0, +) }
@@ -204,7 +204,7 @@ nonisolated final class StreetGrid: Sendable {
     /// vertex, step by step in vertex order, so every value is the one the
     /// grid kept per vertex before #251 PR A2. `meters(at: end, ...)` also
     /// gives the values at `edge` and `edge + 1` on the way.
-    fileprivate func meters(at vertex: Int, edge: Int = -1) -> Along {
+    func meters(at vertex: Int, edge: Int = -1) -> Along {
         let start = Int(vertexStarts[Int(vertexSegment[vertex])])
         let scaleX = cos(vertices.latitude(start) * .pi / 180) * Self.metersPerDegreeLongitudeAtEquator
         var along = Along()
@@ -222,7 +222,7 @@ nonisolated final class StreetGrid: Sendable {
 
     /// Metres along a centerline: at an edge's first vertex, at its second,
     /// and at the vertex asked for (0 where the walk did not pass).
-    fileprivate struct Along {
+    struct Along {
         var atEdge = 0.0
         var afterEdge = 0.0
         var total = 0.0
@@ -277,11 +277,17 @@ nonisolated extension StreetGrid {
     /// candidate, so it cannot hide an admitted one behind it (#251 eng A1).
     func nearestSegment(to coordinate: Coordinate, within radius: Double, filter: SegmentFilter = .all) -> Match? {
         guard let hit = cells.nearestEdge(to: coordinate, within: radius, filter: filter) else { return nil }
+        let segment = Int(vertexSegment[hit.vertex])
+        return match(hit, along: meters(at: Int(vertexStarts[segment + 1]) - 1, edge: hit.vertex))
+    }
+
+    /// The match `hit` makes, `walked` being `meters(at:edge:)` from its
+    /// segment's last vertex with `edge: hit.vertex`.
+    func match(_ hit: StreetGridCells.EdgeHit, along walked: Along) -> Match {
         let edge = hit.vertex
         let edgeFraction = hit.fraction
         let distance = hit.distance
         let segment = Int(vertexSegment[edge])
-        let walked = meters(at: Int(vertexStarts[segment + 1]) - 1, edge: edge)
         let total = walked.total
         let edgeStart = walked.atEdge
         let along = edgeStart + edgeFraction * (walked.afterEdge - edgeStart)

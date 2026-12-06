@@ -23,9 +23,11 @@
 //  only reports, and asserts what a rebuild must leave (a state, driven rows).
 //
 //  protects=E3's measurement: the rebuild of a long made-up driving history
-//  is timed and its peak footprint reported, so the 60 s / 300 MB bar can be
-//  judged; fails_when=the rebuild fails or credits nothing (no state, no
-//  driven row); no_claim=device timings (simulator, Debug: matching runs far
+//  is timed and its peak footprint reported, stage by stage (#251 PR B2), so
+//  the 60 s / 300 MB bar can be judged; then one late fix a year back, whose
+//  pass must rebuild days, not the region (E3's required follow-up);
+//  fails_when=the rebuild fails or credits nothing (no state, no driven row),
+//  or the late fix rebuilds the region whole or stays unmatched; no_claim=device timings (simulator, Debug: matching runs far
 //  slower at -Onone than in Release); a random route is not a person's
 //  driving (real repeats would give fewer rows).
 //
@@ -138,6 +140,12 @@ final class DrivingScalePerformanceTests: XCTestCase {
         return (fixes, day)
     }
 
+    /// The history's size: `TEST_RUNNER_BODEGAS_SCALE_FIXES` (#251 PR B2:
+    /// 100,000 and 250,000 for the stage tables), 1,000,000 by default.
+    static var fixCount: Int {
+        ProcessInfo.processInfo.environment["BODEGAS_SCALE_FIXES"].flatMap(Int.init) ?? 1_000_000
+    }
+
     func testRebuildingAMillionDrivenFixes() async throws {
         try skipUnlessMeasurable()
         let clock = ContinuousClock()
@@ -145,7 +153,7 @@ final class DrivingScalePerformanceTests: XCTestCase {
         let grid = try StreetGridLoader.shared.grid(for: Region.lancaster.id)
         let gridLoad = clock.now - began
         began = clock.now
-        let (fixes, days) = Self.drives(count: 1_000_000, grid: grid, start: F.baseDate)
+        let (fixes, days) = Self.drives(count: Self.fixCount, grid: grid, start: F.baseDate)
         let generated = clock.now - began
         let kilometres = zip(fixes, fixes.dropFirst()).reduce(0.0) { $0 + BlockMatcher.distance($1.0.coordinate, $1.1.coordinate) } / 1_000
 
@@ -175,11 +183,11 @@ final class DrivingScalePerformanceTests: XCTestCase {
                 id == 1 ? F.cornerGrid() : try StreetGridLoader.shared.grid(for: id)
             })
             let settle = await PeakFootprint.settle()
-            let meter = PeakFootprint()
+            let meter = ScaleStageMeter()
             began = clock.now
             let outcome = await actor.catchUp()
             let rebuild = clock.now - began
-            let peak = meter.stop()
+            let (stages, peak) = meter.stop()
             if case .failed(let message) = outcome { XCTFail("the rebuild failed: \(message)") }
             let rows = try DrivingFixtures.rows(container, region: 2)
             XCTAssertNotNil(rows.state)
@@ -189,8 +197,73 @@ final class DrivingScalePerformanceTests: XCTestCase {
                 + "rebuild \(rebuild), peak +\(peak / 1_000_000) MB over \(settle.footprint / 1_000_000) MB settled; "
                 + "rows: \(rows.blocks(.driving).count) driven blocks (\(rows.walked(.driving).count) at 6 of 10), "
                 + "\(rows.blocks(.walking).count) walked blocks, \(rows.dayBlocks.count) day blocks, \(rows.days.count) days"
+                + "\nstages:\n" + ScaleStageMeter.table(stages)
+            report += "\n" + (try await Self.lateFix(fixes, days: days, actor: actor, container: container))
+        }
+        if ProcessInfo.processInfo.environment["BODEGAS_SCALE_SPLIT"] == "1" {
+            report += "\n" + Self.matcherSplit(fixes, grid: grid)
         }
         print(report)
         XCTContext.runActivity(named: report) { _ in }
+    }
+
+    /// #251 PR B2 (eng E3): one late fix a year back (or half way, in a shorter history), 5 m off the fix it
+    /// follows by a second and marked automotive, then a pass: its time, footprint and the days it rebuilt.
+    private static func lateFix(
+        _ fixes: [WalkedPointSnapshot], days: Int, actor: BlockMatchingActor, container: ModelContainer
+    ) async throws -> String {
+        let target = F.baseDate.addingTimeInterval(Double(min(365, days / 2)) * 86_400 + 13 * 3_600 + 600)
+        let index = fixes.firstIndex { $0.recordedAt >= target } ?? fixes.count / 2
+        let after = fixes[index]
+        let late = WalkedPoint(
+            latitude: after.coordinate.latitude + 5 / StreetGrid.metersPerDegreeLatitude,
+            longitude: after.coordinate.longitude, recordedAt: after.recordedAt.addingTimeInterval(0.5)
+        )
+        late.ride = .automotive
+        let context = WalkedBlockStore.makeContext(container)
+        context.insert(late)
+        try context.save()
+        let settle = await PeakFootprint.settle()
+        let meter = ScaleStageMeter()
+        let clock = ContinuousClock()
+        let began = clock.now
+        let outcome = await actor.catchUp()
+        let elapsed = clock.now - began
+        let (stages, peak) = meter.stop()
+        if case .failed(let message) = outcome { XCTFail("the late pass failed: \(message)") }
+        let scoped = await actor.scopedRebuilds(regionID: 2)
+        XCTAssertEqual(scoped.count, 1, "the late fix rebuilt days, not the region")
+        let unmatched = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched }))
+        XCTAssertEqual(unmatched, 0)
+        return "late fix at \(after.recordedAt): pass \(elapsed), peak +\(peak / 1_000_000) MB over "
+            + "\(settle.footprint / 1_000_000) MB settled; days rebuilt \(scoped.last.map { $0.map(\.value).sorted() } ?? [])"
+            + "\nstages:\n" + ScaleStageMeter.table(stages)
+    }
+
+    /// The matcher's time on `fixes` in memory, split (#251 PR B2): walking
+    /// alone, both modes, and the snaps alone (each fix once per mode).
+    private static func matcherSplit(_ generated: [WalkedPointSnapshot], grid: StreetGrid) -> String {
+        // History order, as the store reads it (the generator's trips can overlap in time).
+        let fixes = generated.sorted(by: WalkedPointSnapshot.sortsBefore)
+        let clock = ContinuousClock()
+        let region = Region.lancaster
+        let walking = SegmentFilter.walking(in: region)
+        let driving = BlockMatcher.DrivingFilters(region: region)
+        var began = clock.now
+        _ = BlockMatcher.matchByDay(fixes, grid: grid, timeZone: region.timeZone, filter: walking, driving: nil)
+        let walkOnly = clock.now - began
+        began = clock.now
+        _ = BlockMatcher.matchByDay(fixes, grid: grid, timeZone: region.timeZone, filter: walking, driving: driving)
+        let both = clock.now - began
+        began = clock.now
+        var hits = 0
+        for fix in fixes {
+            if BlockMatcher.snappedPosition(of: fix.coordinate, grid: grid, filter: walking) != nil { hits += 1 }
+            if let driving, BlockMatcher.snappedPosition(of: fix.coordinate, grid: grid, filter: driving.blocks) != nil {
+                hits += 1
+            }
+        }
+        let snaps = clock.now - began
+        return "matcher in memory: walking only \(walkOnly), both modes \(both), fix snaps alone \(snaps) (\(hits) hits)"
     }
 }

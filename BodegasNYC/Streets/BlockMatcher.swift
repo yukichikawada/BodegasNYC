@@ -197,7 +197,9 @@ nonisolated enum BlockMatcher {
     /// Samples the leg and ORs each sample's bin into its nearest block.
     /// Consecutive samples on the same block also fill every tenth between
     /// them (eng R10), so a short block walked end to end is walked. A
-    /// sample snaps only to a block `filter` admits (#251 eng A1).
+    /// sample snaps only to a block `filter` admits (#251 eng A1). Each
+    /// sample's block is `grid.nearestSegment`'s, read through the leg's
+    /// lookup (#251 PR B2, `StreetGrid+Leg.swift`).
     static func creditLeg(
         from start: Coordinate,
         to end: Coordinate,
@@ -205,8 +207,9 @@ nonisolated enum BlockMatcher {
         filter: SegmentFilter = .all,
         into masks: inout [UInt32: UInt16]
     ) {
+        var lookup = grid.legLookup(from: start, to: end, within: matchRadiusMeters, filter: filter)
         credit(from: start, to: end, grid: grid, into: &masks) {
-            grid.nearestSegment(to: $0, within: matchRadiusMeters, filter: filter)
+            grid.nearestSegments(to: $0, in: &lookup).nearest
         }
     }
 

@@ -26,20 +26,6 @@ import Synchronization
 /// (masks and stamp), plus `isMatched` on fixes the Clear deleted, and the
 /// cache clear runs after it, here, in order (#113 item 2).
 actor BlockMatchingActor {
-    /// Where a test seam runs inside a pass or a cache clear.
-    nonisolated enum CommitPoint: Sendable, Equatable {
-        /// A chunked rebuild (#251 eng A7) is about to save its rows: 0 the
-        /// updates and deletes, then each chunk of inserts from 1. The
-        /// region's match state is already deleted.
-        case rebuildChunk(Int)
-        /// A pass has staged its writes; its generation check comes next.
-        case beforeCheck
-        /// A pass passed its check; its `save()` comes next.
-        case beforeSave
-        /// A cache clear is about to delete masks and the stamp.
-        case clear
-    }
-
     nonisolated enum Outcome: Sendable {
         /// The saved masks, current with history at the time of the pass.
         case updated(WalkedSummary, StreetGrid)
@@ -64,6 +50,8 @@ actor BlockMatchingActor {
     private let willCommit: @Sendable (CommitPoint) throws -> Void
     /// Inserts per save of a chunked rebuild, for every store (tests).
     private let rebuildChunkSize: Int
+    /// Fixes per page of a history pass, for every store (tests).
+    private let historyPageSize: Int
     private let generationLock = Mutex(0)
     /// Each region's grid load, once per process, success or failure.
     private var gridLoads: [Int: Result<StreetGrid, Error>] = [:]
@@ -98,10 +86,16 @@ actor BlockMatchingActor {
             assertionFailure("the street file did not load: \(error)")
         },
         willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in },
-        rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize
+        rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize,
+        historyPageSize: Int = WalkedBlockStore.pageSize
     ) {
         precondition(!catalog.regions.isEmpty, "a catalog with no region")
+        precondition(
+            catalog.regions.count <= 8,
+            "at most 8 regions: a history pass marks each pending write's regions in one byte (PendingWrite.regions)"
+        )
         self.rebuildChunkSize = rebuildChunkSize
+        self.historyPageSize = historyPageSize
         self.catalog = catalog
         region = catalog.firstRun
         self.willCommit = willCommit
@@ -142,6 +136,15 @@ actor BlockMatchingActor {
 
     /// Full rebuilds saved so far in the region `regionID` (tests).
     func rebuildCount(regionID: Int) -> Int { stores[regionID]?.rebuildCount ?? 0 }
+
+    /// The days of each rebuild of some days saved so far in the region
+    /// `regionID` (#251 PR B2, tests).
+    func scopedRebuilds(regionID: Int) -> [Set<WalkedDayKey>] { stores[regionID]?.scopedRebuilds ?? [] }
+
+    /// Each day-scoped save's sizes in `regionID`, as counted before
+    /// saving: [region's new rows, region's writes, last save's new rows,
+    /// last save's writes] (tests).
+    func scopedSaveSizes(regionID: Int) -> [[Int]] { stores[regionID]?.scopedSaveSizes ?? [] }
 
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.
@@ -252,21 +255,38 @@ actor BlockMatchingActor {
         let (others, withheld) = regionsWithWork()
         let stores = [display] + others
         do {
-            var plan = try WalkedBlockStore.plan(for: stores, withheld: withheld)
+            var plan = try WalkedBlockStore.plan(for: stores, withheld: withheld, seam: willCommit)
             if let backfill = plan, backfill.kind == .backfill {
                 do {
                     guard try await run(backfill, on: stores, generation: startGeneration) else { return .cancelled }
                 } catch {
                     WalkRecorder.logger.error("backfill: \(error.localizedDescription, privacy: .public)")
                 }
-                plan = try WalkedBlockStore.plan(for: stores, withheld: withheld, allowsBackfill: false)
+                plan = try WalkedBlockStore.plan(
+                    for: stores, withheld: withheld, allowsBackfill: false, seam: willCommit
+                )
             }
-            guard let plan else {
-                return .updated(try display.summary(), display.grid)
+            // A history pass that finds fixes saved into its span while it ran is planned again (#251 PR B2);
+            // after three tries the fixes wait for the next pass, and nothing of this one is saved.
+            for _ in 0 ..< 3 {
+                guard let current = plan else {
+                    return .updated(try display.summary(), display.grid)
+                }
+                do {
+                    let saved = try await run(current, on: stores, generation: startGeneration)
+                    return saved ? .updated(try display.summary(), display.grid) : .cancelled
+                } catch is WalkedBlockStore.HistoryChanged {
+                    plan = try WalkedBlockStore.plan(
+                        for: stores, withheld: withheld, allowsBackfill: false, seam: willCommit
+                    )
+                }
             }
-            let saved = try await run(plan, on: stores, generation: startGeneration)
-            return saved ? .updated(try display.summary(), display.grid) : .cancelled
+            return .updated(try display.summary(), display.grid)
         } catch {
+            // A history pass that failed after saving pages (#251 PR B2) can
+            // leave a region with no state and no unmatched fix: scan again,
+            // so the next pass still finds its history.
+            scannedRegions.removeAll()
             return .failed(error.localizedDescription)
         }
     }
@@ -362,6 +382,7 @@ actor BlockMatchingActor {
         guard case .success(let grid) = gridLoads[regionID] else { return nil }
         let store = WalkedBlockStore(container: container, grid: grid, region: region)
         store.rebuildChunkSize = rebuildChunkSize
+        store.historyPageSize = historyPageSize
         stores[regionID] = store
         // Once, with the grid (#213 eng R6): the map button's scope lookup,
         // and whether a coordinate has streets near it (#249 A7), over the

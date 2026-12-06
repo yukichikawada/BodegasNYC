@@ -18,6 +18,8 @@ nonisolated enum TravelMode: Int, Sendable, Hashable {
 nonisolated struct Area: Sendable, Hashable {
     let code: UInt8
     let modes: Set<TravelMode>
+    /// Since #251 PR C (`AreaCellMask` reads it).
+    var isListed = true
     static let maxCode: UInt8 = 8
 }
 

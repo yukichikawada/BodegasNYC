@@ -78,8 +78,19 @@ nonisolated final class WalkedBlockStore {
     private var cachedSummary: WalkedSummary?
     /// The last summary handed out, which the next one reconciles with.
     private var lastSummary = WalkedSummary.empty
-    /// Full rebuilds saved so far (for tests: a stamp change rebuilds once).
+    /// Full rebuilds saved so far (for tests: a stamp change rebuilds once);
+    /// a rebuild of some days counts too.
     private(set) var rebuildCount = 0
+    /// The days of each rebuild of some days saved so far (#251 PR B2, tests).
+    private(set) var scopedRebuilds: [Set<WalkedDayKey>] = []
+    /// Each day-scoped save's size as counted before saving, kept or not:
+    /// this region's new rows and evidence-plus-flip writes, and the last
+    /// save's over every region (#251 PR B2, tests: the save bound).
+    private(set) var scopedSaveSizes: [[Int]] = []
+
+    func noteScopedSave(inserts: Int, writes: Int, totalInserts: Int, totalWrites: Int) {
+        scopedSaveSizes.append([inserts, writes, totalInserts, totalWrites])
+    }
     /// `RegionBlock` rows fetched so far (for tests: an incremental pass
     /// fetches only the rows of the blocks it touches).
     private(set) var blockRowsFetched = 0
@@ -93,6 +104,9 @@ nonisolated final class WalkedBlockStore {
     /// Inserts per save of a chunked rebuild (#251 eng A7); tests lower it
     /// so a small history saves in several chunks.
     var rebuildChunkSize = WalkedBlockStore.rebuildChunkSize
+    /// Fixes a history pass reads (and, past one page, saves) at a time
+    /// (#251 PR B2); tests lower it so a small history takes several pages.
+    var historyPageSize = WalkedBlockStore.pageSize
 
     init(
         container: ModelContainer,
@@ -113,6 +127,10 @@ nonisolated final class WalkedBlockStore {
     /// What one region's step staged, mirrored in memory once the pass saves.
     struct Staged {
         let kind: WalkedPassKind
+        /// A rebuild of these days only (#251 PR B2): the masks it wrote
+        /// are a patch, not every mask.
+        var scope: Set<WalkedDayKey>?
+        var isScoped: Bool { scope != nil }
         let masks: [TravelMode: MaskWrite]
         let days: [TravelMode: DayWrite]
         let estimatedThroughDay: WalkedDayKey?
@@ -151,11 +169,28 @@ nonisolated final class WalkedBlockStore {
         // region's fixes; an incremental step leaves the saved value alone.
         let mine = plan.snapshots.filter { region.bounds.contains($0.coordinate) }
         let estimated = estimatedThroughDay(step, points: mine, found: evidence)
-        let context = plan.context
+        return try stage(step, result: result, estimated: estimated, chunked: chunked, in: plan.context)
+    }
+
+    /// `stage` with the estimate already worked out (a history pass works
+    /// it out as it reads, #251 PR B2). A rebuild of some days
+    /// (`step.days`) replaces those days' rows and patches the masks they
+    /// touch (`writeDayScoped`).
+    func stage(
+        _ step: RegionStep,
+        result: BlockMatcher.MatchResult,
+        estimated: WalkedDayKey?,
+        chunked: ChunkedRebuild?,
+        in context: ModelContext
+    ) throws -> Staged {
         var masks: [TravelMode: MaskWrite] = chunked?.masks ?? [:]
         var days: [TravelMode: DayWrite] = chunked?.days ?? [:]
         if chunked == nil {
             for mode in modes {
+                if step.kind == .rebuild, let scope = step.days {
+                    (masks[mode], days[mode]) = try writeDayScoped(result[mode], days: scope, mode: mode, in: context)
+                    continue
+                }
                 masks[mode] = switch step.kind {
                 case .rebuild: try writeRebuild(result[mode].masks, mode: mode, in: context)
                 case .incremental: try writeIncrement(result[mode].masks, mode: mode, in: context)
@@ -165,15 +200,18 @@ nonisolated final class WalkedBlockStore {
             }
         }
         try stageState(step.kind, estimatedThroughDay: estimated, in: context)
-        return Staged(kind: step.kind, masks: masks, days: days, estimatedThroughDay: estimated)
+        return Staged(
+            kind: step.kind, scope: step.days, masks: masks, days: days, estimatedThroughDay: estimated
+        )
     }
 
     /// Mirrors a saved step in memory.
     func didSave(_ staged: Staged) {
         if staged.kind == .rebuild { rebuildCount += 1 }
+        if let scope = staged.scope { scopedRebuilds.append(scope) }
         if staged.kind == .backfill { backfillCount += 1 }
         // A rebuild replaces every mode's masks: known in full from here on.
-        if staged.kind == .rebuild, masks == nil { masks = [:] }
+        if staged.kind == .rebuild, !staged.isScoped, masks == nil { masks = [:] }
         for (mode, written) in staged.masks {
             didSave(written, mode: mode)
         }
@@ -191,6 +229,11 @@ nonisolated final class WalkedBlockStore {
             guard !changed.isEmpty else { break }
             cachedSummary = nil
             masks?[mode, default: [:]].merge(changed) { $1 }
+        case let .patched(changed, removed):
+            guard !changed.isEmpty || !removed.isEmpty else { break }
+            cachedSummary = nil
+            masks?[mode, default: [:]].merge(changed) { $1 }
+            for id in removed { masks?[mode]?[id] = nil }
         }
     }
 
@@ -200,6 +243,8 @@ nonisolated final class WalkedBlockStore {
         case replaced([UInt32: UInt16])
         /// The masks whose value changed, merged values (an incremental pass).
         case merged([UInt32: UInt16])
+        /// The masks a rebuild of some days set and removed (#251 PR B2).
+        case patched(changed: [UInt32: UInt16], removed: Set<UInt32>)
     }
 
     /// Replaces every mask with `delta`. Rows are updated in place or
@@ -326,42 +371,5 @@ nonisolated final class WalkedBlockStore {
         }
         masks = loaded
         return loaded
-    }
-
-    func fetchPaged(_ context: ModelContext, predicate: Predicate<WalkedPoint>?) throws -> [WalkedPoint] {
-        var result: [WalkedPoint] = []
-        var offset = 0
-        while true {
-            var descriptor = FetchDescriptor<WalkedPoint>(predicate: predicate, sortBy: Self.oldestFirst)
-            descriptor.fetchLimit = Self.pageSize
-            descriptor.fetchOffset = offset
-            let page = try context.fetch(descriptor)
-            result.append(contentsOf: page)
-            guard page.count == Self.pageSize else { return result }
-            offset += page.count
-        }
-    }
-
-    private static let oldestFirst = [SortDescriptor(\WalkedPoint.recordedAt), SortDescriptor(\WalkedPoint.id)]
-
-    static func makeContext(_ container: ModelContainer) -> ModelContext {
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        return context
-    }
-
-    static func snapshot(_ point: WalkedPoint) -> WalkedPointSnapshot {
-        WalkedPointSnapshot(
-            coordinate: Coordinate(latitude: point.latitude, longitude: point.longitude),
-            recordedAt: point.recordedAt,
-            id: point.id,
-            ride: point.ride
-        )
-    }
-
-    /// Snapshots in history order. The store sorts pages the same way; this
-    /// settles timestamp ties by id exactly as `sortsBefore` defines them.
-    static func ordered(_ points: [WalkedPoint]) -> [WalkedPointSnapshot] {
-        points.map(snapshot).sorted(by: WalkedPointSnapshot.sortsBefore)
     }
 }

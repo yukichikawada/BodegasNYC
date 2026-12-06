@@ -8,6 +8,9 @@ nonisolated extension WalkedBlockStore.Plan {
     /// The span the pass's legs cover, which CoreMotion is asked about; the
     /// look-back fixes before the predecessor form no leg (#192).
     var range: DateInterval? {
+        if let history {
+            return history.span.map { DateInterval(start: $0.start, end: $0.end) }
+        }
         let legs = snapshots.dropFirst(firstNewIndex - 1)
         guard let first = legs.first, let last = legs.last else { return nil }
         return DateInterval(start: first.recordedAt, end: last.recordedAt)
