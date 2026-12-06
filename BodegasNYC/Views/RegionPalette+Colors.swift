@@ -4,14 +4,17 @@ import UIKit
 /// A region's colours (#251 design DS1): a region carries its palette as it
 /// carries its voice. New York City keeps the `walked` cyan and nothing
 /// there changes by a pixel; Los Angeles County walks in the `walkedPacific`
-/// blue and drives in the `driven` gold. Each asset has Increase Contrast
-/// slots, which the system resolves on its own.
+/// blue and drives in the `driven` gold; the Bay Area walks in the
+/// `walkedBay` asset (Pacific blue in light, pale iron in dark: #252 DS1 as
+/// amended by the owner) and drives in the same gold. Each
+/// asset has Increase Contrast slots, which the system resolves on its own.
 extension RegionPalette {
     /// A walk's trail and every mark of walked history in the region.
     var walkedColor: Color {
         switch self {
         case .newYork: .walked
         case .losAngeles: .walkedPacific
+        case .bayArea: .walkedBay
         }
     }
 
@@ -27,6 +30,8 @@ extension RegionPalette {
         switch self {
         case .newYork: UIColor(red: 0x5A / 255, green: 0xE3 / 255, blue: 0xFF / 255, alpha: 1)
         case .losAngeles: UIColor(red: 0x6E / 255, green: 0xA8 / 255, blue: 0xFF / 255, alpha: 1)
+        // #252 DS1.2: the asset's dark value, pale iron, on the always-dark pictures.
+        case .bayArea: UIColor(red: 0xE3 / 255, green: 0xE7 / 255, blue: 0xEC / 255, alpha: 1)
         }
     }
 
@@ -47,4 +52,9 @@ extension EnvironmentValues {
     /// now." on Rewind's card, "Blocks walked" on the Progress chart and the
     /// bars, in a region with driving.
     @Entry var showsWalksOnly = false
+
+    /// The voice of the region a screen shows (#252 eng E3): the walks-only
+    /// labels read `AppCopy.SoCal` through it, so a Bay Area text reaches
+    /// them. Set beside `showsWalksOnly`.
+    @Entry var regionVoice: RegionVoice = .newYork
 }

@@ -62,7 +62,12 @@ nonisolated extension UITestFixtures {
     /// file.
     static func losAngelesFixture(now: Date) -> [WalkedPointSnapshot] {
         guard seedsLosAngeles, let plan = losAngelesPlan else { return [] }
-        let zone = Region.lancaster.timeZone
+        return trips(plan, zone: Region.lancaster.timeZone, now: now)
+    }
+
+    /// `plan`'s walk, drives and both day at noon in `zone` on
+    /// `losAngelesDayOffsets` (the Bay Area's fixture too, #252 PR B).
+    static func trips(_ plan: LosAngelesFixturePlan, zone: TimeZone, now: Date) -> [WalkedPointSnapshot] {
         let today = WalkedDayKey(date: now, in: zone)
         func noon(_ offset: Int) -> Date { today.advanced(by: -offset, in: zone).noon(in: zone) }
         var fixes: [WalkedPointSnapshot] = []
@@ -116,7 +121,8 @@ nonisolated extension UITestFixtures {
 /// order) where at least three street blocks of 60 to 250 m meet and three
 /// of them continue straight on for at least 3 km each; those three streets
 /// (walked, driven, both), each chained straight on to at most 5 km; and the
-/// first blocks of the 14 that lie in Lancaster.
+/// first blocks of the 14 that lie in Lancaster. The Bay Area's fixture
+/// (#252 PR B) is the same plan in San Francisco with US 101.
 nonisolated struct LosAngelesFixturePlan {
     let corner: Coordinate
     let walked: [Coordinate]
@@ -135,12 +141,11 @@ nonisolated struct LosAngelesFixturePlan {
         }
     }
 
-    init?(grid: StreetGrid) {
-        let lancaster = Area.lancaster.code
+    init?(grid: StreetGrid, area: UInt8 = Area.lancaster.code, routeID: UInt16 = 14) {
         var ends: [End: [Int]] = [:]
         var order: [End] = []
         for index in 0 ..< grid.segmentCount
-        where grid.areaCode(for: index) == lancaster && grid.roadClass(for: index) == StreetGrid.streetClass {
+        where grid.areaCode(for: index) == area && grid.roadClass(for: index) == StreetGrid.streetClass {
             let line = grid.polyline(for: index)
             for point in [line[0], line[line.count - 1]] {
                 let end = End(point)
@@ -184,9 +189,9 @@ nonisolated struct LosAngelesFixturePlan {
         walked = found.paths[0]
         driven = found.paths[1]
         both = found.paths[2]
-        let fourteen: [UInt32] = grid.routes.first(where: { $0.id == 14 })?.physicalIDs ?? []
+        let fourteen: [UInt32] = grid.routes.first(where: { $0.id == routeID })?.physicalIDs ?? []
         freeway = fourteen.compactMap { grid.index(ofPhysicalID: $0) }
-            .filter { grid.areaCode(for: $0) == lancaster }
+            .filter { grid.areaCode(for: $0) == area }
             .prefix(6)
             .map { grid.polyline(for: $0) }
     }

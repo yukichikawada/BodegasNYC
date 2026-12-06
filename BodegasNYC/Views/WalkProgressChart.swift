@@ -158,6 +158,7 @@ struct WalkProgressChart: View {
     @Environment(\.walkedColor) private var walkedColor
     /// "Blocks walked" over the header in a region with driving (DS3.5).
     @Environment(\.showsWalksOnly) private var showsWalksOnly
+    @Environment(\.regionVoice) private var regionVoice
 
     static let plotHeight: CGFloat = 240
 
@@ -204,7 +205,7 @@ struct WalkProgressChart: View {
         let atRest = selected == nil
         return VStack(alignment: .leading, spacing: 2) {
             if showsWalksOnly {
-                Text(AppCopy.SoCal.blocksWalked.copy.text)
+                Text(AppCopy.SoCal.blocksWalked.copy(in: regionVoice).text)
                     .font(.subheadline)
                     .foregroundStyle(Color.textMuted)
                     .accessibilityIdentifier("yourWalks.progress.blocksWalked")

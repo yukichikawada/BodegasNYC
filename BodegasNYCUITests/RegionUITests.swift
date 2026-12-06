@@ -6,7 +6,7 @@
 //  per region (AC 12, design DS1), Your Blocks' sections (DS4.1, DS4.2), the
 //  outside-every-region line (AC 13, DS3), one calendar for every region
 //  (DS2) and Rewind holding its day when a fix lands in another region
-//  (DS4.4). Runs against the DEBUG `-UITestFixtures` seam: `-UITestMapCenter`
+//  (DS4.4), and the Bay Area's rows and button (#252 PR B). Runs against the DEBUG `-UITestFixtures` seam: `-UITestMapCenter`
 //  opens the map on a coordinate as a map the user moved, `-UITestLancasterWalk`
 //  seeds one walked Lancaster block, `-UITestEmptyWalks` an empty store, and
 //  `-UITestFixOnRewind` hands the app a fix two seconds after Rewind opens.
@@ -21,6 +21,8 @@ final class RegionUITests: XCTestCase {
     /// Lancaster city centre, and a point in Kansas, outside every region.
     private static let lancaster = "34.698,-118.137"
     private static let outside = "39.0,-95.0"
+    /// The Bay Area walk fixture's San Francisco block, in the Richmond.
+    private static let sanFrancisco = "37.78628,-122.49056"
     /// As `RewindUITests.pinnedNow`: today's walk day is November 26.
     private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-27T02:18:00-05:00")!
 
@@ -158,6 +160,58 @@ final class RegionUITests: XCTestCase {
         )
         XCTAssertTrue(staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.0"].exists },
                       "New York City is listed with no walked block")
+    }
+
+    // MARK: The Bay Area (#252 PR B)
+
+    /// One launch (#236) for the Bay Area: one walked San Francisco block and one walked Castro Valley block
+    /// (`-UITestBayAreaWalk`), the map on that San Francisco block. The map has to start in San Francisco for
+    /// the button to read the city, so this cannot share the Lancaster launches.
+    @MainActor
+    func testBayAreaWithTheMapOnSanFrancisco() throws {
+        let app = launch(["-UITestBayAreaWalk", "-UITestMapCenter", Self.sanFrancisco, "-streetsWalked.lastActiveRegion", "1"])
+        XCTContext.runActivity(named: "testBayAreaReadsOnTheButtonAndInTwoCityRows") { _ in
+            bayAreaReadsOnTheButtonAndInTwoCityRows(app)
+        }
+    }
+
+    /// protects=spec AC 12 and 15 (#252 design DS3, DS3.1): with the map on a walked San Francisco block the
+    /// button reads "San Francisco, less than 0.1 percent" (VoiceOver's full name for the "SF" face), and
+    /// Your Blocks lists region 3 as one total, "The Bay, 2 of 216,837 blocks, less than 0.1 percent, 2
+    /// walked, 0 driven.", then exactly two city rows, San Francisco then Castro Valley, each "1 of" its own
+    /// street blocks, with no row for the rest of the Bay Area; fails_when=the button reads New York's or the
+    /// region's label on San Francisco, a city row is missing or out of order, the rest of the region gets a
+    /// row, or a count is wrong; no_claim=the drawn "SF" glyphs and Castro Valley's "CV" (unit test
+    /// `RegionCatalogTests.bayAreaEntry`), and real GPS (the fixture walks centrelines).
+    @MainActor
+    private func bayAreaReadsOnTheButtonAndInTwoCityRows(_ app: XCUIApplication) {
+        openYourBlocks(app, value: "San Francisco, less than 0.1 percent")
+        let total = app.descendants(matching: .any)["yourBlocks.row.3.0"]
+        let sanFrancisco = app.descendants(matching: .any)["yourBlocks.row.3.1"]
+        let castroValley = app.descendants(matching: .any)["yourBlocks.row.3.2"]
+        XCTAssertTrue(
+            total.waitUntil(label: "The Bay, 2 of 216,837 blocks, less than 0.1 percent, 2 walked, 0 driven.", timeout: 20),
+            "region 3 reads \"\(total.label)\""
+        )
+        XCTAssertTrue(
+            sanFrancisco.waitUntil(
+                label: "San Francisco, 1 of 15,201 blocks, less than 0.1 percent, 1 walked, 0 driven.", timeout: 20
+            ),
+            "San Francisco reads \"\(sanFrancisco.label)\""
+        )
+        XCTAssertTrue(
+            castroValley.waitUntil(
+                label: "Castro Valley, 1 of 2,238 blocks, less than 0.1 percent, 1 walked, 0 driven.", timeout: 20
+            ),
+            "Castro Valley reads \"\(castroValley.label)\""
+        )
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.3.3"].exists },
+            "the rest of the Bay Area has a row"
+        )
+        XCTAssertTrue(listsInOrder(app, first: sanFrancisco, then: castroValley), "Castro Valley is listed first")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(total.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
     // MARK: Outside every region

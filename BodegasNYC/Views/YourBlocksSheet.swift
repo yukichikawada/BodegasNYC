@@ -57,7 +57,7 @@ struct YourBlocksSheet: View {
                 } else if content.isOffStreet {
                     // #251 DS3.7: the same place and shape, in the region's voice.
                     Section {
-                        Text(AppCopy.SoCal.offStreet.copy.text)
+                        Text(AppCopy.SoCal.offStreet.copy(in: content.voice).text)
                             .font(.body)
                             .foregroundStyle(.primary)
                             .accessibilityIdentifier("yourBlocks.offStreet")
@@ -152,10 +152,10 @@ struct YourBlocksSheet: View {
             Section {
                 ForEach(section.freeways) { YourBlocksFreewayRow(freeway: $0) }
             } header: {
-                Text(AppCopy.SoCal.freewaysHeader.copy.text)
+                Text(AppCopy.SoCal.freewaysHeader.copy(in: section.region.voice).text)
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(AppCopy.SoCal.freewaysFooter.copy.text)
+                    Text(AppCopy.SoCal.freewaysFooter.copy(in: section.region.voice).text)
                     if isLast { footer(content) }
                 }
             }
@@ -200,7 +200,7 @@ struct YourBlocksSheet: View {
     }
 
     private var drivesNeedMotionLine: some View {
-        Text(AppCopy.SoCal.drivesNeedMotion.copy.text)
+        Text(AppCopy.SoCal.drivesNeedMotion.copy(in: viewModel.region.voice).text)
             .font(.body)
             .foregroundStyle(.primary)
             .accessibilityIdentifier("yourBlocks.drivesNeedMotion")
@@ -242,7 +242,10 @@ struct YourBlocksSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             // A listed region that drives (#251 DS3.2): walked or driven,
             // and a block walked and driven counts once.
-            Text(content.listsDriving ? AppCopy.SoCal.yourBlocksFooter.copy.text : AppCopy.YourBlocks.footer.copy.text)
+            Text(
+                content.listsDriving
+                    ? AppCopy.SoCal.yourBlocksFooter.copy(in: content.voice).text : AppCopy.YourBlocks.footer.copy.text
+            )
             if content.isMotionDenied {
                 Text(AppCopy.YourBlocks.motionDenied.copy.text)
             }

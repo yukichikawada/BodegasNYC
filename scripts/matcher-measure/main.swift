@@ -8,7 +8,7 @@ import Foundation
 // each size it times `BlockMatcher.matchByDay` for region 2 (both modes, as a
 // rebuild runs it) and the loop as `main` had it before PR B2 (`reference`),
 // and checks the two agree. The fixes are sorted into history order first.
-// Usage: scripts/measure-matcher.sh [fixes ...]   (default 100000 250000 1000000)
+// Usage: scripts/measure-matcher.sh [--bay] [fixes ...]   (default 100000 250000 1000000)
 
 func seconds(_ duration: Duration) -> String {
     let parts = duration.components
@@ -179,13 +179,22 @@ func reference(
 }
 
 let clock = ContinuousClock()
-let data = try Data(contentsOf: URL(filePath: "BodegasNYC/Resources/la-county-streets.bin"), options: .mappedIfSafe)
+// `--bay` (#252 PR B): region 3, the Bay Area's file, instead of region 2.
+let bay = CommandLine.arguments.contains("--bay")
+let region = bay
+    ? Region(
+        id: 3, streetFile: "bay-area-streets", timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+        bounds: RegionBounds(minLatitude: 36.9073, maxLatitude: 38.1097, minLongitude: -122.5292, maxLongitude: -121.1996),
+        areas: [1, 2, 3].map { Area(code: $0, modes: [.walking, .driving]) }
+    )
+    : Region(
+        id: 2, streetFile: "la-county-streets", timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+        bounds: RegionBounds(minLatitude: 32.7962, maxLatitude: 34.8333, minLongitude: -118.9546, maxLongitude: -117.6396),
+        areas: [Area(code: 1, modes: [.walking, .driving]), Area(code: 2, modes: [.walking, .driving])]
+    )
+let data = try Data(contentsOf: URL(filePath: "BodegasNYC/Resources/\(region.streetFile).bin"), options: .mappedIfSafe)
 let grid = try StreetGrid(data: data)
-let region = Region(
-    id: 2, streetFile: "la-county-streets", timeZone: TimeZone(identifier: "America/Los_Angeles")!,
-    bounds: RegionBounds(minLatitude: 32.7962, maxLatitude: 34.8333, minLongitude: -118.9546, maxLongitude: -117.6396),
-    areas: [Area(code: 1, modes: [.walking, .driving]), Area(code: 2, modes: [.walking, .driving])]
-)
+print("region \(region.id), \(region.streetFile).bin")
 let walking = SegmentFilter.walking(in: region)
 let driving = BlockMatcher.DrivingFilters(region: region)!
 let sizes = CommandLine.arguments.dropFirst().compactMap { Int($0) }

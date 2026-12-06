@@ -74,14 +74,15 @@ struct RegionLinkTests {
     }
 
     /// protects=eng A5 and A9: a well-formed version 2 payload whose region id the catalog does not know (0,
-    /// 3, 4,000) is `.needsUpdate`; a version 2 link whose payload is not base64url, does not inflate, is
+    /// 4, 4,000) is `.needsUpdate`; a version 2 link whose payload is not base64url, does not inflate, is
     /// empty, holds only a region id, or breaks a version 1 rule after a known region id is `.damaged`; a
     /// version 2 link naming region 1 decodes as New York's walk; fails_when=an unknown region decodes, a
     /// damaged `#2` reads as needing an update, or a known region's bad payload decodes; no_claim=what a
     /// later region's payload will hold.
     @Test func version2UnknownRegionsNeedAnUpdateAndBadPayloadsAreDamaged() {
         let body: [UInt32] = L.header + [7]
-        for unknown: UInt32 in [0, 3, 4_000] {
+        // #252 PR B: region 3 is the Bay Area, so 4 stands for a region this build does not know.
+        for unknown: UInt32 in [0, 4, 4_000] {
             #expect(SharedWalkLink.decode(fragment: L.fragment([unknown] + body, version: "2")) == .needsUpdate)
         }
         #expect(SharedWalkLink.decode(fragment: "2.AAAAAAAA.w") == .damaged)

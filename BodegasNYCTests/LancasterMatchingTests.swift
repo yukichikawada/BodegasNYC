@@ -154,8 +154,11 @@ struct LancasterMatchingTests {
         let relaunched = R.shippedActor(container, loader: loader)
         _ = await relaunched.catchUp()
         _ = await relaunched.catchUp()
-        #expect(await relaunched.historyScans == 1)
+        // One scan per other region per launch: Lancaster's and, since #252 PR B, the Bay Area's.
+        #expect(await relaunched.historyScans == 2)
         #expect(loader.loads(for: 2) == 0 && loader.loads(for: 1) == 1)
+        // #252 PR B: nor the Bay Area's.
+        #expect(loader.loads(for: 3) == 0)
         #expect(try R.rows(container, region: 2) == R.Rows())
 
         let walk = R.centrelineWalk(Array(R.lancasterStreet.prefix(1)), grid: try Self.lancasterGrid(), start: F.baseDate.addingTimeInterval(86_400))

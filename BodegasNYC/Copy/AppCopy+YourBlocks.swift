@@ -25,6 +25,11 @@ nonisolated extension AppCopy {
         case losAngelesCounty, lancaster, lancasterShort
         /// The county's map-button label, "LA" (#251 design DS3.3).
         case losAngelesCountyShort
+        /// Region 3 (#252 design DS2, DS3): "The Bay" names the region (its
+        /// total row, the share form's place, Clear History's list) and the
+        /// blocks outside its two listed cities; "BAY", "SF" and "CV" are
+        /// the map button's labels.
+        case theBay, theBayShort, sanFrancisco, sanFranciscoShort, castroValley, castroValleyShort
         /// Your Blocks outside every region (#249 design DS3), in the status
         /// section's place for a failure; `.primary`, no symbol, no action.
         case notCountedHere
@@ -73,6 +78,12 @@ nonisolated extension AppCopy {
             case .lancaster: CopyString(kind: .value, text: "Lancaster")
             case .lancasterShort: CopyString(kind: .value, text: "AV")
             case .losAngelesCountyShort: CopyString(kind: .value, text: "LA")
+            case .theBay: CopyString(kind: .value, text: "The Bay")
+            case .theBayShort: CopyString(kind: .value, text: "BAY")
+            case .sanFrancisco: CopyString(kind: .value, text: "San Francisco")
+            case .sanFranciscoShort: CopyString(kind: .value, text: "SF")
+            case .castroValley: CopyString(kind: .value, text: "Castro Valley")
+            case .castroValleyShort: CopyString(kind: .value, text: "CV")
             case .notCountedHere:
                 CopyString(kind: .body, text: "Blocks aren't counted here yet. Your walks are still saved.")
             case .footer:

@@ -96,14 +96,25 @@ extension StreetsWalkedViewModel {
         return WalkedHistory.calendar(merging: read)
     }
 
-    /// The walked days whose dot takes a region's own colour (#251 DS1): a
-    /// day walked only in regions with that palette. A day walked in New
-    /// York City keeps the cyan.
+    /// The walked days whose dot takes a region's own colour (#251 DS1).
     var calendarDayPalettes: [WalkedDayKey: RegionPalette] {
+        Self.dayPalettes(histories: regionHistories, catalog: matcher.catalog)
+    }
+
+    /// A day walked in New York City keeps the cyan (no entry), whatever
+    /// else was walked that day. Otherwise the day takes the palette of the
+    /// region walked that is latest in the catalog's order: a day walked in
+    /// both Los Angeles County and the Bay Area (#252) takes the Bay Area's
+    /// iron. One dot holds one colour; such a day needs a flight or a
+    /// six-hour drive, and its day map still draws each walk in its own
+    /// region's colour, so the catalog order is an acceptable tiebreak.
+    nonisolated static func dayPalettes(
+        histories: [Int: WalkedHistory], catalog: RegionCatalog
+    ) -> [WalkedDayKey: RegionPalette] {
         var palettes: [WalkedDayKey: RegionPalette] = [:]
         var newYorkDays = Set<WalkedDayKey>()
-        for region in matcher.catalog.regions {
-            for day in regionHistories[region.id]?.walkedDays ?? [] {
+        for region in catalog.regions {
+            for day in histories[region.id]?.walkedDays ?? [] {
                 if region.palette == .newYork {
                     newYorkDays.insert(day.day)
                 } else {

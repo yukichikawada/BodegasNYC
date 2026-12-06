@@ -105,7 +105,7 @@ struct DrivingScreensTests {
         #expect(abs(route.drivenTenthMeters - (0.6 * long + 0.3 * short)) < 0.01)
         #expect(abs(route.drivenMeters - long) < 0.01, "PR B's whole blocks: only the 6-tenths block")
         #expect(abs(route.totalMeters - (long + short)) < 0.01)
-        let row = YourBlocksFreeway(route)
+        let row = YourBlocksFreeway(route, voice: .southernCalifornia)
         #expect(row.name == "the 405")
         #expect(row.milesText == "0.4 of 0.9 miles")
         // Half the route by tenths, give or take the fixture's metres: 49 or 50 percent, rounded down.
@@ -142,7 +142,7 @@ struct DrivingScreensTests {
         let mile = BlockDistance.metersPerMile
         #expect(AppCopy.freewayMiles(drivenMeters: 80, totalMeters: 4.2 * mile) == "Under 0.1 of 4.2 miles")
         #expect(AppCopy.freewayMiles(drivenMeters: 0, totalMeters: 4.2 * mile) == "0 of 4.2 miles")
-        let row = YourBlocksFreeway(routeID: 5, drivenMeters: 80, totalMeters: 4.2 * mile)
+        let row = YourBlocksFreeway(routeID: 5, drivenMeters: 80, totalMeters: 4.2 * mile, voice: .southernCalifornia)
         #expect(row.milesText == "Under 0.1 of 4.2 miles")
         #expect(row.percentText == "1.1%")
         #expect(row.accessibilityLabel == "the 5, under 0.1 of 4.2 miles, 1.1 percent")
@@ -360,7 +360,10 @@ struct DrivingScreensTests {
             WalkedDaySummary(day: WalkedDayKey(value: 20261103), walkedIDs: [1], newCount: 0, meters: 40),
             WalkedDaySummary(day: WalkedDayKey(value: 20261103), walkedIDs: Set(1 ... 1_204), newCount: 0, meters: 28_968)
         ]
-        var templates = [AppCopy.freewayName(405), AppCopy.freewayRowLabel(5, drivenMeters: 0, totalMeters: 100)]
+        var templates = [
+            AppCopy.freewayName(405, in: .southernCalifornia),
+            AppCopy.freewayRowLabel(5, drivenMeters: 0, totalMeters: 100, in: .southernCalifornia)
+        ]
         for summary in summaries {
             templates += [TravelMode.walking, .driving].map { AppCopy.walkDayModeLine(summary, mode: $0) }
         }

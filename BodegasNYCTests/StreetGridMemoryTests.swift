@@ -3,7 +3,8 @@
 //  BodegasNYCTests
 //
 //  What a street grid costs to hold and to load (#251 PR A2, spec PR A
-//  item 5, eng A10): New York City's and the Los Angeles County file, each
+//  item 5, eng A10; the Bay Area's and all three together since #252 PR B):
+//  New York City's, the Los Angeles County file and the Bay Area's, each
 //  loaded fresh (not through `StreetGridLoader.shared`) three times. Prints
 //  the resident footprint (`phys_footprint`) the first load added once it
 //  settled, the peak while loading, each load's time, and the grid's own
@@ -116,5 +117,30 @@ final class StreetGridMemoryTests: XCTestCase {
         try skipUnlessMeasurable()
         let newYork = try await measure(.newYorkCity)
         XCTAssertLessThan(newYork.median, Self.loadCeiling, "New York grid median load")
+    }
+
+    /// protects=#252 spec AC 8: the Bay Area grid's resident cost after load stays under the 60 MB the
+    /// county's is held to, and a load inside the same time ceiling; fails_when=the footprint the Bay Area
+    /// grid adds, settled, is 60 MB or more, or a load's median passes the ceiling; no_claim=the owner's
+    /// phone (simulator, Debug).
+    func testBayAreaGridFootprintAndLoadTime() async throws {
+        try skipUnlessMeasurable()
+        let bay = try await measure(.bayArea)
+        XCTAssertLessThan(bay.footprint, Self.countyFootprintCeiling, "Bay Area grid footprint after load")
+        XCTAssertLessThan(bay.median, Self.loadCeiling, "Bay Area grid median load")
+    }
+
+    /// protects=#252 spec AC 8 and eng E4: all three bundled grids held at once (someone with history in
+    /// every region; `StreetGridLoader` keeps each for the process) add, settled, under the 120 MB past which
+    /// the spec asks for dropping an inactive region's grid; fails_when=the three together reach 120 MB;
+    /// no_claim=the phone, and the matcher's own working memory on top (the scale test's).
+    func testThreeGridsTogetherFootprint() async throws {
+        try skipUnlessMeasurable()
+        let before = await PeakFootprint.settle().footprint
+        let grids = try RegionCatalog.shipped.regions.map { try StreetGrid.load($0) }
+        let added = await PeakFootprint.settle().footprint - before
+        print(String(format: "GRID-MEMORY all-three footprint=%.1f MB", Self.megabytes(added)))
+        XCTAssertLessThan(added, 120 * 1_048_576, "three grids together")
+        withExtendedLifetime(grids) {}
     }
 }
