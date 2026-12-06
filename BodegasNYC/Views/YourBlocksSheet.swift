@@ -112,7 +112,8 @@ struct YourBlocksSheet: View {
         let zeroLine = isActive && content.showsZeroLine
         if let failure = Self.failureLine(section.phase) {
             Section {
-                Text(failure.copy.text)
+                // In the region's own voice (#251 PR D).
+                Text(AppCopy.yourBlocksLine(failure, in: section.region.voice).text)
                     .foregroundStyle(.primary)
             } footer: {
                 if isLast { footer(content) }

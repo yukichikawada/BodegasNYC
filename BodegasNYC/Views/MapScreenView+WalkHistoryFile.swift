@@ -34,7 +34,9 @@ extension MapScreenView {
     func historyFileSection(_ viewModel: StreetsWalkedViewModel) -> some View {
         Section {
             Button(AppCopy.HistoryFile.exportMenuItem.menuItemWithEllipsis) { requestHistoryExport() }
-                .accessibilityHint(AppCopy.HistoryFile.exportMenuHint.copy.text)
+                .accessibilityHint(
+                    AppCopy.voiced(AppCopy.HistoryFile.exportMenuHint.copy, .exportMenuHint, in: streetsVoice).text
+                )
                 .disabled(!viewModel.canExportHistory)
             historyImportMenuItem(viewModel)
         }
@@ -136,8 +138,8 @@ extension MapScreenView {
             }
     }
 
-    /// The active region's voice (#251 DS3.8): walks and drives in Los
-    /// Angeles County.
+    /// The active region's voice (#251 DS3.8, PR D): walks and drives in
+    /// Los Angeles County.
     var streetsVoice: RegionVoice { streetsWalkedViewModel?.region.voice ?? .newYork }
 
     /// DS2's body and where to send the file, then D12's parts line when the

@@ -56,16 +56,16 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>To show bodegas near you.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>My Bodegas can track the streets you've walked, even when the app isn't open, so you can see them highlighted on your own map. This is completely optional, off by default, and your walking history stays on this device unless you choose to share a walk.</string>
+	<string>Fills in the streets you walk, and in some places drive, on your map, even when the app isn't open. Off by default. Your history stays on this phone unless you share a walk.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>StreetsWalkedTracking</key>
-		<string>Full accuracy location produces a more useful map of the streets you've walked.</string>
+		<string>Blocks only count with full accuracy location.</string>
 	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Saves a walk video or picture you share to Photos. The app can't see your library.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Tells a walk from a ride, so the cab home doesn't count as blocks walked.</string>
+	<string>Tells walks, drives and bike rides apart, so the cab home doesn't count as blocks walked.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

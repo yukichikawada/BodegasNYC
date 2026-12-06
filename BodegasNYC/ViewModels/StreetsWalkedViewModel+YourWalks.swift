@@ -129,7 +129,7 @@ extension StreetsWalkedViewModel {
     /// What the Your Walks sheet shows (DS2, DS8.2): one calendar for every
     /// region, today in the active region's zone (#249 A13).
     func yourWalks(now: Date = AppClock.now()) -> YourWalksContent {
-        YourWalksContent(
+        var content = YourWalksContent(
             countState: countState,
             hasHistory: hasHistory,
             history: calendarHistory,
@@ -141,5 +141,7 @@ extension StreetsWalkedViewModel {
             drivenHistory: calendarDrivenHistory,
             dayPalettes: calendarDayPalettes
         )
+        content.voice = region.voice
+        return content
     }
 }

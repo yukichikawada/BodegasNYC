@@ -46,8 +46,74 @@ nonisolated extension AppCopy {
         case clearHistoryConfirmTitleEveryRegion
         case clearHistoryConfirmBody
 
+        // PR D: the rest of what driving makes untrue (DS2, DS3.8).
+
+        /// The recorder card's and the intro's needs-Always line (New
+        /// York: "Streets Walked needs location set to Always.").
+        case needsAlwaysBody
+        /// The calendar's footer (New York: "Miles count walking on
+        /// streets"). Driven miles include freeways.
+        case calendarFooter
+        /// Under a month or a day with estimates: an imported ride with no
+        /// Motion answer can only ever count as a walk.
+        case estimates
+        /// Import's no-store line and alert (New York: "Streets Walked
+        /// isn't available right now.").
+        case storeUnavailable
+        /// Failure lines that said "Your walks are still saved.", in the
+        /// off-street line's words (DS3.7).
+        case streetMapUnavailable
+        case countFailed
+        case historyFailed
+        /// The calendar's first read, with "…" (New York: "Finding your walks").
+        case findingDays
+        /// A day map's VoiceOver label: a day can hold a walk, a drive or both.
+        case dayMapLabel
+        /// The Settings menu's hints for the calendar, Export and Import.
+        case calendarMenuHint
+        case exportMenuHint
+        case importMenuHint
+        /// The rest of Import, after its heading (DS3.8).
+        case importAddAction
+        case importSaving
+        case importSavingAnnouncement
+        case importDone
+        case importNothingNew
+        case importNoWalks
+        case importSaveFailure
+
         var copy: CopyString {
             switch self {
+            case .needsAlwaysBody:
+                CopyString(kind: .body, text: "Your Streets needs location set to Always. Your blocks stay.")
+            case .calendarFooter:
+                CopyString(
+                    kind: .body,
+                    text: "A block counts once a day. Miles count walking and driving on streets and freeways, "
+                        + "repeats included. Days start at 4 a.m."
+                )
+            case .estimates: CopyString(kind: .body, text: "Some days are estimates. Rides may count as walks.")
+            case .storeUnavailable: CopyString(kind: .body, text: "Your Streets isn't available right now.")
+            case .streetMapUnavailable:
+                CopyString(kind: .body, text: "The street map didn't load. Your history is still saved.")
+            case .countFailed:
+                CopyString(kind: .body, text: "Your blocks couldn't be counted. Your history is still saved.")
+            case .historyFailed:
+                CopyString(kind: .body, text: "Your days couldn't be loaded. Your history is still saved.")
+            case .findingDays: CopyString(kind: .value, text: "Finding walks and drives")
+            case .dayMapLabel: CopyString(kind: .body, text: "Map of this day.")
+            case .calendarMenuHint:
+                CopyString(kind: .body, text: "Shows the days you walked or drove, and your progress.")
+            case .exportMenuHint: CopyString(kind: .body, text: "Saves your walks and drives to a file.")
+            case .importMenuHint: CopyString(kind: .body, text: "Adds walks and drives from a file.")
+            case .importAddAction: CopyString(kind: .label, text: "Add Walks and Drives")
+            case .importSaving: CopyString(kind: .value, text: "Adding walks and drives")
+            case .importSavingAnnouncement: CopyString(kind: .body, text: "Adding walks and drives.")
+            case .importDone: CopyString(kind: .body, text: "Your walks and drives are in.")
+            case .importNothingNew:
+                CopyString(kind: .body, text: "Every walk and drive in it is already on this phone.")
+            case .importNoWalks: CopyString(kind: .body, text: "This file has no walks or drives in it.")
+            case .importSaveFailure: CopyString(kind: .body, text: "Those walks and drives didn't save. Try again.")
             case .featureTitle: CopyString(kind: .label, text: "Your Streets")
             case .calendarTitle: CopyString(kind: .label, text: "Walks and Drives")
             case .showCalendar: CopyString(kind: .label, text: "Show Walks and Drives")
@@ -90,6 +156,12 @@ nonisolated extension AppCopy {
                 CopyString(kind: .body, text: "Your saved walks, drives and block counts go. This can't be undone.")
             }
         }
+
+        /// The text with a trailing "…" (a status still in progress). The
+        /// voice rules check it without.
+        var withTrailingEllipsis: String {
+            copy.text + "\u{2026}"
+        }
     }
 
     /// `newYork` in the New York voice, `soCal`'s text in the Southern
@@ -98,6 +170,17 @@ nonisolated extension AppCopy {
         switch voice {
         case .newYork: newYork
         case .southernCalifornia: soCal.copy
+        }
+    }
+
+    /// Your Blocks' failure lines in a region's voice (#251 PR D): "Your
+    /// history is still saved." in Los Angeles County, as the off-street
+    /// line says it (DS3.7). Every other line is the same in both.
+    static func yourBlocksLine(_ line: YourBlocks, in voice: RegionVoice) -> CopyString {
+        switch line {
+        case .streetMapUnavailable: voiced(line.copy, .streetMapUnavailable, in: voice)
+        case .countFailed: voiced(line.copy, .countFailed, in: voice)
+        default: line.copy
         }
     }
 
@@ -197,5 +280,50 @@ nonisolated extension AppCopy {
         }
         if isEstimate { parts.append("estimate") }
         return CopyString(kind: .body, text: parts.joined(separator: ", ") + ".")
+    }
+}
+
+// MARK: - Import in a region's voice (#251 DS3.8, PR D)
+
+nonisolated extension AppCopy.HistoryImport {
+    /// The Los Angeles County twin of a string that says only walks, or
+    /// `nil` where the string is true for a driver as it stands. "This
+    /// isn't a walk history file." keeps its words: it names the file
+    /// Export makes, whose name says walk history in every region.
+    var soCal: AppCopy.SoCal? {
+        switch self {
+        case .menuHint: .importMenuHint
+        case .heading: .importHeading
+        case .ownWalks: .importOwnHistory
+        case .footer: .importFooter
+        case .addAction: .importAddAction
+        case .saving: .importSaving
+        case .savingAnnouncement: .importSavingAnnouncement
+        case .done: .importDone
+        case .showYourWalks: .showCalendar
+        case .nothingNewBody: .importNothingNew
+        case .noWalks: .importNoWalks
+        case .saveFailure: .importSaveFailure
+        case .storeUnavailable: .storeUnavailable
+        default: nil
+        }
+    }
+
+    /// `copy` in a region's voice: New York's text unchanged.
+    func copy(in voice: RegionVoice) -> CopyString {
+        guard let soCal else { return copy }
+        return AppCopy.voiced(copy, soCal, in: voice)
+    }
+}
+
+nonisolated extension HistoryImportMessage {
+    /// `copy` in a region's voice (#251 PR D).
+    func copy(in voice: RegionVoice) -> CopyString {
+        switch self {
+        case .noWalks: AppCopy.HistoryImport.noWalks.copy(in: voice)
+        case .storeUnavailable: AppCopy.HistoryImport.storeUnavailable.copy(in: voice)
+        case .countFailed: AppCopy.yourBlocksLine(.countFailed, in: voice)
+        default: copy
+        }
     }
 }

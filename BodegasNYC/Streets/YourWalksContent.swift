@@ -174,6 +174,9 @@ struct YourWalksContent: Equatable {
     /// The walked days, so an open day closes when Clear History empties it
     /// (DS8.3).
     var walkedDays: Set<WalkedDayKey>
+    /// The active region's voice (#251 PR D): the loading line, the
+    /// footer, the failure lines and the estimate line read it.
+    var voice: RegionVoice = .newYork
 
     var showsGrid: Bool { Self.showsGrid(phase) }
 
@@ -187,8 +190,25 @@ struct YourWalksContent: Equatable {
     /// The one line under the title (DS8.2), if any.
     var statusLine: String? {
         switch phase {
+        case .loading where voice == .southernCalifornia: AppCopy.SoCal.findingDays.withTrailingEllipsis
         case .loading: AppCopy.YourWalks.findingWalks.withTrailingEllipsis
         case .noWalkedDay: AppCopy.YourWalks.noBlocksYet.copy.text
+        default: nil
+        }
+    }
+
+    /// The sheet's footer (DS5): in Los Angeles County miles count driving
+    /// too, freeways included (#251 PR D).
+    var footer: CopyString { AppCopy.voiced(AppCopy.YourWalks.footer.copy, .calendarFooter, in: voice) }
+
+    /// Under a month with estimated days (DS5).
+    var estimates: CopyString { AppCopy.voiced(AppCopy.YourWalks.estimates.copy, .estimates, in: voice) }
+
+    /// The no-grid failure line (DS8.2), or `nil` for the other phases.
+    var failureLine: CopyString? {
+        switch phase {
+        case .streetMapUnavailable: AppCopy.yourBlocksLine(.streetMapUnavailable, in: voice)
+        case .historyFailed: AppCopy.voiced(AppCopy.YourWalks.historyFailed.copy, .historyFailed, in: voice)
         default: nil
         }
     }

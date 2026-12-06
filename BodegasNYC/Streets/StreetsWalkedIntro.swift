@@ -114,6 +114,15 @@ struct StreetsWalkedIntroContent: Equatable {
             case .paused(let copy): copy.copy
             }
         }
+
+        /// `copy` in a region's voice (#251 PR D): the paused line is the
+        /// recorder card's, so it names "Your Streets" in Los Angeles County.
+        func copy(in voice: RegionVoice) -> CopyString {
+            switch self {
+            case .status(let copy): copy.copy
+            case .paused(let copy): copy.copy(in: voice)
+            }
+        }
     }
 
     enum Action: Equatable {

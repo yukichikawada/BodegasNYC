@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -32,7 +33,7 @@ extension MapScreenView {
         Button(AppCopy.HistoryImport.menuItem.menuItemWithEllipsis) {
             historyImportUI.isPicking = true
         }
-        .accessibilityHint(AppCopy.HistoryImport.menuHint.copy.text)
+        .accessibilityHint(AppCopy.HistoryImport.menuHint.copy(in: streetsVoice).text)
         .disabled(!viewModel.canImportHistory)
     }
 
@@ -56,11 +57,21 @@ extension MapScreenView {
             .onChange(of: streetsWalkedViewModel?.historyImport?.owner, initial: true) { syncHistoryImportSheet() }
             .task(id: historyFileClaimKey) { await claimWaitingHistoryFile() }
             .alert(
-                AppCopy.HistoryImport.storeUnavailable.copy.text,
+                AppCopy.HistoryImport.storeUnavailable.copy(in: unavailableVoice).text,
                 isPresented: $historyImportUI.isShowingUnavailable
             ) {
                 Button(AppCopy.doneAction.copy.text, role: .cancel) {}
             }
+    }
+
+    /// The no-store alert's voice (#251 PR D). With no store there is no
+    /// view model and so no active region: the region at the map's centre
+    /// names the feature ("Your Streets" in Los Angeles County), else New
+    /// York's words.
+    var unavailableVoice: RegionVoice {
+        if let streetsWalkedViewModel { return streetsWalkedViewModel.region.voice }
+        guard let center = lastVisibleRegion?.center else { return .newYork }
+        return RegionCatalog.shipped.region(containing: Coordinate(center))?.voice ?? .newYork
     }
 
     /// The import sheet's slot in `StreetsSheet`'s presentation.

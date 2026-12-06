@@ -195,14 +195,12 @@ struct YourWalksSheet: View {
     private func stateList(_ content: YourWalksContent) -> some View {
         List {
             Section {
-                switch content.phase {
-                case .streetMapUnavailable:
-                    Text(AppCopy.YourBlocks.streetMapUnavailable.copy.text)
+                // In the region's voice (#251 PR D): "Your history is still
+                // saved." in Los Angeles County.
+                if let failure = content.failureLine {
+                    Text(failure.text)
                         .foregroundStyle(.primary)
-                case .historyFailed:
-                    Text(AppCopy.YourWalks.historyFailed.copy.text)
-                        .foregroundStyle(.primary)
-                default:
+                } else {
                     // The section empty state (DD9): title over body, muted.
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AppCopy.emptyNoStreetsTitle.copy.text)
@@ -215,7 +213,7 @@ struct YourWalksSheet: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(AppCopy.YourWalks.footer.copy.text)
+                    Text(content.footer.text)
                     if content.phase == .noHistory, content.isRecordingOff {
                         Text(AppCopy.YourBlocks.recordingOff.copy.text)
                     }

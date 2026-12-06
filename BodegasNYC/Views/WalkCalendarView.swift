@@ -19,7 +19,7 @@ struct WalkCalendarView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     ForEach(content.months) { month in
-                        WalkMonthSection(month: month, usesList: usesList)
+                        WalkMonthSection(month: month, usesList: usesList, estimates: content.estimates.text)
                             .id(month.id)
                     }
                     footer
@@ -44,7 +44,7 @@ struct WalkCalendarView: View {
     /// The sheet's footer (DS5), and the recording line (DS8.2).
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(AppCopy.YourWalks.footer.copy.text)
+            Text(content.footer.text)
             if content.isRecording {
                 Text(AppCopy.YourWalks.todayPending.copy.text)
             }
@@ -61,6 +61,8 @@ struct WalkCalendarView: View {
 private struct WalkMonthSection: View {
     let month: WalkMonth
     let usesList: Bool
+    /// The estimate line in the active region's voice (#251 PR D).
+    let estimates: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -75,7 +77,7 @@ private struct WalkMonthSection: View {
             }
             .transition(.opacity)
             if month.hasEstimate {
-                Text(AppCopy.YourWalks.estimates.copy.text)
+                Text(estimates)
                     .font(.footnote)
                     .foregroundStyle(Color.textMuted)
                     .padding(.horizontal, 16)
