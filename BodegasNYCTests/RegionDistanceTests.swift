@@ -173,8 +173,9 @@ struct RegionDistanceTests {
         let brooklyn = face(.newYorkCity, scope: .brooklyn, walked: 32, total: 1_000)
         #expect(brooklyn.scopeLabel == "BK" && brooklyn.largeContentTitle == "Brooklyn 3.2%")
         #expect(face(.newYorkCity).largeContentTitle == "New York City 0%")
-        #expect(face(.lancaster).largeContentTitle == "Lancaster 0%")
-        #expect(face(.lancaster, .off, .counting).largeContentTitle == "Lancaster \u{2014}")
+        // #251 PR B: region 2 counts both its areas, so its whole-region place is "Los Angeles County".
+        #expect(face(.lancaster).largeContentTitle == "Los Angeles County 0%")
+        #expect(face(.lancaster, .off, .counting).largeContentTitle == "Los Angeles County \u{2014}")
         let paused = face(.newYorkCity, .paused(.denied), walked: 32, total: 1_000)
         #expect(paused.scopeLabel == nil)
         #expect(paused.largeContentTitle == "New York City 3.2%, Recording paused")

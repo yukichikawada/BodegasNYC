@@ -166,7 +166,8 @@ nonisolated enum BlockMatcher {
             return false
         }
         switch end.ride {
-        // Every kind alike in stage 1 (#249 E2).
+        // Every kind alike for walking (#249 E2); a ride may be driven
+        // instead (`legKind`, #251).
         case .ride, .automotive, .cycling: return false
         // Imported with no evidence (#180 eng E2): the speed rule above
         // alone, never this phone's CoreMotion.

@@ -43,14 +43,18 @@ final class RegionInsertCostTests: XCTestCase {
         #endif
     }
 
-    private static func onDiskContainer() throws -> (ModelContainer, URL) {
+    /// Runs `body` on a fresh on-disk store, deleted once the container is released.
+    private static func withOnDiskContainer<T>(_ body: (ModelContainer) throws -> T) throws -> T {
         let directory = URL.temporaryDirectory.appending(path: "RegionInsertCost-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let container = try ModelContainer(
-            for: Schema(StreetsWalkedSchema.models),
-            configurations: ModelConfiguration(url: directory.appending(path: "walks.store"))
-        )
-        return (container, directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return try {
+            let container = try ModelContainer(
+                for: Schema(StreetsWalkedSchema.models),
+                configurations: ModelConfiguration(url: directory.appending(path: "walks.store"))
+            )
+            return try body(container)
+        }()
     }
 
     /// Day-block row `index` of a made-up history: 600 blocks a day.
@@ -68,8 +72,10 @@ final class RegionInsertCostTests: XCTestCase {
     /// table holds 200,000 rows; each chunk timed. With `freshContext`, each
     /// chunk saves from a context of its own (nothing stays registered).
     private func growTable(freshContext: Bool) throws -> (chunks: [Duration], peak: Int) {
-        let (container, directory) = try Self.onDiskContainer()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        try Self.withOnDiskContainer { container in try Self.growTable(container, freshContext: freshContext) }
+    }
+
+    private static func growTable(_ container: ModelContainer, freshContext: Bool) throws -> (chunks: [Duration], peak: Int) {
         let clock = ContinuousClock()
         let meter = PeakFootprint()
         var shared = WalkedBlockStore.makeContext(container)
@@ -79,7 +85,7 @@ final class RegionInsertCostTests: XCTestCase {
             if freshContext { shared = WalkedBlockStore.makeContext(container) }
             let began = clock.now
             for index in start ..< start + chunk {
-                shared.insert(Self.dayBlock(index, mode: .driving))
+                shared.insert(dayBlock(index, mode: .driving))
             }
             try shared.save()
             chunks.append(clock.now - began)
@@ -108,8 +114,10 @@ final class RegionInsertCostTests: XCTestCase {
     /// from one context, as `WalkedBlockStore` writes a rebuild.
     func testFortyThousandRowsChunked() throws {
         try skipUnlessMeasurable()
-        let (container, directory) = try Self.onDiskContainer()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        try Self.withOnDiskContainer { container in try Self.writeFortyThousand(container) }
+    }
+
+    private static func writeFortyThousand(_ container: ModelContainer) throws {
         let context = WalkedBlockStore.makeContext(container)
         let clock = ContinuousClock()
         let meter = PeakFootprint()
@@ -128,7 +136,7 @@ final class RegionInsertCostTests: XCTestCase {
             try inserted()
         }
         for index in 0 ..< 29_000 {
-            context.insert(Self.dayBlock(index, mode: index % 2 == 0 ? .walking : .driving))
+            context.insert(dayBlock(index, mode: index % 2 == 0 ? .walking : .driving))
             try inserted()
         }
         for index in 0 ..< 1_000 {

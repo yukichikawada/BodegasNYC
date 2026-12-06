@@ -15,14 +15,17 @@ nonisolated enum WalkedPassKind: Equatable {
 
 /// The synchronous core of a match pass (#108 spec Implementation 4, eng
 /// R4/R8): reads history from the store, decides incremental or rebuild,
-/// writes masks, `isMatched` flips and the dataset stamp in one `save()`.
+/// writes masks, `isMatched` flips and the dataset stamp in one `save()`
+/// (a rebuild with more rows than one chunk saves its rows first, in
+/// chunks, #251 eng A7: `WalkedBlockStore+Chunked.swift`).
 ///
 /// Not thread-safe; `BlockMatchingActor` owns one instance per region and
 /// runs every pass on itself. Each pass uses a fresh `ModelContext`, so a
 /// 100,000-fix rebuild does not stay registered after it saves.
 ///
 /// One store serves one region (#249): it reads and writes only that
-/// region's walking rows of the region-keyed tables, keys days in its zone
+/// region's rows of the region-keyed tables, of each mode the region has
+/// (#251: walking, and driving where an area drives), keys days in its zone
 /// and counts its areas. A pass over several regions plans and saves once
 /// for all of them (`WalkedBlockStore+Pass.swift`); each store stages its
 /// region's step (`stage`). Before anything else it reads, a store moves

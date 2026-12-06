@@ -138,26 +138,40 @@ nonisolated extension WalkedBlockStore {
         return inserts
     }
 
-    /// Where an incremental pass stops forming legs (A4): the first fix of
-    /// the pass's new tail (`plan.holdableFrom` on) inside a region of
-    /// `stores` with driving whose leg is marked walking, is faster than
-    /// 7 m/s, and ends within 120 s of the plan's newest fix. Late-start
-    /// recovery reads ahead, so such a leg may still become driven; it and
-    /// every fix after it stay unmatched for the next pass to read again.
-    /// `nil` when nothing is held.
+    /// Where a pass stops forming legs (A4): the first fix of the pass's new
+    /// tail (`plan.holdableFrom` on) inside a region of `stores` with
+    /// driving whose leg is marked walking and faster than 7 m/s, and whose
+    /// late-start recovery the fixes read cannot settle yet: no automotive
+    /// leg already recovers it, it ends within 120 s of the plan's newest
+    /// fix, and no gap over 60 s lies between it and that fix. A later
+    /// automotive leg could still make it driven, so it and every fix after
+    /// it stay unmatched for the next pass to read again. Once recovered, or
+    /// past the window, or cut off by a gap, it is settled and goes through.
+    /// `nil` when nothing is held. Every kind of pass holds: a rebuild that
+    /// flipped such a fix would leave it unrecoverable by the next pass.
     static func holdBack(_ plan: Plan, stores: [WalkedBlockStore], activity: VehicleActivity) -> Int? {
         let regions = stores.filter { $0.driving != nil }.map(\.region)
         let points = plan.snapshots
-        guard !regions.isEmpty, let from = plan.holdableFrom, let newest = points.last else { return nil }
-        for index in max(1, from) ..< points.count {
+        guard !regions.isEmpty, let from = plan.holdableFrom, let newest = points.last,
+              max(1, from) < points.count else { return nil }
+        let rides = [RideEvidence.unknown] + (1 ..< points.count).map {
+            BlockMatcher.effectiveRide(from: points[$0 - 1], to: points[$0], activity: activity)
+        }
+        let recovered = BlockMatcher.recoveredLegs(points, rides: rides)
+        // Whether no gap over 60 s lies between the fix at an index and the newest.
+        var unbroken = [Bool](repeating: true, count: points.count)
+        for index in stride(from: points.count - 2, through: 0, by: -1) {
+            let gap = points[index + 1].recordedAt.timeIntervalSince(points[index].recordedAt)
+            unbroken[index] = unbroken[index + 1] && gap <= BlockMatcher.recoveryMaxGapSeconds
+        }
+        for index in max(1, from) ..< points.count where !recovered[index] && unbroken[index] {
             let end = points[index]
             guard newest.recordedAt.timeIntervalSince(end.recordedAt) <= BlockMatcher.recoveryWindowSeconds,
                   regions.contains(where: { $0.bounds.contains(end.coordinate) }) else { continue }
             let start = points[index - 1]
-            let ride = BlockMatcher.effectiveRide(from: start, to: end, activity: activity)
             let meters = BlockMatcher.distance(start.coordinate, end.coordinate)
             let seconds = end.recordedAt.timeIntervalSince(start.recordedAt)
-            if BlockMatcher.isFastWalkingMarked(ride, meters: meters, seconds: seconds) { return index }
+            if BlockMatcher.isFastWalkingMarked(rides[index], meters: meters, seconds: seconds) { return index }
         }
         return nil
     }

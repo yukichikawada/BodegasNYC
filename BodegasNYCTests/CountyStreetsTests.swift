@@ -32,6 +32,10 @@ struct CountyStreetsTests {
     private static func countyGrid() throws -> StreetGrid { try StreetGridLoader.shared.grid(for: Region.lancaster.id) }
 
     private static let walking = SegmentFilter.walking(in: .lancaster)
+    /// Walking's filter as PR A shipped it, when the county area had no mode (#251 PR B turned walking on
+    /// there, eng E1): Lancaster's streets only. The eligibility rule (A1) and the comparison with `main`
+    /// still need an area without walking beside one with it.
+    private static let lancasterWalking = SegmentFilter(areaCodes: [Area.lancaster.code], roadClasses: [StreetGrid.streetClass])
 
     // MARK: The bundled file
 
@@ -209,33 +213,38 @@ struct CountyStreetsTests {
         Set(masks.filter { BlockMatcher.isWalked(mask: $0.value) }.keys)
     }
 
-    /// protects=eng A1: walking's filter is applied to the candidates before the nearest is chosen, so a walk
-    /// 3 m from a county block and 7 m from a Lancaster block credits the Lancaster block whole and the
-    /// county block not at all; the same walk with every block eligible credits the county block (the control
-    /// that shows the county block is the nearer one); fails_when=the filter runs after "nearest" (the walk
-    /// would credit nothing), or not at all (the county block steals the walk); no_claim=a straight made-up
-    /// street pair; the real city line is covered by `everyLancasterBlockReadsAsOnMain`.
+    /// protects=eng A1: walking's filter is applied to the candidates before the nearest is chosen, so with
+    /// the county area out of walking's areas (as PR A shipped it), a walk 3 m from a county block and 7 m
+    /// from a Lancaster block credits the Lancaster block whole and the county block not at all; the same
+    /// walk with every block eligible credits the county block (the control that shows the county block is
+    /// the nearer one); fails_when=the filter runs after "nearest" (the walk would credit nothing), or not at
+    /// all (the county block steals the walk); no_claim=a straight made-up street pair; since #251 PR B (E1)
+    /// the shipped filter walks both areas, so the nearer county block now takes such a walk in the app.
     @Test func aNearerCountyBlockNeverStealsALancasterWalk() {
         let walk = F.walk(from: (0, 7), to: (100, 7))
         let grid = Self.eligibilityGrid
-        let filtered = BlockMatcher.match(walk, grid: grid, filter: Self.walking)
+        let filtered = BlockMatcher.match(walk, grid: grid, filter: Self.lancasterWalking)
         #expect(Self.walkedIDs(filtered) == [10] && filtered[20] == nil && filtered[10] == 0x3FF)
         #expect(Self.walkedIDs(BlockMatcher.match(walk, grid: grid)) == [20], "control: the county block is nearer")
     }
 
-    /// protects=eng A1 and #251 PR A item 7: a walk on a county street (area 2, no mode) or along a freeway
-    /// (road class 1, even in Lancaster) credits no block and no street metres, while the same walks with
-    /// every block eligible credit them (so the walks are on the blocks); New York's walking filter admits all
-    /// five boroughs' streets and no freeway; fails_when=a mode-less area or a freeway is credited, or
-    /// metres are counted by snapping to an ineligible block; no_claim=made-up streets; the real county
-    /// street and freeway are below.
-    @Test func countyStreetsAndFreewaysCreditNoWalk() {
+    /// protects=eng A1, #251 PR A item 7 and PR B's E1: a walk along a freeway (road class 1, even in
+    /// Lancaster) credits no block and no street metres; a walk on a county street (area 2) credits it with
+    /// the shipped filter (walking counts county-wide since PR B) and nothing with an area that has no
+    /// walking (PR A's filter); the same walks with every block eligible credit them (so the walks are on the
+    /// blocks); New York's walking filter admits all five boroughs' streets and no freeway, and region 2's
+    /// both areas' streets and no freeway; fails_when=a freeway or an area without walking is credited, a
+    /// walking area is not, or metres are counted by snapping to an ineligible block; no_claim=made-up
+    /// streets; the real county street and freeway are below.
+    @Test func freewaysCreditNoWalkAndCountyStreetsOnlyWithWalking() {
         let grid = Self.eligibilityGrid
-        for (y, block) in [(200.0, UInt32(40)), (-80, 30)] {
+        for (y, block, walked) in [(200.0, UInt32(40), true), (-80, 30, false)] {
             let walk = F.walk(from: (0, y), to: (100, y))
             let result = BlockMatcher.matchByDay(walk, grid: grid, timeZone: Region.lancaster.timeZone, filter: Self.walking)
-            #expect(result.masks.isEmpty, "block \(block)")
-            #expect(result.days.values.allSatisfy { $0.meters == 0 && $0.masks.isEmpty }, "block \(block)")
+            #expect(Self.walkedIDs(result.masks) == (walked ? [block] : []), "block \(block)")
+            #expect(result.days.values.allSatisfy { ($0.meters > 90) == walked }, "block \(block)")
+            let without = BlockMatcher.matchByDay(walk, grid: grid, timeZone: Region.lancaster.timeZone, filter: Self.lancasterWalking)
+            #expect(without.masks.isEmpty && without.days.values.allSatisfy { $0.meters == 0 }, "block \(block)")
             let all = BlockMatcher.matchByDay(walk, grid: grid, timeZone: Region.lancaster.timeZone)
             #expect(Self.walkedIDs(all.masks) == [block], "control: the walk is on block \(block)")
             #expect(all.days.values.reduce(0) { $0 + $1.meters } > 90, "control: metres on block \(block)")
@@ -243,7 +252,9 @@ struct CountyStreetsTests {
         let newYork = SegmentFilter.walking(in: .newYorkCity)
         #expect((UInt8(1) ... 5).allSatisfy { newYork.admits(areaCode: $0, roadClass: StreetGrid.streetClass) })
         #expect(!newYork.admits(areaCode: 1, roadClass: StreetGrid.freewayClass) && !newYork.admits(areaCode: 6, roadClass: 0))
-        #expect(!Self.walking.admits(areaCode: 2, roadClass: 0) && Self.walking.admits(areaCode: 1, roadClass: 0))
+        #expect(Self.walking.admits(areaCode: 2, roadClass: 0) && Self.walking.admits(areaCode: 1, roadClass: 0))
+        #expect(!Self.walking.admits(areaCode: 1, roadClass: StreetGrid.freewayClass))
+        #expect(!Self.walking.admits(areaCode: 2, roadClass: StreetGrid.freewayClass))
     }
 
     // MARK: Real county streets
@@ -253,13 +264,13 @@ struct CountyStreetsTests {
     /// A 797 m SR 14 block in Lancaster (area 1, route 14; one piece of the carriageway under the 800 m cap).
     private static let lancasterFreeway: UInt32 = 142_703_701
 
-    /// protects=#251 PR A acceptance: through the shipped actor and store on the real county file, a made-up
-    /// walk along a county street outside Lancaster leaves region 2 with no block row and no street metres,
-    /// and region 1 untouched, while the same walk matched with every block eligible walks that street (it is
-    /// on it); fails_when=the store matches without walking's filter, or credits the county area before it has
-    /// a mode; no_claim=a centreline walk; real GPS is not modelled.
+    /// protects=#251 PR B's E1 (walking counts county-wide): through the shipped actor and store on the real
+    /// county file, a made-up walk along a county street outside Lancaster is credited to region 2 as walked,
+    /// with its street metres, and no driven row, and region 1 is untouched; fails_when=the store leaves the
+    /// county area out of walking, or credits a walk as driven; no_claim=a centreline walk; real GPS is not
+    /// modelled. (PR A pinned the opposite: no row, while the county had no mode.)
     @MainActor
-    @Test func aWalkOnACountyStreetCreditsNothing() async throws {
+    @Test func aWalkOnACountyStreetCreditsWalking() async throws {
         let grid = try Self.countyGrid()
         let walk = R.centrelineWalk([Self.countyStreet], grid: grid, start: F.baseDate)
         #expect(Self.walkedIDs(BlockMatcher.match(walk, grid: grid)).contains(Self.countyStreet), "control")
@@ -270,9 +281,10 @@ struct CountyStreetsTests {
         })
         _ = await actor.catchUp()
         _ = await actor.summary(regionID: 2)
-        let rows = try R.rows(container, region: 2)
-        #expect(rows.blocks.isEmpty && rows.dayBlocks.isEmpty)
-        #expect(rows.days.values.allSatisfy { $0 == 0 }, "\(rows.days)")
+        let rows = try DrivingFixtures.rows(container, region: 2)
+        #expect(rows.walked(.walking) == [Int(Self.countyStreet)])
+        #expect(rows.blocks(.driving).isEmpty)
+        #expect(rows.meters(.walking) > 150 && rows.meters(.driving) == 0, "\(rows.days)")
         #expect(try R.rows(container, region: 1).blocks.isEmpty)
     }
 
@@ -294,8 +306,10 @@ struct CountyStreetsTests {
     }
 
     /// protects=#251 PR A acceptance (Lancaster reads as on `main` apart from folded blocks, and a Lancaster
-    /// street by the city line is never taken by a county block): each of `main`'s 8,484 Lancaster blocks is
-    /// walked along its centreline and matched on `main`'s file and on the county file with walking's filter.
+    /// street by the city line is never taken by a county block while the county has no walking): each of
+    /// `main`'s 8,484 Lancaster blocks is walked along its centreline and matched on `main`'s file and on the
+    /// county file with PR A's walking filter (Lancaster's streets; since PR B, E1, a county street nearer a
+    /// walk than any Lancaster street takes it, as any walkable street does).
     /// On the county file only Lancaster streets are credited; every block untouched by #257 (not dropped, not
     /// joined, not a neighbour of a dropped or joined block) has exactly `main`'s mask; and every block walked
     /// on `main` that is still in the file unchanged is walked; fails_when=a county block or freeway steals
@@ -311,7 +325,7 @@ struct CountyStreetsTests {
         for index in 0 ..< old.segmentCount {
             let walk = R.centrelineWalk([old.physicalIDs[index]], grid: old, start: F.baseDate)
             oldMasks.merge(BlockMatcher.match(walk, grid: old)) { $0 | $1 }
-            newMasks.merge(BlockMatcher.match(walk, grid: county, filter: Self.walking)) { $0 | $1 }
+            newMasks.merge(BlockMatcher.match(walk, grid: county, filter: Self.lancasterWalking)) { $0 | $1 }
         }
         let removed = Set(old.physicalIDs.filter { county.index(ofPhysicalID: $0) == nil })
         let reshaped = Set(old.physicalIDs.filter { id in
@@ -347,33 +361,37 @@ struct CountyStreetsTests {
         #expect(newWalked.count == county.streetBlockCounts[Area.lancaster.code])
     }
 
-    // MARK: Screens read Lancaster alone
+    // MARK: Screens read Lancaster and the county
 
-    /// protects=#251 PR A item 6 and acceptance (the map button, Your Blocks and the area mask read Lancaster
-    /// alone): region 2 counts one area, so its summary has one row over Lancaster's 8,112 street blocks (no
-    /// county or freeway block in the total), Your Blocks lists no area row, the actor's mask finds Lancaster
-    /// in a Lancaster camera and no area (the whole region, "AV") in a downtown Los Angeles camera, where it
-    /// also reports no street; fails_when=the county area gets a row, a total or the button's scope, freeways
-    /// count in the total, or county streets make downtown read as covered; no_claim=the rendered screens
-    /// (`RegionUITests` runs them with the fixture walk).
+    /// protects=#251 PR B's behaviour change on the existing screens (E1: the county area walks, so it is
+    /// counted): region 2's summary has two rows, Lancaster over its 8,112 street blocks and the county over
+    /// its 275,723 (no freeway block in either total), Your Blocks lists both as area rows under a region
+    /// total of both, the button's whole-region label stays "AV" (the region's short name until PR C), the
+    /// actor's mask finds Lancaster in a Lancaster camera and the county ("LA") downtown, where it also
+    /// reports a street; fails_when=the county area gets no row or no scope, freeways count in a total, or
+    /// downtown reads as not covered; no_claim=the rendered screens (`RegionUITests` runs them with the
+    /// fixture walk), and the county's words and label (PR C and D). PR A pinned Lancaster alone.
     @MainActor
-    @Test func region2StillReadsAsLancaster() async throws {
+    @Test func region2ReadsLancasterAndTheCounty() async throws {
         let grid = try Self.countyGrid()
         let summary = WalkedSummary(masks: [141_846_752: 0x3FF], grid: grid, region: .lancaster)
-        #expect(summary.progress == [AreaProgress(area: .lancaster, walked: 1, total: 8_112)])
+        #expect(summary.progress == [
+            AreaProgress(area: .lancaster, walked: 1, total: 8_112),
+            AreaProgress(area: .losAngelesCounty, walked: 0, total: 275_723)
+        ])
         let section = YourBlocksRegion(region: .lancaster, countState: .ready, hasCounted: true, progress: summary.progress)
-        #expect(section.areas.isEmpty && section.citywide.total == 8_112)
+        #expect(section.areas.map(\.area) == [.lancaster, .losAngelesCounty] && section.citywide.total == 8_112 + 275_723)
         #expect(AppCopy.YourBlocks.shortPlace(nil, in: .lancaster) == "AV")
 
         let actor = R.shippedActor(try makeInMemoryModelContainer(), loader: StreetGridLoader { id in
             id == 1 ? F.cornerGrid() : try StreetGridLoader.shared.grid(for: id)
         })
         let downtown = Coordinate(latitude: 34.0522, longitude: -118.2437)
-        #expect(await !actor.isAvailable(at: downtown))
+        #expect(await actor.isAvailable(at: downtown))
         let mask = try #require(await actor.areaMask(regionID: 2))
         let span = MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-        #expect(mask.scope(for: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == nil)
-        #expect(mask.areas(in: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)).isEmpty)
+        #expect(mask.scope(for: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == .losAngelesCounty)
+        #expect(mask.areas(in: MKCoordinateRegion(center: downtown.clLocationCoordinate, span: span)) == [.losAngelesCounty])
         let lancaster = CLLocationCoordinate2D(latitude: 34.6868, longitude: -118.1542)
         #expect(mask.scope(for: MKCoordinateRegion(center: lancaster, span: span)) == .lancaster)
     }

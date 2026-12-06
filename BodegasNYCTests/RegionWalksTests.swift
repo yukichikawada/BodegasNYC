@@ -163,7 +163,8 @@ struct RegionWalksTests {
             history: north, preset: january31, today: WalkedDayKey(date: now, in: Self.pacific), regionID: 2
         ))
         #expect(form.walk.firstDay == january31)
-        #expect(AppCopy.sharedWalkPlacedDates(form.walk) == "Lancaster\(AppCopy.walksSeparator)Jan 31, 2027")
+        // #251 PR B: region 2's place reads "Los Angeles County" (both areas counted).
+        #expect(AppCopy.sharedWalkPlacedDates(form.walk) == "Los Angeles County\(AppCopy.walksSeparator)Jan 31, 2027")
         #expect(RecapOffer.lastFinishedMonth(now: Self.pacificDate(2027, 2, 1, 2), in: Self.pacific)
             == RecapMonth(year: 2026, month: 12))
         viewModel.yourWalksDidClose()
@@ -203,10 +204,11 @@ struct RegionWalksTests {
             firstDay: WalkedDayKey(value: 20261103), lastDay: WalkedDayKey(value: 20261109), blockIDs: [1, 2],
             meters: 400, newCount: 1, isEstimate: false
         )
-        #expect(AppCopy.sharedWalkText(lancaster).text == "2 blocks, 1 new, 0.2 miles. Lancaster, Nov 3\u{2013}9, 2026.")
+        // #251 PR B: region 2's place reads "Los Angeles County" (both areas counted).
+        #expect(AppCopy.sharedWalkText(lancaster).text == "2 blocks, 1 new, 0.2 miles. Los Angeles County, Nov 3\u{2013}9, 2026.")
         #expect(AppCopy.sharedWalkText(newYork).text == "2 blocks, 1 new, 0.2 miles. Nov 3\u{2013}9, 2026.")
-        #expect(AppCopy.sharedWalkLinkTitle(lancaster).text == "Walk, Lancaster, Nov 3\u{2013}9, 2026")
-        #expect(AppCopy.sharedWalkPictureValue(lancaster).text.hasPrefix("Lancaster, November 3 to November 9, 2026"))
+        #expect(AppCopy.sharedWalkLinkTitle(lancaster).text == "Walk, Los Angeles County, Nov 3\u{2013}9, 2026")
+        #expect(AppCopy.sharedWalkPictureValue(lancaster).text.hasPrefix("Los Angeles County, November 3 to November 9, 2026"))
         #expect(AppCopy.sharedWalkPlacedDates(newYork) == "Nov 3\u{2013}9, 2026")
         let copies = [
             AppCopy.sharedWalkText(lancaster), AppCopy.sharedWalkPictureValue(lancaster),
