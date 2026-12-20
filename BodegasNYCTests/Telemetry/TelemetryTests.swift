@@ -130,9 +130,43 @@ struct TelemetryTests {
         telemetry.record(ASAuthorizationError(.canceled), context: "test")
         #expect(sink.reports.isEmpty)
 
-        telemetry.record(URLError(.notConnectedToInternet), context: "list.fetch")
+        telemetry.record(URLError(.badServerResponse), context: "list.fetch")
         #expect(sink.reports == [
-            TelemetryErrorReport(context: "list.fetch", errorType: "Foundation.URLError", code: "-1009")
+            TelemetryErrorReport(context: "list.fetch", errorType: "Foundation.URLError", code: "-1011")
+        ])
+    }
+
+    /// protects=the five `URLError` codes that mean the phone had no usable
+    /// connection (-1009, -1005, -1020, -1018, -1019) reach no sink, thrown
+    /// as `URLError` or handed over as an `NSError` in `NSURLErrorDomain`
+    /// (#275 AC 1), while `timedOut` and `cannotConnectToHost`, which can
+    /// mean the server is at fault, still reach it with their codes, in
+    /// either form (AC 2); fails_when=an offline code is recorded in either
+    /// form, a server-side code is dropped or loses its code, or a listed
+    /// case no longer has the issue's raw value; no_claim=which codes a real
+    /// outage produces on device, and the other server-side codes
+    /// (`cannotFindHost`, `dnsLookupFailed`, ...), which report like any
+    /// `URLError` because the filter does not list them.
+    @Test func offlineFailuresAreDropped() {
+        let offline: [URLError.Code] = [
+            .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff, .callIsActive
+        ]
+        #expect(offline.map(\.rawValue) == [-1009, -1005, -1020, -1018, -1019])
+
+        let (telemetry, sink) = makeRecordingTelemetry()
+        for code in offline {
+            telemetry.record(URLError(code), context: "search.fetch")
+            telemetry.record(NSError(domain: NSURLErrorDomain, code: code.rawValue), context: "search.fetch")
+        }
+        #expect(sink.reports.isEmpty)
+
+        telemetry.record(URLError(.timedOut), context: "search.fetch")
+        telemetry.record(URLError(.cannotConnectToHost), context: "map.fetch")
+        telemetry.record(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut), context: "detail.load")
+        #expect(sink.reports == [
+            TelemetryErrorReport(context: "search.fetch", errorType: "Foundation.URLError", code: "-1001"),
+            TelemetryErrorReport(context: "map.fetch", errorType: "Foundation.URLError", code: "-1004"),
+            TelemetryErrorReport(context: "detail.load", errorType: "Foundation.URLError", code: "-1001")
         ])
     }
 
