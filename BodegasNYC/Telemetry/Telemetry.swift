@@ -77,8 +77,9 @@ final class Telemetry {
         for sink in sinks { sink.capture(event) }
     }
 
-    /// A handled error at one of the catch sites (D4). Cancellations are
-    /// dropped; everything else reaches the sinks as a sanitized report.
+    /// A handled error at one of the catch sites (D4). Cancellations and
+    /// offline failures are dropped; everything else reaches the sinks as a
+    /// sanitized report.
     func record(_ error: any Error, context: String) {
         guard isEnabled, let report = Self.report(for: error, context: context) else { return }
         for sink in sinks { sink.record(report) }
@@ -123,9 +124,10 @@ final class Telemetry {
 
     // MARK: Error reports (eng E5)
 
-    /// `nil` for a cancellation, which is the user's doing, not a fault.
+    /// `nil` for a cancellation, which is the user's doing, and for a phone
+    /// with no usable connection (#275): neither is a fault to fix.
     static func report(for error: any Error, context: String) -> TelemetryErrorReport? {
-        guard !isCancellation(error) else { return nil }
+        guard !isCancellation(error), !isOffline(error) else { return nil }
         return TelemetryErrorReport(
             context: context,
             errorType: typeName(of: error),
@@ -145,6 +147,25 @@ final class Telemetry {
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
         if let authorizationError = error as? ASAuthorizationError, authorizationError.code == .canceled { return true }
         return false
+    }
+
+    /// The `URLError` codes that mean the phone itself had no usable
+    /// connection (#275). Codes that can point at the server or its setup
+    /// (`timedOut`, `cannotFindHost`, `cannotConnectToHost`, ...) are not
+    /// here, so they keep reporting.
+    private static let offlineCodes: Set<URLError.Code> = [
+        .notConnectedToInternet,
+        .networkConnectionLost,
+        .dataNotAllowed,
+        .internationalRoamingOff,
+        .callIsActive
+    ]
+
+    /// Also true for an `NSError` in `NSURLErrorDomain`, which is how
+    /// URLSession hands these over: it bridges to `URLError`.
+    static func isOffline(_ error: any Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        return offlineCodes.contains(urlError.code)
     }
 
     /// A machine code only: PostgREST's SQLSTATE, Auth's error code, a
