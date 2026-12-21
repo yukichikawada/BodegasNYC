@@ -127,19 +127,21 @@ struct DrivingMatcherTests {
         #expect(!Self.credited(street.driven.masks).contains(D.frontageFreeway))
     }
 
-    /// protects=eng A5: a drive along two street blocks that cross I-5 at a node, at 15 m/s, credits both
-    /// street blocks and not the freeway (a tenth or two at most); a drive along the freeway block at 29 m/s
-    /// credits the freeway and neither street block; fails_when=a crossing credits the other road;
-    /// no_claim=a node crossing in the file, not a grade-separated one drawn apart.
+    /// protects=eng A5 and #278 AC 4: a drive along two street blocks that cross I-5 at a node, at 15 m/s,
+    /// credits both street blocks and no tenth of the freeway (before #278's direction check it set a tenth or
+    /// two there); a drive along the freeway block at 29 m/s credits the freeway and no tenth of either street
+    /// block; fails_when=a crossing sets any tenth of the road crossed; no_claim=a node crossing in the file,
+    /// not a grade-separated one drawn apart (TIGER joins crossing roads at nodes; `DrivingDirectionTests` has
+    /// I-405 across I-110).
     @Test func aStreetCrossingAFreewayCreditsOnlyTheRoadDriven() throws {
         let grid = try Self.countyGrid()
         let across = Self.match(Self.drive(D.crossingStreet, grid, speed: 15, interval: 2), grid)
         #expect(Self.credited(across.driven.masks).isSuperset(of: D.crossingStreet))
-        #expect(!Self.credited(across.driven.masks).contains(D.crossedFreeway))
-        print("A5: the crossing street set \(BlockMatcher.bins(of: across.driven.masks[D.crossedFreeway] ?? 0).count) tenths of I-5")
+        #expect(across.driven.masks[D.crossedFreeway] == nil,
+                "tenths of I-5: \(BlockMatcher.bins(of: across.driven.masks[D.crossedFreeway] ?? 0))")
         let along = Self.match(Self.drive([D.crossedFreeway], grid, speed: 29, interval: 45.0 / 29), grid)
         #expect(Self.credited(along.driven.masks).contains(D.crossedFreeway))
-        #expect(Self.credited(along.driven.masks).isDisjoint(with: D.crossingStreet))
+        #expect(D.crossingStreet.allSatisfy { along.driven.masks[$0] == nil })
     }
 
     /// protects=#251 AC 8: the street drive with a 40 s hole (600 m with no fix) credits nothing across the
