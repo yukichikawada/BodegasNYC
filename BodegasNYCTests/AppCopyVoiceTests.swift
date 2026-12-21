@@ -535,7 +535,7 @@ struct AppCopyVoiceTests {
             (.showOnMapAction, .label, "Show on Map"),
             (.detailMapLabel, .label, "Map"),
             (.detailMapHint, .body, "Shows this bodega on the map."),
-            (.directionsHint, .body, "Opens walking directions in Apple Maps."),
+            (.directionsHint, .body, "Opens walking directions."),
             (.mapsDidNotOpenBody, .body, "Maps didn't open.")
         ]
         for (copy, kind, text) in table {
