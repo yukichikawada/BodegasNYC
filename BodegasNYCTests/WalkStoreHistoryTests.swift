@@ -72,9 +72,10 @@ struct WalkStoreHistoryTests {
         try ModelContext(container).fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())
     }
 
-    /// Matched walks in region 1 (the corner grid) from a real pass, plus a
-    /// row of each legacy model, saved over several transactions.
-    private static func seedMatchedStore(_ container: ModelContainer) async throws {
+    /// Matched walks in region 1 (the corner grid) from a real pass, saved
+    /// over several transactions; with `legacyRows`, a row of each legacy
+    /// model too (a later pass would copy those into the region tables).
+    private static func seedMatchedStore(_ container: ModelContainer, legacyRows: Bool) async throws {
         try F.seed(F.walk(from: (0, 0), to: (100, 0)), in: ModelContext(container))
         try F.seed(F.walk(from: (0, 80), to: (100, 80), startTime: 86_400), in: ModelContext(container))
         let actor = R.shippedActor(container, loader: R.countingLoader())
@@ -82,6 +83,7 @@ struct WalkStoreHistoryTests {
             Issue.record("the seeding pass did not save")
             return
         }
+        guard legacyRows else { return }
         let context = ModelContext(container)
         context.insert(WalkedBlock(physicalID: 100, mask: 0x3FF))
         context.insert(WalkedDayBlock(day: WalkedDayKey(value: 20_270_115), physicalID: 100, mask: 0x3FF))
@@ -98,7 +100,7 @@ struct WalkStoreHistoryTests {
     @Test func aTrimDeletesHistoryOlderThanTheWindowAndNoRows() async throws {
         let disk = try DiskStore()
         let container = try disk.open()
-        try await Self.seedMatchedStore(container)
+        try await Self.seedMatchedStore(container, legacyRows: true)
         let older = try Self.history(container).count
         #expect(older >= 4, "the seeds, the pass and the legacy rows each saved")
         try await Task.sleep(for: .milliseconds(50))
@@ -123,7 +125,7 @@ struct WalkStoreHistoryTests {
 
     /// protects=#274's safety: a store with history keeps tracking after a trim of all of it, so it is never
     /// forced read-only (Core Data's rule for a store with history opened without tracking); reopened as the
-    /// next launch opens it, it saves a new fix, a pass matches it, and every earlier row is still there;
+    /// next launch opens it, it saves a new walk, a pass matches it, and no earlier row or tenth is lost;
     /// fails_when=the reopened store refuses the save, loses a row, or the new fix stays unmatched;
     /// no_claim=a device's file system, or the owner's real store (the opt-in real-store test).
     @Test func aTrimmedStoreReopensWritable() async throws {
@@ -131,7 +133,7 @@ struct WalkStoreHistoryTests {
         var before: Rows
         do {
             let container = try disk.open()
-            try await Self.seedMatchedStore(container)
+            try await Self.seedMatchedStore(container, legacyRows: false)
             before = try Rows(container)
             let actor = R.shippedActor(container, loader: R.countingLoader())
             await actor.trimHistoryIfDue(now: Date().addingTimeInterval(WalkStoreHistory.window + 60))?.value
@@ -152,16 +154,26 @@ struct WalkStoreHistoryTests {
         #expect(points.count == before.tables["WalkedPoint"]!.count + late.count)
         #expect(points.filter { !$0.isMatched }.isEmpty)
         #expect(try Self.history(reopened).isEmpty == false, "history is still tracked")
-        // Block 201 and the third day are new; nothing earlier changed.
+        // The third day's rows are new and block 201 gains tenths; nothing earlier is lost.
         let after = try Rows(reopened)
-        for table in ["WalkedPoint", "RegionBlock", "RegionDayBlock", "RegionDay"] {
+        for table in ["WalkedPoint", "RegionDayBlock", "RegionDay"] {
             #expect(Set(before.tables[table]!).isSubset(of: Set(after.tables[table]!)), "\(table)")
         }
-        for table in ["WalkedBlock", "WalkedDayBlock", "WalkedDay", "WalkedMatchState"] {
-            #expect(after.tables[table] == before.tables[table], "\(table)")
-        }
-        #expect(after.tables["RegionBlock"]!.count == before.tables["RegionBlock"]!.count + 1, "block 201")
         #expect(after.tables["RegionDay"]!.count == before.tables["RegionDay"]!.count + 1, "the third day")
+        let (old, new) = (Self.masks(before), Self.masks(after))
+        let keepsTenths = old.allSatisfy { id, mask in (new[id] ?? 0) & mask == mask }
+        #expect(keepsTenths, "every block keeps its tenths")
+        #expect(new[201] != old[201], "the late walk adds tenths to block 201")
+    }
+
+    /// Region 1's walking masks by block id, from `RegionBlock` rows.
+    private static func masks(_ rows: Rows) -> [Int: Int] {
+        var masks: [Int: Int] = [:]
+        for row in rows.tables["RegionBlock"] ?? [] {
+            let fields = row.split(separator: " ").compactMap { Int($0) }
+            if fields[0] == 1, fields[1] == 0 { masks[fields[2]] = fields[3] }
+        }
+        return masks
     }
 
     /// protects=#274's schedule: the first foreground pass of a launch (`catchUp(showing:)`) queues a trim,
