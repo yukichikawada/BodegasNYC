@@ -142,7 +142,17 @@ final class Telemetry {
         return String(reflecting: type(of: error))
     }
 
+    /// The error a wrapper kept from the call it caught it on (#276): the
+    /// URLSession or session-refresh error inside
+    /// `AccountService.Error.transport`. The filters and `code(of:)` judge
+    /// it as if it had been thrown bare; the report keeps the wrapper's type.
+    static func underlyingError(of error: any Error) -> (any Error)? {
+        if case .transport(let underlying)? = error as? AccountService.Error { return underlying }
+        return nil
+    }
+
     static func isCancellation(_ error: any Error) -> Bool {
+        if let underlying = underlyingError(of: error) { return isCancellation(underlying) }
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
         if let authorizationError = error as? ASAuthorizationError, authorizationError.code == .canceled { return true }
@@ -162,14 +172,17 @@ final class Telemetry {
     ]
 
     /// Also true for an `NSError` in `NSURLErrorDomain`, which is how
-    /// URLSession hands these over: it bridges to `URLError`.
+    /// URLSession hands these over: it bridges to `URLError`. And for one
+    /// kept inside a wrapper (`underlyingError(of:)`, #276).
     static func isOffline(_ error: any Error) -> Bool {
+        if let underlying = underlyingError(of: error) { return isOffline(underlying) }
         guard let urlError = error as? URLError else { return false }
         return offlineCodes.contains(urlError.code)
     }
 
     /// A machine code only: PostgREST's SQLSTATE, Auth's error code, a
-    /// `URLError` code, or the delete-account function's code or status.
+    /// `URLError` code, or the delete-account function's code or status
+    /// (or, for its transport failure, the kept error's code, #276).
     /// Never a message, for any error type.
     static func code(of error: any Error) -> String? {
         switch error {
@@ -177,7 +190,11 @@ final class Telemetry {
         case let error as AuthError: error.errorCode.rawValue
         case let error as URLError: String(error.code.rawValue)
         case let error as AccountService.Error:
-            if case .server(let status, let code, _) = error { code ?? String(status) } else { nil }
+            switch error {
+            case .server(let status, let code, _): code ?? String(status)
+            case .transport(let underlying): underlying.flatMap(code(of:))
+            case .notSignedIn: nil
+            }
         default: nil
         }
     }

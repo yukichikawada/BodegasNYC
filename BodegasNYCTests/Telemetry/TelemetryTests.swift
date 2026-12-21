@@ -10,6 +10,7 @@
 //  starting the SDK.
 //
 
+import Auth
 import AuthenticationServices
 import Foundation
 import PostgREST
@@ -167,6 +168,45 @@ struct TelemetryTests {
             TelemetryErrorReport(context: "search.fetch", errorType: "Foundation.URLError", code: "-1001"),
             TelemetryErrorReport(context: "map.fetch", errorType: "Foundation.URLError", code: "-1004"),
             TelemetryErrorReport(context: "detail.load", errorType: "Foundation.URLError", code: "-1001")
+        ])
+    }
+
+    /// protects=#276: `AccountService.Error.transport` is judged by the
+    /// error it kept: an offline `URLError` inside it (as `URLError` or as
+    /// URLSession's `NSError`) and a cancel inside it reach no sink, while a
+    /// server-side `URLError`, a refused session refresh (`AuthError`) or a
+    /// non-HTTP answer (`nil`) still reach it, typed `AccountService.Error`,
+    /// with the kept error's code or none; fails_when=a wrapped offline
+    /// failure is recorded, a wrapped server-side one is dropped, the report
+    /// is retyped as the inner error, or the inner code is lost;
+    /// no_claim=what the delete-account call throws (AccountServiceTests).
+    @Test func accountTransportFailuresAreJudgedByTheErrorTheyKept() throws {
+        let (telemetry, sink) = makeRecordingTelemetry()
+        telemetry.record(AccountService.Error.transport(URLError(.notConnectedToInternet)), context: "account.delete")
+        telemetry.record(
+            AccountService.Error.transport(NSError(domain: NSURLErrorDomain, code: NSURLErrorDataNotAllowed)),
+            context: "account.delete"
+        )
+        telemetry.record(AccountService.Error.transport(URLError(.cancelled)), context: "account.delete")
+        #expect(sink.reports.isEmpty)
+
+        let refused = AuthError.api(
+            message: "Invalid Refresh Token",
+            errorCode: .refreshTokenNotFound,
+            underlyingData: Data(),
+            underlyingResponse: try #require(HTTPURLResponse(
+                url: URL(string: "https://example.supabase.co/auth/v1/token")!,
+                statusCode: 400, httpVersion: nil, headerFields: nil
+            ))
+        )
+        telemetry.record(AccountService.Error.transport(URLError(.timedOut)), context: "account.delete")
+        telemetry.record(AccountService.Error.transport(refused), context: "account.delete")
+        telemetry.record(AccountService.Error.transport(nil), context: "account.delete")
+        let type = "BodegasNYC.AccountService.Error"
+        #expect(sink.reports == [
+            TelemetryErrorReport(context: "account.delete", errorType: type, code: "-1001"),
+            TelemetryErrorReport(context: "account.delete", errorType: type, code: "refresh_token_not_found"),
+            TelemetryErrorReport(context: "account.delete", errorType: type, code: nil)
         ])
     }
 

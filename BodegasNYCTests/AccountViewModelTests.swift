@@ -22,6 +22,8 @@ private struct AccountTestHarness {
     let sessionStore: SessionStore
     /// Every request to the function, in order.
     let deleteRequests: Captured<[URLRequest]>
+    /// What the view model's `Telemetry` sent, with sharing on.
+    let sink: RecordingSink
 }
 
 extension NetworkingTests {
@@ -45,10 +47,12 @@ struct AccountViewModelTests {
             fetch: { try await urlSession.data(for: $0) }
         )
         let sessionStore = SessionStore(auth: auth)
+        let (telemetry, sink) = makeRecordingTelemetry()
         return AccountTestHarness(
-            viewModel: AccountViewModel(accountService: service, sessionStore: sessionStore),
+            viewModel: AccountViewModel(accountService: service, sessionStore: sessionStore, telemetry: telemetry),
             sessionStore: sessionStore,
-            deleteRequests: Captured([])
+            deleteRequests: Captured([]),
+            sink: sink
         )
     }
 
@@ -188,12 +192,59 @@ struct AccountViewModelTests {
             (.server(status: 401, code: nil, message: nil), .signInAgain),
             (.server(status: 404, code: nil, message: nil), .notDeleted),
             (.server(status: 500, code: nil, message: nil), .unreachable),
-            (.transport("offline"), .unreachable),
+            (.transport(URLError(.notConnectedToInternet)), .unreachable),
+            (.transport(URLError(.timedOut)), .unreachable),
+            (.transport(nil), .unreachable),
             (.notSignedIn, .signInAgain)
         ]
         for (error, expected) in table {
             #expect(AccountViewModel.failureMessage(for: error) == expected, "\(error)")
         }
+    }
+
+    /// protects=#276: deleting with no signal (a `URLError` offline code
+    /// from URLSession) fails with the unreachable line, keeps the session
+    /// and sends no error report; a transport failure that can point at the
+    /// server (`timedOut`) fails the same way for the user but still
+    /// reports, typed `AccountService.Error` with the `URLError` code, and a
+    /// server answer still reports its own code;
+    /// fails_when=an offline delete reaches a sink, a timeout is dropped or
+    /// loses its code, or the user-facing line changes;
+    /// no_claim=which codes a real outage produces on device, and the
+    /// session-refresh leg (an unexpired session sends no refresh).
+    @Test func anOfflineDeleteSendsNoReport() async throws {
+        MockURLProtocol.reset()
+        let harness = try makeAccountTestHarness(apple: false)
+        let viewModel = harness.viewModel
+
+        for code: URLError.Code in [.notConnectedToInternet, .networkConnectionLost] {
+            MockURLProtocol.fail(with: URLError(code))
+            viewModel.confirmRequested()
+            viewModel.proceed()
+            await viewModel.waitForPendingDeleteForTesting()
+            #expect(viewModel.state == .failed(.unreachable), "\(code)")
+        }
+        #expect(harness.sink.reports.isEmpty)
+        #expect(harness.sessionStore.isSignedIn)
+
+        MockURLProtocol.fail(with: URLError(.timedOut))
+        viewModel.confirmRequested()
+        viewModel.proceed()
+        await viewModel.waitForPendingDeleteForTesting()
+        #expect(viewModel.state == .failed(.unreachable))
+
+        stubDelete(harness, status: 502, body: #"{"code":"delete_failed","message":"x"}"#)
+        viewModel.confirmRequested()
+        viewModel.proceed()
+        await viewModel.waitForPendingDeleteForTesting()
+        #expect(viewModel.state == .failed(.notDeleted))
+
+        #expect(harness.sink.reports == [
+            TelemetryErrorReport(context: "account.delete", errorType: "BodegasNYC.AccountService.Error", code: "-1001"),
+            TelemetryErrorReport(context: "account.delete", errorType: "BodegasNYC.AccountService.Error", code: "delete_failed")
+        ])
+        #expect(harness.sessionStore.isSignedIn)
+        MockURLProtocol.reset()
     }
 
     /// protects=eng D7: while the request is in flight, Cancel and Delete

@@ -120,11 +120,8 @@ struct AccountServiceTests {
         MockURLProtocol.reset() // empty queue: the stub fails the request with URLError(.unknown)
         let service = try makeTestAccountService()
 
-        await #expect {
+        await #expect(throws: AccountService.Error.transport(URLError(.unknown))) {
             try await service.deleteAccount(appleAuthorizationCode: nil)
-        } throws: { error in
-            if case .transport = error as? AccountService.Error { return true }
-            return false
         }
 
         let requestSent = Captured(false)
@@ -134,6 +131,51 @@ struct AccountServiceTests {
             try await signedOut.deleteAccount(appleAuthorizationCode: nil)
         }
         #expect(requestSent.get() == false)
+        MockURLProtocol.reset()
+    }
+
+    /// protects=#276: `.transport` keeps the error URLSession threw, so
+    /// `Telemetry` can see an offline phone's `URLError` code; an answer
+    /// that is not HTTP is `.transport(nil)`; two transport failures are
+    /// equal by their errors' domain and code;
+    /// fails_when=the `URLError` is flattened into a string or swapped for
+    /// another code, a non-HTTP answer throws something else, or equality
+    /// ignores the code or demands URLSession's `userInfo`;
+    /// no_claim=which codes a real outage produces on device.
+    @Test func aTransportFailureKeepsTheURLError() async throws {
+        MockURLProtocol.reset()
+        MockURLProtocol.fail(with: URLError(.notConnectedToInternet))
+        let service = try makeTestAccountService()
+
+        do throws(AccountService.Error) {
+            _ = try await service.deleteAccount(appleAuthorizationCode: nil)
+            Issue.record("expected a transport failure")
+        } catch {
+            guard case .transport(let underlying) = error else {
+                Issue.record("expected .transport, got \(error)")
+                return
+            }
+            #expect((underlying as? URLError)?.code == .notConnectedToInternet)
+        }
+
+        let notHTTP = AccountService(
+            auth: try makeTestAuthClient(session: makeTestSession()),
+            functionsURL: URL(string: "https://example.supabase.co/functions/v1")!,
+            anonKey: "test-anon-key",
+            fetch: { request in
+                (Data(), URLResponse(url: request.url!, mimeType: nil, expectedContentLength: 0, textEncodingName: nil))
+            }
+        )
+        await #expect(throws: AccountService.Error.transport(nil)) {
+            try await notHTTP.deleteAccount(appleAuthorizationCode: nil)
+        }
+
+        let offline = AccountService.Error.transport(URLError(.notConnectedToInternet))
+        #expect(offline == .transport(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)))
+        #expect(offline != .transport(URLError(.timedOut)))
+        #expect(offline != .transport(nil))
+        #expect(AccountService.Error.transport(nil) == .transport(nil))
+        #expect(offline != .notSignedIn)
         MockURLProtocol.reset()
     }
 }

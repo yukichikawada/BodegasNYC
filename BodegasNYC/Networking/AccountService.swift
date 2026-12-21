@@ -20,7 +20,7 @@ nonisolated struct AccountService: Sendable {
         case deletedCleanupPending
     }
 
-    enum Error: Swift.Error, Equatable, Sendable {
+    nonisolated enum Error: Swift.Error, Equatable, Sendable {
         /// No session to send: the user is not signed in on this device.
         case notSignedIn
         /// The function answered something other than 204/202. `code` is the
@@ -28,8 +28,33 @@ nonisolated struct AccountService: Sendable {
         /// `code` first and fall back to `status`.
         case server(status: Int, code: String?, message: String?)
         /// The request never got an HTTP answer (or the session refresh
-        /// failed on the way). The description is for logs only.
-        case transport(String)
+        /// failed on the way). The error is the one caught, as thrown
+        /// (URLSession's `URLError`, or the refresh's), so `Telemetry` can
+        /// drop an offline phone and report the code (#276); `nil` when an
+        /// answer came back that was not HTTP.
+        case transport((any Swift.Error)?)
+
+        /// Two transport failures are equal when their errors have the same
+        /// domain and code: a `URLError` from URLSession carries `userInfo`
+        /// (the failing URL) that a test's own `URLError(code)` does not.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs, rhs) {
+            case (.notSignedIn, .notSignedIn):
+                true
+            case let (.server(lhsStatus, lhsCode, lhsMessage), .server(rhsStatus, rhsCode, rhsMessage)):
+                lhsStatus == rhsStatus && lhsCode == rhsCode && lhsMessage == rhsMessage
+            case let (.transport(lhsError), .transport(rhsError)):
+                sameFailure(lhsError, rhsError)
+            case (.notSignedIn, _), (.server, _), (.transport, _):
+                false
+            }
+        }
+
+        private static func sameFailure(_ lhs: (any Swift.Error)?, _ rhs: (any Swift.Error)?) -> Bool {
+            guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+            let (lhsError, rhsError) = (lhs as NSError, rhs as NSError)
+            return lhsError.domain == rhsError.domain && lhsError.code == rhsError.code
+        }
     }
 
     private let auth: AuthClient
@@ -55,7 +80,7 @@ nonisolated struct AccountService: Sendable {
         } catch AuthError.sessionMissing {
             throw .notSignedIn
         } catch {
-            throw .transport(String(describing: error))
+            throw .transport(error)
         }
 
         var request = URLRequest(url: deleteAccountURL)
@@ -69,7 +94,7 @@ nonisolated struct AccountService: Sendable {
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
-            throw .transport(String(describing: error))
+            throw .transport(error)
         }
 
         let data: Data
@@ -77,10 +102,10 @@ nonisolated struct AccountService: Sendable {
         do {
             (data, response) = try await fetch(request)
         } catch {
-            throw .transport(String(describing: error))
+            throw .transport(error)
         }
         guard let http = response as? HTTPURLResponse else {
-            throw .transport("not an HTTP response")
+            throw .transport(nil)
         }
         switch http.statusCode {
         case 204:
