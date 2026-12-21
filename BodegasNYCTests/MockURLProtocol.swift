@@ -14,6 +14,8 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         var body: Data
         var onRequest: (@Sendable (URLRequest) -> Void)?
         var gate: StubGate?
+        /// Fail the request with this instead of answering it.
+        var error: URLError?
     }
 
     private static let lock = NSLock()
@@ -32,6 +34,21 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         lock.withLock {
             stubs.append(Stub(
                 statusCode: statusCode, headers: headers, body: body, onRequest: onRequest, gate: gate
+            ))
+        }
+    }
+
+    /// Queues a failure in place of an answer: the request gets no
+    /// response and URLSession throws `error`, as it does for a phone with
+    /// no signal (#276). The status, headers and body are never sent.
+    static func fail(
+        with error: URLError,
+        gate: StubGate? = nil,
+        onRequest: (@Sendable (URLRequest) -> Void)? = nil
+    ) {
+        lock.withLock {
+            stubs.append(Stub(
+                statusCode: 0, headers: [:], body: Data(), onRequest: onRequest, gate: gate, error: error
             ))
         }
     }
@@ -87,6 +104,10 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private func respond(with stub: Stub) {
+        if let error = stub.error {
+            client?.urlProtocol(self, didFailWithError: error)
+            return
+        }
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://example.supabase.co")!,
             statusCode: stub.statusCode,
