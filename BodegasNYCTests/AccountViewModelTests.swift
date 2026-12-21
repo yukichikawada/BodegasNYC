@@ -239,9 +239,10 @@ struct AccountViewModelTests {
         await viewModel.waitForPendingDeleteForTesting()
         #expect(viewModel.state == .failed(.notDeleted))
 
+        let errorType = "BodegasNYC.AccountService.Error"
         #expect(harness.sink.reports == [
-            TelemetryErrorReport(context: "account.delete", errorType: "BodegasNYC.AccountService.Error", code: "-1001"),
-            TelemetryErrorReport(context: "account.delete", errorType: "BodegasNYC.AccountService.Error", code: "delete_failed")
+            TelemetryErrorReport(context: "account.delete", errorType: errorType, code: "-1001"),
+            TelemetryErrorReport(context: "account.delete", errorType: errorType, code: "delete_failed")
         ])
         #expect(harness.sessionStore.isSignedIn)
         MockURLProtocol.reset()
