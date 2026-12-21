@@ -11,7 +11,8 @@ extension BlockMatchingActor {
     /// The trim is one queued job per batch. A job queued while a batch runs
     /// (a pass, a history read) runs before the next batch, and the actor's
     /// unqueued calls (`areaMask`) run between batches, so either waits for
-    /// one batch at most, never the whole trim. The cutoff is fixed here: a
+    /// one batch at most (`WalkStoreHistory` says how large), never the
+    /// whole trim. The cutoff is fixed here: a
     /// pass in between saves newer history, which this trim keeps. Returns
     /// the trim, or `nil` when none was due (tests await it).
     @discardableResult
@@ -27,37 +28,39 @@ extension BlockMatchingActor {
 
     /// Batches until none is left, one failed, or `maxBatches` ran (a
     /// guard: every batch deletes at least one transaction while any is
-    /// left). What is left waits for the next trim.
+    /// left; a million one-fix transactions take about 31,500). What is
+    /// left waits for the next trim.
     private func trimHistory(
         before cutoff: Date,
         batches: WalkStoreHistory.BatchSize
     ) async -> WalkStoreHistory.TrimRun {
-        let maxBatches = 10_000
+        let maxBatches = 100_000
         var size = batches
         var run = WalkStoreHistory.TrimRun()
         while run.batches < maxBatches {
             let limit = size.limit
-            let (more, elapsed) = await enqueue { $0.trimBatch(before: cutoff, limit: limit) }
+            let (next, elapsed) = await enqueue { $0.trimBatch(before: cutoff, limit: limit) }
             run.batches += 1
             run.longest = max(run.longest, elapsed)
             run.total += elapsed
-            guard more else { break }
-            size.adapt(to: elapsed)
+            guard let next else { break }
+            size.adapt(to: elapsed, nextChanges: next)
         }
         return run
     }
 
-    /// One batch, timed: whether some history before `cutoff` is left (a
-    /// failure is logged and ends the trim), and how long it held the actor.
-    private func trimBatch(before cutoff: Date, limit: Int) -> (more: Bool, elapsed: Duration) {
+    /// One batch, timed: the next transaction's change count while history
+    /// before `cutoff` is left, else nil (a failure is logged and ends the
+    /// trim), and how long it held the actor.
+    private func trimBatch(before cutoff: Date, limit: Int) -> (next: Int?, elapsed: Duration) {
         let clock = ContinuousClock()
         let began = clock.now
         do {
-            let more = try WalkStoreHistory.trimBatch(in: container, before: cutoff, limit: limit)
-            return (more, clock.now - began)
+            let next = try WalkStoreHistory.trimBatch(in: container, before: cutoff, limit: limit)
+            return (next, clock.now - began)
         } catch {
             WalkRecorder.logger.error("history trim: \(error.localizedDescription, privacy: .public)")
-            return (false, clock.now - began)
+            return (nil, clock.now - began)
         }
     }
 }

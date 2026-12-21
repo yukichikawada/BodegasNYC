@@ -68,7 +68,7 @@ struct WalkStoreHistoryTests {
         }
     }
 
-    private static func history(_ container: ModelContainer) throws -> [DefaultHistoryTransaction] {
+    static func history(_ container: ModelContainer) throws -> [DefaultHistoryTransaction] {
         try ModelContext(container).fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())
     }
 
@@ -176,91 +176,26 @@ struct WalkStoreHistoryTests {
         return masks
     }
 
-    /// `count` fixes, one a save: a transaction each, as the recorder makes.
-    private static func saveSingleFixes(_ count: Int, in container: ModelContainer, from start: TimeInterval) throws {
-        let context = ModelContext(container)
-        for index in 0 ..< count {
-            let recordedAt = F.baseDate.addingTimeInterval(start + Double(index) * 10)
-            context.insert(WalkedPoint(latitude: 40.751, longitude: -73.99, recordedAt: recordedAt))
-            try context.save()
-        }
-    }
-
-    /// Transactions recorded before `cutoff` (from any actor).
-    nonisolated private static func historyCount(_ container: ModelContainer, before cutoff: Date) throws -> Int {
-        try ModelContext(container).fetchHistory(
-            HistoryDescriptor<DefaultHistoryTransaction>(predicate: #Predicate { $0.timestamp < cutoff })
-        ).count
-    }
-
-    /// protects=#274 QA: a trim runs in batches (here two transactions each) until no transaction before its
-    /// cutoff is left, then stops, keeps the later ones and leaves every row as it was; fails_when=a batch
-    /// deletes past its limit, the loop stops with old history left or never stops; no_claim=the batch size
-    /// on a real history (`BatchSize` adapts it by time; the scale test measures it).
-    @Test(.timeLimit(.minutes(1))) func aTrimDeletesInBatchesUntilNoneIsLeft() async throws {
-        let disk = try DiskStore()
-        let container = try disk.open()
-        try Self.saveSingleFixes(13, in: container, from: 0)
-        try await Task.sleep(for: .milliseconds(50))
-        let cutoff = Date()
-        try await Task.sleep(for: .milliseconds(50))
-        try Self.saveSingleFixes(2, in: container, from: 1_000)
-        let rows = try Rows(container)
-        #expect(try Self.historyCount(container, before: cutoff) == 13)
-
-        let actor = R.shippedActor(container, loader: R.countingLoader())
-        let fixed = WalkStoreHistory.BatchSize(limit: 2, range: 2 ... 2)
-        let now = cutoff.addingTimeInterval(WalkStoreHistory.window)
-        let trim = try #require(await actor.trimHistoryIfDue(now: now, batches: fixed))
-        let run = await trim.value
-
-        #expect(run.batches == 7, "13 transactions, two a batch")
-        #expect(try Self.historyCount(container, before: cutoff) == 0)
-        #expect(try Self.history(container).count == 2, "the later saves are kept")
-        #expect(try Rows(container) == rows)
-    }
-
-    /// protects=#274 QA: the trim is one queued job per batch, so a job queued while it runs (a pass, a
-    /// history read) runs before its last batch, not after the whole trim; fails_when=the trim runs as one
-    /// job, or its batches jump the queue; no_claim=how long a batch holds the store's write lock against
-    /// the main context's saves (the scale test).
-    @Test(.timeLimit(.minutes(1))) func aJobQueuedDuringATrimRunsBeforeItsLastBatch() async throws {
-        let disk = try DiskStore()
-        let container = try disk.open()
-        try Self.saveSingleFixes(30, in: container, from: 0)
-        try await Task.sleep(for: .milliseconds(50))
-        let cutoff = Date()
-
-        let actor = R.shippedActor(container, loader: R.countingLoader())
-        let one = WalkStoreHistory.BatchSize(limit: 1, range: 1 ... 1)
-        let now = cutoff.addingTimeInterval(WalkStoreHistory.window)
-        let trim = try #require(await actor.trimHistoryIfDue(now: now, batches: one))
-        let leftWhenQueued = await actor.enqueue { actor in
-            (try? Self.historyCount(actor.container, before: cutoff)) ?? -1
-        }
-        let run = await trim.value
-
-        #expect(leftWhenQueued > 0, "the queued job ran with batches still to come")
-        #expect(run.batches == 30)
-        #expect(try Self.historyCount(container, before: cutoff) == 0)
-    }
-
-    /// protects=#274 QA: a batch's size adapts to its time, so neither a history of one-change transactions
-    /// (the recorder's) nor one of large ones (a rebuild's pages) makes a long batch: halved over the
-    /// target, doubled under half of it, within its range; fails_when=the size moves the wrong way or leaves
-    /// its range; no_claim=the times themselves (the scale test).
-    @Test func aBatchSizeAdaptsToItsTime() {
+    /// protects=#274 QA: a batch's size adapts to its time and to the next transaction's size: halved over
+    /// the target, doubled under half of it, within its range, then cut to the change budget at the next
+    /// transaction's size; fails_when=the size moves the wrong way, leaves its range, or ignores the next
+    /// transaction; no_claim=the times themselves (the scale test).
+    @Test func aBatchSizeAdaptsToItsTimeAndTheNextTransaction() {
         var size = WalkStoreHistory.BatchSize()
         let start = size.limit
-        size.adapt(to: .milliseconds(10))
+        size.adapt(to: .milliseconds(10), nextChanges: 1)
         #expect(size.limit == start * 2)
-        size.adapt(to: .milliseconds(70))
+        size.adapt(to: .milliseconds(70), nextChanges: 1)
         #expect(size.limit == start * 2, "between half the target and the target: kept")
-        size.adapt(to: .milliseconds(300))
+        size.adapt(to: .milliseconds(300), nextChanges: 1)
         #expect(size.limit == start)
-        for _ in 0 ..< 20 { size.adapt(to: .milliseconds(1)) }
+        for _ in 0 ..< 20 { size.adapt(to: .milliseconds(1), nextChanges: 1) }
         #expect(size.limit == size.range.upperBound)
-        for _ in 0 ..< 20 { size.adapt(to: .seconds(1)) }
+        size.adapt(to: .milliseconds(1), nextChanges: 5_000)
+        #expect(size.limit == size.changeBudget / 5_000, "a rebuild's page next: the budget's worth")
+        size.adapt(to: .milliseconds(1), nextChanges: 300_000)
+        #expect(size.limit == 1, "a transaction over the budget goes alone")
+        for _ in 0 ..< 20 { size.adapt(to: .seconds(1), nextChanges: 1) }
         #expect(size.limit == size.range.lowerBound)
     }
 
