@@ -25,12 +25,12 @@ nonisolated enum WalkStoreHistory {
     static let interval: TimeInterval = 86_400
 
     /// Transactions per batch. They hold from one change (a recorded fix)
-    /// to tens of thousands (a rebuild's page, an import), so the count
+    /// to thousands (a rebuild's page) or 100,000 (an import), so the count
     /// adapts to each batch's time: halved over `target`, doubled under
-    /// half of it. It starts small, so a rebuild's history never goes in
-    /// one batch.
+    /// half of it. It starts at one, so the first batch is never more than
+    /// the oldest transaction.
     struct BatchSize: Sendable {
-        var limit = 16
+        var limit = 1
         var range: ClosedRange<Int> = 1 ... 4_096
         var target: Duration = .milliseconds(100)
 
