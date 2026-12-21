@@ -2,16 +2,17 @@
 //  WalkStoreHistoryRealStoreTests.swift
 //  BodegasNYCTests
 //
-//  #274 on a copy of a real store: the trim the first foreground pass of a
+//  #274 on copies of real stores: the trim the first foreground pass of a
 //  launch queues (`BlockMatchingActor.trimHistoryIfDue`), its time, and the
 //  file before and after. Opt-in: set `TEST_RUNNER_BODEGAS_REAL_STORE` to
-//  the folder of a store copy (`default.store`, with its `-wal` and `-shm`)
-//  and `TEST_RUNNER_BODEGAS_REAL_STORE_OUT` to an empty folder outside the
-//  source. The source is only ever copied. The out folder gets `before` (an
-//  untouched copy), `control` (opened and closed, no trim), `trimmed` (opened,
-//  trimmed, closed) and `written` (`trimmed` reopened, six fixes saved and
-//  reopened again), and `report.txt`; compare their tables with sqlite3.
-//  Nothing from the store is printed but counts and sizes.
+//  the folder of a store copy (`default.store`, with its `-wal` and `-shm`),
+//  or several joined with ":", and `TEST_RUNNER_BODEGAS_REAL_STORE_OUT` to an
+//  empty folder outside them. A source is only ever copied. Each gets an out
+//  folder (`1-<name>`, ...) holding `before` (an untouched copy), `control`
+//  (opened and closed, no trim), `trimmed` (opened, trimmed, closed),
+//  `written` (`trimmed` reopened, 30 fixes saved one a save, reopened again)
+//  and `report.txt`; compare their tables with sqlite3. Nothing from a
+//  store is printed but counts and sizes.
 //
 //  protects=a store with months of history opens with the app's schema,
 //  trims, and reopens writable; fails_when=the trim throws, leaves history
@@ -32,15 +33,22 @@ final class WalkStoreHistoryRealStoreTests: XCTestCase {
         try ModelContainer(for: Schema(StreetsWalkedSchema.models), configurations: ModelConfiguration(url: url))
     }
 
-    func testTrimOnACopyOfARealStore() async throws {
+    func testTrimOnCopiesOfRealStores() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let sourcePath = environment["BODEGAS_REAL_STORE"],
+        guard let sources = environment["BODEGAS_REAL_STORE"],
               let outPath = environment["BODEGAS_REAL_STORE_OUT"] else {
             throw XCTSkip("set TEST_RUNNER_BODEGAS_REAL_STORE and TEST_RUNNER_BODEGAS_REAL_STORE_OUT to run")
         }
-        let source = URL(fileURLWithPath: sourcePath).appending(path: "default.store")
-        let out = URL(fileURLWithPath: outPath)
-        XCTAssertFalse(out.path.hasPrefix(URL(fileURLWithPath: sourcePath).path), "the out folder is not the source")
+        // Several stores: folders joined with ":", each to its own out folder.
+        for (index, sourcePath) in sources.split(separator: ":").map(String.init).enumerated() {
+            let folder = URL(fileURLWithPath: sourcePath)
+            let out = URL(fileURLWithPath: outPath).appending(path: "\(index + 1)-\(folder.lastPathComponent)")
+            XCTAssertFalse(out.path.hasPrefix(folder.path), "the out folder is not the source")
+            try await trimCopies(of: folder.appending(path: "default.store"), into: out)
+        }
+    }
+
+    private func trimCopies(of source: URL, into out: URL) async throws {
         func copy(_ name: String) throws -> URL {
             let url = out.appending(path: name).appending(path: "default.store")
             try StoreFileStats.copyStore(source, to: url)
@@ -77,23 +85,29 @@ final class WalkStoreHistoryRealStoreTests: XCTestCase {
         let afterTrim = StoreFileStats(trimmed, integrity: true)
         report.append("trimmed, closed: \(afterTrim)")
 
+        // The recorder's pattern, one fix a save on the main context: Core
+        // Data's post-save maintenance hands back free pages after each.
         let written = out.appending(path: "written").appending(path: "default.store")
         try StoreFileStats.copyStore(trimmed, to: written)
-        do {
-            let container = try Self.open(written)
-            let context = container.mainContext // the recorder's context
-            for index in 0 ..< 6 {
-                let recordedAt = now.addingTimeInterval(Double(index))
-                context.insert(WalkedPoint(latitude: 0, longitude: 0, recordedAt: recordedAt))
-                try context.save()
+        var saved = 0
+        for batch in [6, 24] {
+            do {
+                let container = try Self.open(written)
+                let context = container.mainContext
+                for _ in 0 ..< batch {
+                    saved += 1
+                    let recordedAt = now.addingTimeInterval(Double(saved))
+                    context.insert(WalkedPoint(latitude: 0, longitude: 0, recordedAt: recordedAt))
+                    try context.save()
+                }
             }
+            report.append("written, \(saved) single-fix saves, closed: \(StoreFileStats(written, integrity: true))")
         }
         do {
             let container = try Self.open(written)
             let count = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>())
-            XCTAssertEqual(count, afterTrim.fixes + 6, "every fix kept, and the six new ones saved")
+            XCTAssertEqual(count, afterTrim.fixes + saved, "every fix kept, and the new ones saved")
         }
-        report.append("written, six single-fix saves, reopened: \(StoreFileStats(written, integrity: true))")
 
         let text = report.joined(separator: "\n")
         print(text)
