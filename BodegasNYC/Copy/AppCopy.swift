@@ -223,7 +223,9 @@ nonisolated enum AppCopy: CaseIterable, Hashable, Sendable {
     case detailMapLabel
     case detailMapHint
     case directionsHint
-    /// Under the detail's action row when Apple Maps did not open (DS10).
+    /// Under the detail's action row when Directions opened nothing: Apple
+    /// Maps, the Google Maps app and Google Maps on the web all failed
+    /// (DS10, #279).
     case mapsDidNotOpenBody
 }
 
@@ -366,7 +368,7 @@ nonisolated extension AppCopy {
         case .showOnMapAction: CopyString(kind: .label, text: "Show on Map")
         case .detailMapLabel: CopyString(kind: .label, text: "Map")
         case .detailMapHint: CopyString(kind: .body, text: "Shows this bodega on the map.")
-        case .directionsHint: CopyString(kind: .body, text: "Opens walking directions in Apple Maps.")
+        case .directionsHint: CopyString(kind: .body, text: "Opens walking directions.")
         case .mapsDidNotOpenBody: CopyString(kind: .body, text: "Maps didn't open.")
         }
     }

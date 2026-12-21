@@ -118,9 +118,11 @@ struct BayAreaVoiceTests {
 
     /// Printed by `newYorkAndSouthernCaliforniaStringsAreUnchanged` on this branch at its first run
     /// (2026-12-06), whose diff against 8904cb1 changes no existing string literal (it only adds the six Bay
-    /// Area names and the Bay Area table).
+    /// Area names and the Bay Area table). Re-pinned for #279 (2026-12-20), whose only string change is
+    /// `directionsHint` dropping "in Apple Maps" now that Directions can open Google Maps (was
+    /// 0xE435_C9FD_4D6D_999E; same count).
     private static let pinnedCount = 279
-    private static let pinnedDigest: UInt64 = 0xE435_C9FD_4D6D_999E
+    private static let pinnedDigest: UInt64 = 0x30BF_BC3C_322B_2D64
 
     /// protects=design DS1 as amended by the owner (2026-12-06), DS1.2: the Bay Area's walked marks take the
     /// `walkedBay` asset (#1D4ED8 light, Los Angeles's blue; #E3E7EC dark, pale iron; #1E3A8A / #FFFFFF under

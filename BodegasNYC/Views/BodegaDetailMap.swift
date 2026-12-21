@@ -1,5 +1,6 @@
 import MapKit
 import SwiftUI
+import UIKit
 
 /// The detail's map group (#150, design DS3): the map preview, then the
 /// action row (Directions, Show on Map), then the "Maps didn't open." line
@@ -25,7 +26,7 @@ struct BodegaDetailMapSection: View {
             // (DS3, DS5). Default control size, like the page's other rows (DS11).
             DetailButtonRow {
                 Button(AppCopy.directionsAction.copy.text, systemImage: "arrow.triangle.turn.up.right.diamond") {
-                    directions.open(bodega)
+                    Task { await directions.open(bodega) }
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityHint(AppCopy.directionsHint.copy.text)
@@ -113,30 +114,47 @@ struct BodegaDetailMapPreview: View {
     }
 }
 
-/// The Apple Maps hand-off (#150 spec D2): walking directions to the pin's
-/// coordinate, the destination named with the bodega's name. Coordinates,
-/// not the address: the pin is the crowd-verified location and some
-/// bodegas have no address. Needs no location permission and no sign-in.
+/// The Directions hand-off (#150 spec D2): walking directions to the pin's
+/// coordinate. Coordinates, not the address: the pin is the crowd-verified
+/// location and some bodegas have no address. Needs no location permission
+/// and no sign-in.
+///
+/// A tap tries Apple Maps, then the Google Maps app, then Google Maps on the
+/// web, and stops at the first that opens (#279). A fallback that opens is
+/// silent (no line, no announcement, no error report); only when all three
+/// fail does the "Maps didn't open." line appear.
 @MainActor
 @Observable
 final class BodegaDirections {
     /// Walking, always (spec D2).
     static let launchOptions = [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking]
 
+    /// The steps after Apple Maps, in order (#279).
+    static let fallbacks: [TelemetryEvent.DirectionsFallbackTarget] = [.googleMaps, .googleMapsWeb]
+
     /// Whether the last tap failed to open Maps (DS10).
     private(set) var didNotOpen = false
 
+    /// Whether a tap's hand-off is still running. A tap meanwhile does
+    /// nothing, so a double tap can't open two apps (#279).
+    @ObservationIgnored private(set) var isHandingOff = false
+
     @ObservationIgnored private let telemetry: Telemetry
     @ObservationIgnored private let openInMaps: (MKMapItem) -> Bool
+    @ObservationIgnored private let openURL: @MainActor (URL) async -> Bool
     @ObservationIgnored private let announce: (String) -> Void
 
+    /// `openURL` is `UIApplication.open`'s `success`: no `canOpenURL`, so
+    /// no `LSApplicationQueriesSchemes` entry for `comgooglemaps` (#279).
     init(
         telemetry: Telemetry,
         openInMaps: @escaping (MKMapItem) -> Bool = { $0.openInMaps(launchOptions: BodegaDirections.launchOptions) },
+        openURL: @escaping @MainActor (URL) async -> Bool = { await UIApplication.shared.open($0) },
         announce: @escaping (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     ) {
         self.telemetry = telemetry
         self.openInMaps = openInMaps
+        self.openURL = openURL
         self.announce = announce
     }
 
@@ -152,19 +170,50 @@ final class BodegaDirections {
         return item
     }
 
-    /// The Directions tap: clears the failure line, opens Maps, and, when
-    /// that returns false, shows and announces the line and records the
-    /// failure (R4).
-    func open(_ bodega: Bodega) {
+    /// A fallback's walking-directions URL to the pin's coordinate (#279):
+    /// `comgooglemaps://?daddr=…&directionsmode=walking`, or the Maps URLs
+    /// API's `https://www.google.com/maps/dir/?api=1&destination=…&travelmode=walking`.
+    static func url(for target: TelemetryEvent.DirectionsFallbackTarget, to coordinate: Coordinate) -> URL {
+        let destination = "\(urlDegrees(coordinate.latitude)),\(urlDegrees(coordinate.longitude))"
+        let text = switch target {
+        case .googleMaps: "comgooglemaps://?daddr=\(destination)&directionsmode=walking"
+        case .googleMapsWeb: "https://www.google.com/maps/dir/?api=1&destination=\(destination)&travelmode=walking"
+        }
+        // Digits, ".", "-" and one "," in a fixed template: always a valid URL.
+        return URL(string: text)!
+    }
+
+    /// Six decimal places (about 0.1 m), "." whatever the phone's locale:
+    /// `String(format:)` without a locale never localizes, so a comma-decimal
+    /// region can't turn "40.7,-74.0" into "40,7,-74,0".
+    private static func urlDegrees(_ degrees: Double) -> String {
+        String(format: "%.6f", degrees)
+    }
+
+    /// The Directions tap: clears the failure line, then tries Apple Maps,
+    /// the Google Maps app and Google Maps on the web in turn. A fallback
+    /// that opens captures `directions_fallback`; when all three fail, shows
+    /// and announces the line and records the failure (R4). A tap while an
+    /// earlier one is still handing off does nothing.
+    func open(_ bodega: Bodega) async {
+        guard !isHandingOff else { return }
+        isHandingOff = true
+        defer { isHandingOff = false }
         didNotOpen = false
         telemetry.capture(.directionsOpened)
-        guard !openInMaps(Self.makeMapItem(for: bodega)) else { return }
+        if openInMaps(Self.makeMapItem(for: bodega)) { return }
+        for target in Self.fallbacks {
+            guard await openURL(Self.url(for: target, to: bodega.coordinate)) else { continue }
+            telemetry.capture(.directionsFallback(target: target))
+            return
+        }
         didNotOpen = true
         telemetry.record(MapsHandOffError.didNotOpen, context: "directions.open")
         announce(AppCopy.mapsDidNotOpenBody.copy.text)
     }
 
-    /// `openInMaps` returned false (a map item Maps could not take).
+    /// Apple Maps, the Google Maps app and Google Maps on the web all
+    /// returned false (#279).
     enum MapsHandOffError: Error {
         case didNotOpen
     }
