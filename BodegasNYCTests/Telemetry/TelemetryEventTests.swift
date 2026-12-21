@@ -35,6 +35,7 @@ struct TelemetryEventTests {
         .signedOut,
         .accountDeleted,
         .directionsOpened,
+        .directionsFallback(target: .googleMapsWeb),
         .showOnMap(fromMap: false),
         .walkShared,
         .sharedWalkOpened(result: .needsUpdate),
@@ -63,6 +64,7 @@ struct TelemetryEventTests {
         case .signedOut: ("signed_out", [])
         case .accountDeleted: ("account_deleted", [])
         case .directionsOpened: ("directions_opened", [])
+        case .directionsFallback: ("directions_fallback", ["target"])
         case .showOnMap: ("show_on_map", ["from_map"])
         case .walkShared: ("walk_shared", [])
         case .sharedWalkOpened: ("shared_walk_opened", ["result"])
@@ -74,20 +76,21 @@ struct TelemetryEventTests {
         }
     }
 
-    /// protects=the declared contract: 24 events (no `telemetry_disabled`,
+    /// protects=the declared contract: 25 events (no `telemetry_disabled`,
     /// DS3; #150 R4 added `directions_opened` and `show_on_map`, #177
     /// `walk_shared` and `shared_walk_opened`, #180 `walk_history_exported`
     /// and `walk_history_imported`; #213 removed `browse_tab_switched`; #220
     /// added `rewind_opened`, #221 `recap_played` with `from_card` and
-    /// `recap_video_shared` with no keys), each with
+    /// `recap_video_shared` with no keys, #279 `directions_fallback` with
+    /// `target`), each with
     /// its table name and exactly its table keys, and no `bodega_id` on the
     /// authorship events (E4); fails_when=a case is renamed, gains or loses a
-    /// key, or a 25th event appears without a row;
+    /// key, or a 26th event appears without a row;
     /// no_claim=what the SDK adds on its own (lifecycle events, default
     /// properties), which only the live dashboard shows.
     @Test func everyEventMatchesTheTable() {
-        #expect(Self.fixtures.count == 24)
-        #expect(Set(Self.fixtures.map(\.name)).count == 24)
+        #expect(Self.fixtures.count == 25)
+        #expect(Set(Self.fixtures.map(\.name)).count == 25)
         for event in Self.fixtures {
             let expected = Self.expected(for: event)
             #expect(event.name == expected.name)
@@ -116,7 +119,8 @@ struct TelemetryEventTests {
 
     /// protects=property values reach the SDK as plain String, Int or Bool,
     /// with the fixture's value (`bodega_id` lowercased, the route's raw
-    /// value); fails_when=a value is wrapped, stringified or mistyped;
+    /// value, the fallback target's raw value); fails_when=a value is
+    /// wrapped, stringified or mistyped, or a target is renamed;
     /// no_claim=PostHog's own serialization.
     @Test func valuesAreStringIntOrBool() {
         let opened = TelemetryEvent.bodegaOpened(id: Self.bodegaID, fromMap: false).properties
@@ -125,6 +129,11 @@ struct TelemetryEventTests {
         #expect(TelemetryEvent.showOnMap(fromMap: true).properties["from_map"]?.sdkValue as? Bool == true)
         #expect(TelemetryEvent.filterApplied(amenityCount: 6).properties["amenity_count"]?.sdkValue as? Int == 6)
         #expect(TelemetryEvent.addStarted(route: .currentLocation).properties["route"] == .string("current_location"))
+        #expect(TelemetryEvent.directionsFallback(target: .googleMaps).properties["target"] == .string("google_maps"))
+        #expect(
+            TelemetryEvent.directionsFallback(target: .googleMapsWeb).properties["target"]?.sdkValue as? String
+                == "google_maps_web"
+        )
     }
 
     /// protects=`add_started`'s route for the add sheet's three ways in

@@ -20,7 +20,7 @@ nonisolated enum TelemetryValue: Equatable, Sendable {
 /// The app's only named events (16 after design DS3, 18 with #150's two, 20 with #177's
 /// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`, one fewer since
 /// #213 dropped `browse_tab_switched` with the List tab, 22 with #220's `rewind_opened`, 23 with #221's
-/// `recap_played`, 24 with its `recap_video_shared`). The SDK
+/// `recap_played`, 24 with its `recap_video_shared`, 25 with #279's `directions_fallback`). The SDK
 /// adds its own lifecycle events and default properties; nothing else leaves the app.
 /// `bodega_id` (the public row UUID) appears on `bodega_opened` only: the
 /// authorship events carry no id, so no vendor can tie an account to what
@@ -70,6 +70,13 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         }
     }
 
+    /// Where Directions went when Apple Maps didn't open (#279): the Google
+    /// Maps app, or Google Maps on the web in the default browser.
+    nonisolated enum DirectionsFallbackTarget: String, Sendable {
+        case googleMaps = "google_maps"
+        case googleMapsWeb = "google_maps_web"
+    }
+
     case onboardingCompleted(wantsToAdd: Bool)
     case filterApplied(amenityCount: Int)
     case locateMeTapped
@@ -85,9 +92,13 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     case signedIn
     case signedOut
     case accountDeleted
-    /// The detail's Directions button (#150 R4); a Maps hand-off that
-    /// fails is also recorded as an error, context `directions.open`.
+    /// The detail's Directions button (#150 R4), on the tap; a hand-off
+    /// where every step failed (#279) is also recorded as an error, context
+    /// `directions.open`.
     case directionsOpened
+    /// Apple Maps didn't open and a fallback did (#279): which one. No
+    /// coordinate, name or URL.
+    case directionsFallback(target: DirectionsFallbackTarget)
     /// The detail's Show on Map or its map preview (#150 R4): whether the
     /// detail had been opened from a map pin.
     case showOnMap(fromMap: Bool)
@@ -136,6 +147,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         case .signedOut: "signed_out"
         case .accountDeleted: "account_deleted"
         case .directionsOpened: "directions_opened"
+        case .directionsFallback: "directions_fallback"
         case .showOnMap: "show_on_map"
         case .walkShared: "walk_shared"
         case .sharedWalkOpened: "shared_walk_opened"
@@ -163,6 +175,8 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
             ["has_caption": .bool(hasCaption)]
         case .flagSubmitted(let kind):
             ["kind": .string(kind)]
+        case .directionsFallback(let target):
+            ["target": .string(target.rawValue)]
         case .showOnMap(let fromMap):
             ["from_map": .bool(fromMap)]
         case .sharedWalkOpened(let result):
