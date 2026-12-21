@@ -16,8 +16,9 @@ extension BlockMatchingActor {
     /// for its totals even with nothing to match, design DS4.3) and of every
     /// other region already loaded. A cancelled or failed pass is every
     /// region's answer; a street file that does not load is only its own.
+    /// Then queues the change log trim when one is due (#274).
     func catchUp(showing regionID: Int) async -> RegionOutcomes {
-        await enqueue { actor in
+        let outcomes = await enqueue { actor in
             let pass = await actor.runPass()
             var outcomes: RegionOutcomes = [actor.region.id: pass]
             if case .cancelled = pass { return outcomes.merging(actor.otherIDs(regionID)) { old, _ in old } }
@@ -27,6 +28,8 @@ extension BlockMatchingActor {
             }
             return outcomes
         }
+        trimHistoryIfDue()
+        return outcomes
     }
 
     /// The map button's scope lookup for the region `regionID` (#213 eng

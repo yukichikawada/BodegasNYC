@@ -71,6 +71,8 @@ actor BlockMatchingActor {
     private var scannedRegions = Set<Int>()
     /// Scans of history for a region with no state, so far (tests).
     private(set) var historyScans = 0
+    /// When this process last queued a change log trim (#274).
+    var historyTrimmedAt: Date?
 
     /// - Parameters:
     ///   - catalog: the regions to match; `region` is its first.

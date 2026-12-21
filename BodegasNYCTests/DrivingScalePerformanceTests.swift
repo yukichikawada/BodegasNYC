@@ -75,7 +75,7 @@ final class DrivingScalePerformanceTests: XCTestCase {
     }
 
     /// `count` fixes along a random route over `grid` (see the header), from `start`.
-    private static func drives(count: Int, grid: StreetGrid, start: Date) -> (fixes: [WalkedPointSnapshot], days: Int) {
+    static func drives(count: Int, grid: StreetGrid, start: Date) -> (fixes: [WalkedPointSnapshot], days: Int) {
         var rng = SplitMix(state: 251)
         let graph = Graph(grid)
         var fixes: [WalkedPointSnapshot] = []
