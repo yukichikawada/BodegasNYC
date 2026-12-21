@@ -114,7 +114,8 @@ struct DrivingStoreTests {
 
     /// protects=eng A6 and #251 AC 13: history matched by a build before PR B (region 2 walking only, its
     /// state saving the file's stamp alone) holds automotive-marked fixes; the first pass of this build
-    /// rebuilds region 2 once (its stamp now carries version 1), credits the old drive as driven and keeps the
+    /// rebuilds region 2 once (its stamp now carries the matcher version), credits the old drive as driven and
+    /// keeps the
     /// walk's rows, and leaves region 1 row for row as it was, with no rebuild; a second launch rebuilds
     /// nothing; going back to the older build rebuilds region 2 walking only (its stamp differs again) and
     /// leaves the mode 1 rows in the store, unread; fails_when=New York rebuilds on update, a version bump does
@@ -133,7 +134,7 @@ struct DrivingStoreTests {
         #expect(await updated.rebuildCount(regionID: 2) == 1)
         #expect(await updated.rebuildCount(regionID: 1) == 0)
         let north = try D.rows(container, region: 2)
-        #expect(north.state?[0] == 2 | 1 << 32)
+        #expect(north.state?[0] == 2 | WalkedBlockStore.drivingMatcherVersion << 32)
         #expect(north.walked(.driving) == [20, 21] && north.blocks(.walking) == northBefore.blocks(.walking))
         #expect(try D.rows(container, region: 1) == southBefore)
 
@@ -147,6 +148,42 @@ struct DrivingStoreTests {
         let back = try D.rows(container, region: 2)
         #expect(back.state?[0] == 2 && back.blocks(.walking) == northBefore.blocks(.walking))
         #expect(back.blocks(.driving) == north.blocks(.driving), "mode 1 rows stay, unread")
+    }
+
+    /// protects=#278 AC 3: a store a 1.4.0 build saved (region 2's stamp carrying matcher version 1, with a
+    /// driven tenth on freeway 30 that only crossing it set) rebuilds region 2 once on the first pass of this
+    /// build, which drops that tenth and saves version 2, and leaves New York (region 1, version 0) row for row
+    /// with no rebuild; a second launch rebuilds nothing; fails_when=the version is not bumped, New York
+    /// rebuilds, or stale driven rows survive the update; no_claim=the stale tenth is written by hand, standing
+    /// in for what the matcher before #278 saved.
+    @Test func aStoreFromMatcherVersionOneRebuildsDrivingRegionsOnce() async throws {
+        #expect(WalkedBlockStore.drivingMatcherVersion == 2)
+        let container = try makeInMemoryModelContainer()
+        try D.seed(Self.walk(start: 0) + Self.streetDrive(start: 2_000), in: container.mainContext)
+        _ = await Self.actor(container).catchUp()
+        let south = try D.rows(container, region: 1)
+        let current = try D.rows(container, region: 2)
+        // What 1.4.0 left: its stamp, and a tenth of the freeway the drive is far from here.
+        let context = ModelContext(container)
+        let states = try context.fetch(FetchDescriptor<RegionMatchState>(predicate: #Predicate { $0.region == 2 }))
+        let state = try #require(states.first)
+        state.datasetStamp = 2 | 1 << 32
+        context.insert(RegionBlock(region: 2, mode: .driving, physicalID: 30, mask: 1 << 4))
+        try context.save()
+        #expect(try D.rows(container, region: 2).blocks(.driving)[30] == 1 << 4)
+
+        let updated = Self.actor(container)
+        _ = await updated.catchUp()
+        #expect(await updated.rebuildCount(regionID: 2) == 1)
+        #expect(await updated.rebuildCount(regionID: 1) == 0)
+        let rebuilt = try D.rows(container, region: 2)
+        #expect(rebuilt.state?[0] == 2 | 2 << 32)
+        #expect(D.same(rebuilt, current), "the rebuild leaves the rows this build makes, without the stale tenth")
+        #expect(try D.rows(container, region: 1) == south)
+
+        let relaunched = Self.actor(container)
+        _ = await relaunched.catchUp()
+        #expect(await relaunched.rebuildCount(regionID: 2) == 0)
     }
 
     /// protects=#251 PR B item 6 (Clear History deletes both modes): after a walk and a drive, Clear History

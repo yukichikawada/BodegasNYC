@@ -119,7 +119,7 @@ struct RegionMatchingTests {
         #expect(await refreshed.rebuildCount(regionID: 1) == 0)
         #expect(try R.rows(container, region: 1) == south)
         var expected = north
-        // Region 2's area walks and drives (#251 PR B), so its saved stamp carries matcher version 1 (eng A6).
+        // Region 2's area walks and drives (#251 PR B), so its saved stamp carries the matcher version (eng A6).
         expected.state?[0] = 3 | WalkedBlockStore.drivingMatcherVersion << 32
         #expect(try R.rows(container, region: 2) == expected)
         guard case .updated(let summary, _) = await refreshed.summary(regionID: 2) else {

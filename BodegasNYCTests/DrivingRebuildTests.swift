@@ -199,7 +199,7 @@ struct DrivingRebuildTests {
             }
             let rows = try D.rows(container, region: 2)
             #expect(rows.blocks.count + rows.dayBlocks.count + rows.days.count == 40_000)
-            #expect(rows.state?[0] == 2 | 1 << 32)
+            #expect(rows.state?[0] == 2 | WalkedBlockStore.drivingMatcherVersion << 32)
         }
         print("AC 14: 40,000-row chunked rebuild saves \(elapsed[0]) into an empty store, \(elapsed[1]) over the same rows")
         #expect(elapsed.allSatisfy { $0 < .seconds(15) })
