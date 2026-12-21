@@ -10,14 +10,17 @@
 //  rebuilt, then trimmed again (what the next launch's trim deletes after a
 //  rebuild), then saves six single fixes, the recorder's pattern, so Core
 //  Data's own maintenance has saves to vacuum after. Each step reports the
-//  file and its change log; each rebuild its time and its SwiftData saves.
+//  file and its change log; each rebuild its time and its SwiftData saves;
+//  each trim (the actor's, in batches) its batches, its longest batch and
+//  the longest main-context save while it ran (one fix a save every 20 ms).
 //
 //  Opt-in (`TEST_RUNNER_BODEGAS_PERF_TESTS=1`, or
 //  `TEST_RUNNER_BODEGAS_HISTORY_SCALE_TESTS=1` for this alone): two rebuilds
 //  of the scale history take many minutes in Debug.
 //
 //  protects=#274's measurement: the file and rebuild time with and without
-//  the change log, and the trim's own time at its largest; fails_when=a
+//  the change log, and the batched trim's longest batch and main-context
+//  wait at their largest; fails_when=a
 //  rebuild fails, a trim throws or leaves history, or the trimmed store
 //  loses a fix; no_claim=device timings, Release matching times (Debug
 //  matching is far slower; the saves are SwiftData's own code).
@@ -68,16 +71,63 @@ final class WalkStoreHistoryScaleTests: XCTestCase {
             + ScaleStageMeter.table(stages)
     }
 
-    /// Trims all of `url`'s change log (the cutoff is now): the trim's time.
-    private static func trimAll(_ url: URL) throws -> String {
+    /// Trims all of `url`'s change log through the actor, as a launch's pass
+    /// queues it but with the cutoff now: its batches, the longest batch,
+    /// and the main context's longest save while it ran (the recorder's
+    /// pattern, one fix a save every 20 ms).
+    private static func trimAll(_ url: URL) async throws -> String {
+        let container = try open(url)
+        let actor = BlockMatchingActor(container: container, onGridLoadFailure: { _ in })
+        let cutoff = Date()
+        let queued = await actor.trimHistoryIfDue(now: cutoff.addingTimeInterval(WalkStoreHistory.window))
+        let trim = try XCTUnwrap(queued)
+        let finished = Finished()
+        Task { _ = await trim.value; finished.set() }
+        let clock = ContinuousClock()
+        var (saves, longestSave) = (0, Duration.zero)
+        let main = container.mainContext
+        while !finished.get() {
+            let began = clock.now
+            main.insert(WalkedPoint(latitude: 0, longitude: 0, recordedAt: Date()))
+            try main.save()
+            longestSave = max(longestSave, clock.now - began)
+            saves += 1
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let run = await trim.value
+        let older = HistoryDescriptor<DefaultHistoryTransaction>(predicate: #Predicate { $0.timestamp < cutoff })
+        XCTAssertEqual(try ModelContext(container).fetchHistory(older).count, 0)
+        return "trim \(run.batches) batches, \(seconds(run.total)) in all, longest \(seconds(run.longest)); "
+            + "\(saves) main-context saves meanwhile, longest \(seconds(longestSave))"
+    }
+
+    /// Set once, from any thread.
+    private final class Finished: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.withLock { value = true } }
+        func get() -> Bool { lock.withLock { value } }
+    }
+
+    /// Seeds `fixes` unmatched into a new store at `url`, in saves of 50,000
+    /// as the scale test does; the seeding's time.
+    private static func seed(_ fixes: [WalkedPointSnapshot], at url: URL) throws -> String {
         let container = try open(url)
         let clock = ContinuousClock()
         let began = clock.now
-        try WalkStoreHistory.trim(in: container, before: Date())
-        let elapsed = clock.now - began
-        let left = try ModelContext(container).fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>()).count
-        XCTAssertEqual(left, 0)
-        return "trim \(seconds(elapsed))"
+        for start in stride(from: 0, to: fixes.count, by: 50_000) {
+            let context = WalkedBlockStore.makeContext(container)
+            for fix in fixes[start ..< min(start + 50_000, fixes.count)] {
+                let point = WalkedPoint(
+                    id: fix.id, latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,
+                    recordedAt: fix.recordedAt
+                )
+                point.ride = fix.ride
+                context.insert(point)
+            }
+            try context.save()
+        }
+        return "seeded in \(seconds(clock.now - began))"
     }
 
     func testAScaleStoreWithAndWithoutItsChangeLog() async throws {
@@ -91,25 +141,7 @@ final class WalkStoreHistoryScaleTests: XCTestCase {
         let kept = root.appending(path: "kept").appending(path: "walks.store")
         let trimmed = root.appending(path: "trimmed").appending(path: "walks.store")
         try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var report = ["\(fixes.count) fixes over \(days) days"]
-        let clock = ContinuousClock()
-        do {
-            let container = try Self.open(kept)
-            let began = clock.now
-            for start in stride(from: 0, to: fixes.count, by: 50_000) {
-                let context = WalkedBlockStore.makeContext(container)
-                for fix in fixes[start ..< min(start + 50_000, fixes.count)] {
-                    let point = WalkedPoint(
-                        id: fix.id, latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,
-                        recordedAt: fix.recordedAt
-                    )
-                    point.ride = fix.ride
-                    context.insert(point)
-                }
-                try context.save()
-            }
-            report.append("seeded in \(Self.seconds(clock.now - began))")
-        }
+        var report = ["\(fixes.count) fixes over \(days) days", try Self.seed(fixes, at: kept)]
         let seeded = StoreFileStats(kept)
         report.append("seeded: \(seeded)")
         try StoreFileStats.copyStore(kept, to: trimmed)
@@ -119,13 +151,12 @@ final class WalkStoreHistoryScaleTests: XCTestCase {
         report.append("rebuilt: \(StoreFileStats(kept))")
 
         report.append("-- change log trimmed (#274)")
-        report.append("seeded, " + (try Self.trimAll(trimmed)))
+        report.append("seeded, " + (try await Self.trimAll(trimmed)))
         report.append("seeded, trimmed: \(StoreFileStats(trimmed))")
         report.append(try await Self.rebuild(trimmed))
         report.append("rebuilt: \(StoreFileStats(trimmed))")
-        report.append("rebuilt, " + (try Self.trimAll(trimmed)))
-        let afterTrim = StoreFileStats(trimmed)
-        report.append("rebuilt, trimmed: \(afterTrim)")
+        report.append("rebuilt, " + (try await Self.trimAll(trimmed)))
+        report.append("rebuilt, trimmed: \(StoreFileStats(trimmed))")
         do {
             let container = try Self.open(trimmed)
             for index in 0 ..< 6 {
@@ -137,7 +168,7 @@ final class WalkStoreHistoryScaleTests: XCTestCase {
         }
         let written = StoreFileStats(trimmed, integrity: true)
         report.append("six single-fix saves: \(written)")
-        XCTAssertEqual(written.fixes, fixes.count + 6)
+        XCTAssertGreaterThanOrEqual(written.fixes, fixes.count + 6, "every fix kept; the saves during the trims too")
 
         let text = report.joined(separator: "\n")
         print(text)

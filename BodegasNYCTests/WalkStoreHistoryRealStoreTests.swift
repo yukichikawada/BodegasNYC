@@ -48,6 +48,32 @@ final class WalkStoreHistoryRealStoreTests: XCTestCase {
         }
     }
 
+    /// Copies `trimmed` to `written`, then saves 30 fixes there in the
+    /// recorder's pattern, one a save on the main context (Core Data's
+    /// post-save maintenance hands back free pages after each), and checks
+    /// every fix is kept: the file after 6 and after 30.
+    private static func write(from trimmed: URL, into written: URL) throws -> [String] {
+        let fixes = StoreFileStats(trimmed).fixes
+        try StoreFileStats.copyStore(trimmed, to: written)
+        var (report, saved) = ([String](), 0)
+        for batch in [6, 24] {
+            do {
+                let container = try open(written)
+                for _ in 0 ..< batch {
+                    saved += 1
+                    let recordedAt = Date().addingTimeInterval(Double(saved))
+                    container.mainContext.insert(WalkedPoint(latitude: 0, longitude: 0, recordedAt: recordedAt))
+                    try container.mainContext.save()
+                }
+            }
+            report.append("written, \(saved) single-fix saves, closed: \(StoreFileStats(written, integrity: true))")
+        }
+        let container = try open(written)
+        let count = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>())
+        XCTAssertEqual(count, fixes + saved, "every fix kept, and the new ones saved")
+        return report
+    }
+
     private func trimCopies(of source: URL, into out: URL) async throws {
         func copy(_ name: String) throws -> URL {
             let url = out.appending(path: name).appending(path: "default.store")
@@ -72,8 +98,8 @@ final class WalkStoreHistoryRealStoreTests: XCTestCase {
             let actor = BlockMatchingActor(container: container, onGridLoadFailure: { _ in })
             let queued = await actor.trimHistoryIfDue(now: now)
             let trim = try XCTUnwrap(queued)
-            await trim.value
-            report.append("trim \(clock.now - opened)")
+            let run = await trim.value
+            report.append("trim \(clock.now - opened): \(run.batches) batches, longest \(run.longest)")
             let open = "file \(StoreFileStats.megabytes(StoreFileStats.size(trimmed.path))) + wal "
                 + StoreFileStats.megabytes(StoreFileStats.size(trimmed.path + "-wal"))
             report.append("trimmed, still open: \(open)")
@@ -82,32 +108,8 @@ final class WalkStoreHistoryRealStoreTests: XCTestCase {
             XCTAssertTrue(left.allSatisfy { $0.timestamp >= cutoff }, "no history older than the window")
             report.append("history left: \(left.count) transactions, all within \(Int(WalkStoreHistory.window)) s")
         }
-        let afterTrim = StoreFileStats(trimmed, integrity: true)
-        report.append("trimmed, closed: \(afterTrim)")
-
-        // The recorder's pattern, one fix a save on the main context: Core
-        // Data's post-save maintenance hands back free pages after each.
-        let written = out.appending(path: "written").appending(path: "default.store")
-        try StoreFileStats.copyStore(trimmed, to: written)
-        var saved = 0
-        for batch in [6, 24] {
-            do {
-                let container = try Self.open(written)
-                let context = container.mainContext
-                for _ in 0 ..< batch {
-                    saved += 1
-                    let recordedAt = now.addingTimeInterval(Double(saved))
-                    context.insert(WalkedPoint(latitude: 0, longitude: 0, recordedAt: recordedAt))
-                    try context.save()
-                }
-            }
-            report.append("written, \(saved) single-fix saves, closed: \(StoreFileStats(written, integrity: true))")
-        }
-        do {
-            let container = try Self.open(written)
-            let count = try ModelContext(container).fetchCount(FetchDescriptor<WalkedPoint>())
-            XCTAssertEqual(count, afterTrim.fixes + saved, "every fix kept, and the new ones saved")
-        }
+        report.append("trimmed, closed: \(StoreFileStats(trimmed, integrity: true))")
+        report += try Self.write(from: trimmed, into: out.appending(path: "written").appending(path: "default.store"))
 
         let text = report.joined(separator: "\n")
         print(text)
