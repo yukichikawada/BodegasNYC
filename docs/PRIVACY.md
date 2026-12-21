@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # My Bodegas Privacy Policy
 
-_Last updated: December 6, 2026_
+_Last updated: December 21, 2026_
 
 My Bodegas is a free iOS app for finding and sharing bodegas in New York
 City. It is made by one person, has no ads, and does not sell personal data.
@@ -19,23 +19,24 @@ to our server to find bodegas near you. The coordinates are used for that
 query and are not stored.
 
 **Streets Walked (optional).** If you turn this feature on, the app records
-where you go while recording is on, including while it is in the
-background, so it can highlight the streets you walk on your own map. In Los
-Angeles County and the Bay Area, where the feature is called Your Streets, it also highlights
-the streets and freeways you drive. Each saved point is a position and a
-time, about every 15 meters, or every 45 meters when you are moving faster
-than about 16 miles per hour. This history is kept on your device and is
-never uploaded to us. Nothing leaves your phone unless you share a walk or
-export your history yourself. Turning the feature off stops recording;
-deleting the app deletes the history. The feature is off by default.
+where you go while recording is on, including while it is in the background,
+so it can highlight the streets you walk on your own map. In Los Angeles
+County and the Bay Area, where the feature is called Your Streets, it also
+highlights the streets and freeways you drive. Each saved point is a
+position and a time, about every 15 meters, or every 45 meters when you are
+moving faster than about 16 miles per hour. This history is kept on your
+device and is never uploaded to us. Nothing leaves your phone unless you
+share a walk or export your history yourself. Turning the feature off stops
+recording; deleting the app deletes the history. The feature is off by
+default.
 
 **Motion (optional).** With your permission the app uses motion activity to
 tell walking from driving and cycling. In New York City, cab and subway
-trips are not counted as walked streets. In Los Angeles County and the Bay Area, car
-and bus trips are counted as driven streets instead, and bike rides are not counted;
-without motion activity, drives are not counted there. The app keeps only
-that answer, such as walking or driving, with each saved point. Motion data
-stays on your device.
+trips are not counted as walked streets. In Los Angeles County and the Bay
+Area, car and bus trips are counted as driven streets instead, and bike
+rides are not counted; without motion activity, drives are not counted
+there. The app keeps only that answer, such as walking or driving, with each
+saved point. Motion data stays on your device.
 
 **Your account.** Signing in uses Sign in with Apple. We receive a user
 identifier and the email address Apple provides, which may be Apple's private
@@ -112,9 +113,9 @@ in with Apple access is revoked as part of the deletion.
 Deleting your account removes your email, user identifier, photos, reviews
 and flags from our server for good. Bodegas you added stay in the shared map
 without any link to you. Your Streets Walked history (Your Streets in Los
-Angeles County and the Bay Area) is kept only on your device and is not touched; clear it
-with Clear History under Settings, the gear, or by deleting the app.
-Pictures and videos you already shared are not affected.
+Angeles County and the Bay Area) is kept only on your device and is not
+touched; clear it with Clear History under Settings, the gear, or by
+deleting the app. Pictures and videos you already shared are not affected.
 
 If you can't use the app, email the address below from the account you
 signed in with and we will delete the account for you.
