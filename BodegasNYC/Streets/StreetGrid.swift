@@ -275,8 +275,17 @@ nonisolated extension StreetGrid {
     /// the blocks `filter` admits, with ties (within 0.01 m) going to the
     /// lower `physicalid`. A block the filter turns away is never a
     /// candidate, so it cannot hide an admitted one behind it (#251 eng A1).
-    func nearestSegment(to coordinate: Coordinate, within radius: Double, filter: SegmentFilter = .all) -> Match? {
-        guard let hit = cells.nearestEdge(to: coordinate, within: radius, filter: filter) else { return nil }
+    /// With a `heading` (a driven leg's, #278) an edge running across it is
+    /// not a candidate either.
+    func nearestSegment(
+        to coordinate: Coordinate,
+        within radius: Double,
+        filter: SegmentFilter = .all,
+        heading: StreetGridCells.Heading? = nil
+    ) -> Match? {
+        guard let hit = cells.nearestEdge(to: coordinate, within: radius, filter: filter, heading: heading) else {
+            return nil
+        }
         let segment = Int(vertexSegment[hit.vertex])
         return match(hit, along: meters(at: Int(vertexStarts[segment + 1]) - 1, edge: hit.vertex))
     }

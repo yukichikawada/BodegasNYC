@@ -1,8 +1,9 @@
 import Foundation
 
-// Driving (#251 PR B, eng A2, A3, A5): which legs are driven, and how a
-// driven leg credits blocks. A leg is walked, driven or neither, never both
-// (`legKind`); walking's rule is unchanged (`isCreditableLeg`).
+// Driving (#251 PR B, eng A2, A3, A5; #278): which legs are driven, and how
+// a driven leg credits blocks. A leg is walked, driven or neither, never both
+// (`legKind`); walking's rule is unchanged (`isCreditableLeg`), and so is
+// walking's lookup: only a driven leg checks direction.
 nonisolated extension BlockMatcher {
     /// A walking-marked leg faster than this can be the late-marked start
     /// of a drive (A3), and an incremental pass holds such a leg back (A4).
@@ -21,6 +22,14 @@ nonisolated extension BlockMatcher {
     /// A driven leg faster than this prefers a freeway block within reach
     /// (A5).
     static let freewaySpeedMetersPerSecond = 22.0
+    /// A driven sample snaps only to an edge within this angle of its leg,
+    /// either way along it (#278).
+    static let drivenMaxAngleDegrees = 45.0
+    /// A driven leg shorter than this keeps the rule before #278 (no
+    /// direction check): too short for its direction to mean anything. The
+    /// recorder keeps fixes at least 15 m apart (`WalkRecorder`), so a
+    /// recorded drive has few or none.
+    static let drivenHeadingMinimumMeters = 10.0
 
     /// What a leg credits (A2).
     enum LegKind: Equatable, Sendable {
@@ -122,11 +131,25 @@ nonisolated extension BlockMatcher {
         return meters / seconds <= maxDrivingSpeedMetersPerSecond ? .driven : .neither
     }
 
-    /// `creditLeg` for a driven leg (A1, A5): each sample snaps to the
-    /// nearest block `filters.blocks` admits within 30 m, except that when
-    /// `prefersFreeway` (the leg is faster than 22 m/s) a freeway block
-    /// within 30 m wins over a nearer street. Nothing carries between
-    /// samples or legs.
+    /// The direction check of a driven leg from `start` to `end` (#278):
+    /// edges within `drivenMaxAngleDegrees` of it, or `nil` (every edge)
+    /// when it is shorter than `drivenHeadingMinimumMeters`.
+    static func drivenHeading(from start: Coordinate, to end: Coordinate) -> StreetGridCells.Heading? {
+        StreetGridCells.Heading(
+            from: start, to: end, minimumMeters: drivenHeadingMinimumMeters, maxDegrees: drivenMaxAngleDegrees
+        )
+    }
+
+    /// `creditLeg` for a driven leg (A1, A5, #278): each sample snaps to
+    /// the nearest block `filters.blocks` admits within 30 m whose edge
+    /// runs within 45 degrees of the leg, either way, except that when
+    /// `prefersFreeway` (the leg is faster than 22 m/s) such a freeway
+    /// block within 30 m wins over a nearer street. So a road the drive
+    /// only crosses (a freeway passed over or under, a cross street at an
+    /// intersection) gets no tenth from it; before #278 the crossed road
+    /// was the nearest for a few samples and got a tenth or two. A leg
+    /// under 10 m checks no direction. Nothing carries between samples or
+    /// legs.
     static func creditDrivenLeg(
         from start: Coordinate,
         to end: Coordinate,
@@ -135,10 +158,11 @@ nonisolated extension BlockMatcher {
         prefersFreeway: Bool,
         into masks: inout [UInt32: UInt16]
     ) {
-        // One read of each sample's cells gives both answers (#251 PR B2).
+        // One read of each sample's cells gives both answers (#251 PR B2),
+        // the direction checked once per edge as the lists are made.
         var lookup = grid.legLookup(
             from: start, to: end, within: matchRadiusMeters, filter: filters.blocks,
-            preferring: prefersFreeway ? filters.freeways : nil
+            preferring: prefersFreeway ? filters.freeways : nil, heading: drivenHeading(from: start, to: end)
         )
         credit(from: start, to: end, grid: grid, into: &masks) { sample in
             let found = grid.nearestSegments(to: sample, in: &lookup)

@@ -17,8 +17,9 @@ nonisolated extension WalkedBlockStore {
     /// Inserts per save in a chunked rebuild.
     static let rebuildChunkSize = 2_000
     /// The matcher version of a region with a driving area (A6): 1 from
-    /// #251 PR B. A bump rebuilds such regions once, through the stamp.
-    static let drivingMatcherVersion = 1
+    /// #251 PR B, 2 from #278 (a driven sample checks its leg's direction).
+    /// A bump rebuilds such regions once, through the stamp.
+    static let drivingMatcherVersion = 2
 
     /// The value saved in `RegionMatchState.datasetStamp` (A6): the street
     /// file's stamp, with the matcher version above its 32 bits. Version 0

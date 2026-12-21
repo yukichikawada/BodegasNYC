@@ -168,10 +168,14 @@ func reference(
                 )
                 continue
             }
+            // A driven sample's lookups check its leg's direction, as the matcher's do (#278).
+            let heading = BlockMatcher.drivenHeading(from: start.coordinate, to: end.coordinate)
+            let radius = BlockMatcher.matchRadiusMeters
             BlockMatcher.credit(from: start.coordinate, to: end.coordinate, grid: grid, into: &driven.delta.masks) { sample in
-                let nearest = grid.nearestSegment(to: sample, within: BlockMatcher.matchRadiusMeters, filter: driving.blocks)
+                let nearest = grid.nearestSegment(to: sample, within: radius, filter: driving.blocks, heading: heading)
                 guard fast, let nearest, grid.roadClass(for: nearest.segment) != StreetGrid.freewayClass else { return nearest }
-                return grid.nearestSegment(to: sample, within: BlockMatcher.matchRadiusMeters, filter: driving.freeways) ?? nearest
+                let freeway = grid.nearestSegment(to: sample, within: radius, filter: driving.freeways, heading: heading)
+                return freeway ?? nearest
             }
         }
     }

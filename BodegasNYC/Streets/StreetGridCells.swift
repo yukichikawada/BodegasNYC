@@ -77,9 +77,12 @@ nonisolated struct StreetGridCells: Sendable {
     /// The nearest edge within `radius` metres among the 3x3 cells around
     /// `coordinate`: its first vertex, how far along it the projection lands
     /// (0...1) and the distance. Ties within 0.01 m go to the lower
-    /// `physicalid`. Only edges of blocks `filter` admits are candidates.
+    /// `physicalid`. Only edges of blocks `filter` admits are candidates,
+    /// and with a `heading` only edges it admits (a driven leg's, #278).
     /// Cells are read row by row, west to east, each cell's edges ascending.
-    func nearestEdge(to coordinate: Coordinate, within radius: Double, filter: SegmentFilter = .all) -> EdgeHit? {
+    func nearestEdge(
+        to coordinate: Coordinate, within radius: Double, filter: SegmentFilter = .all, heading: Heading? = nil
+    ) -> EdgeHit? {
         let row = Int(((coordinate.latitude - originLatitude) / StreetGrid.cellLatitudeDegrees).rounded(.down))
         let column = Int(((coordinate.longitude - originLongitude) / StreetGrid.cellLongitudeDegrees).rounded(.down))
         guard row >= -1, row <= rows, column >= -1, column <= columns else { return nil }
@@ -100,7 +103,9 @@ nonisolated struct StreetGridCells: Sendable {
                     let vertex = Int(buffers.edges[slot])
                     let segment = Int(buffers.owners[vertex])
                     if filters, !filter.admits(kind: buffers.kinds[segment]) { continue }
-                    best.consider(buffers.ends(of: vertex), vertex: vertex, physicalID: buffers.physicalIDs[segment])
+                    let ends = buffers.ends(of: vertex)
+                    if let heading, !heading.admits(ends) { continue }
+                    best.consider(ends, vertex: vertex, physicalID: buffers.physicalIDs[segment])
                 }
             }
         }
@@ -161,6 +166,47 @@ nonisolated struct StreetGridCells: Sendable {
         var startLongitude: Double
         var endLatitude: Double
         var endLongitude: Double
+    }
+
+    /// A driven leg's direction (#278): an edge is a candidate only when it
+    /// runs within `maxDegrees` of the leg either way along it, since a
+    /// block's digitising order is not the way it is driven (#251 eng A9).
+    /// Every edge is measured in the plane at the leg's start, so a leg's
+    /// lookups and `nearestEdge` judge each edge alike, bit for bit.
+    struct Heading: Sendable, Equatable {
+        /// The leg's direction in its plane, a unit vector.
+        let unitX: Double
+        let unitY: Double
+        /// Metres per degree of longitude in that plane.
+        let scaleX: Double
+        /// The cosine of `maxDegrees`, squared.
+        let cosineSquared: Double
+
+        /// `nil` when the leg from `start` to `end` is shorter than
+        /// `minimumMeters`: its direction means nothing, so every edge is a
+        /// candidate, as before #278.
+        init?(from start: Coordinate, to end: Coordinate, minimumMeters: Double, maxDegrees: Double) {
+            let scaleX = cos(start.latitude * .pi / 180) * StreetGrid.metersPerDegreeLongitudeAtEquator
+            let deltaX = (end.longitude - start.longitude) * scaleX
+            let deltaY = (end.latitude - start.latitude) * StreetGrid.metersPerDegreeLatitude
+            let length = (deltaX * deltaX + deltaY * deltaY).squareRoot()
+            guard length > 0, length >= minimumMeters else { return nil }
+            let cosine = cos(maxDegrees * .pi / 180)
+            self.unitX = deltaX / length
+            self.unitY = deltaY / length
+            self.scaleX = scaleX
+            self.cosineSquared = cosine * cosine
+        }
+
+        /// Whether `edge`'s undirected angle to the leg is at most the
+        /// largest angle. An edge of no length runs no way, so never.
+        func admits(_ edge: EdgeEnds) -> Bool {
+            let deltaX = (edge.endLongitude - edge.startLongitude) * scaleX
+            let deltaY = (edge.endLatitude - edge.startLatitude) * StreetGrid.metersPerDegreeLatitude
+            let lengthSquared = deltaX * deltaX + deltaY * deltaY
+            let along = deltaX * unitX + deltaY * unitY
+            return lengthSquared > 0 && along * along >= cosineSquared * lengthSquared
+        }
     }
 
     /// The running nearest edge of one lookup (`nearestEdge`, and a leg's
