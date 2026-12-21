@@ -10,7 +10,10 @@ import Foundation
 // remembers each matched edge's metres along its block. A sample's answer
 // is `nearestSegment`'s exactly: the edges dropped could not pass its radius
 // test, and the edges kept are considered in the same order with the same
-// arithmetic. A driven sample's freeway preference reads the same list.
+// arithmetic. A driven sample's freeway preference reads the same list, and
+// a driven leg's direction check (#278) drops the edges running across the
+// leg from it, so both answers skip them, as `nearestSegment` does with the
+// same heading.
 nonisolated extension StreetGrid {
     struct LegLookup {
         let filter: SegmentFilter
@@ -18,6 +21,8 @@ nonisolated extension StreetGrid {
         /// freeways, eng A5); every block it admits must be one `filter`
         /// admits.
         let preferred: SegmentFilter?
+        /// A driven leg's direction (#278): only edges it admits are kept.
+        let heading: StreetGridCells.Heading?
         let radius: Double
         /// The leg in a local plane at its start, metres.
         fileprivate let origin: Coordinate
@@ -39,12 +44,14 @@ nonisolated extension StreetGrid {
         to end: Coordinate,
         within radius: Double,
         filter: SegmentFilter,
-        preferring preferred: SegmentFilter? = nil
+        preferring preferred: SegmentFilter? = nil,
+        heading: StreetGridCells.Heading? = nil
     ) -> LegLookup {
         let scaleX = cos(start.latitude * .pi / 180) * Self.metersPerDegreeLongitudeAtEquator
         return LegLookup(
             filter: filter,
             preferred: preferred,
+            heading: heading,
             radius: radius,
             origin: start,
             scaleX: scaleX,
@@ -55,9 +62,10 @@ nonisolated extension StreetGrid {
         )
     }
 
-    /// `nearestSegment(to:within:filter:)` for a sample on the leg `lookup`
-    /// was made for, with `lookup.filter`; `preferred` the same with
-    /// `lookup.preferred` (`nil` when there is none, or no such block).
+    /// `nearestSegment(to:within:filter:heading:)` for a sample on the leg
+    /// `lookup` was made for, with `lookup.filter` and `lookup.heading`;
+    /// `preferred` the same with `lookup.preferred` (`nil` when there is
+    /// none, or no such block).
     func nearestSegments(
         to coordinate: Coordinate, in lookup: inout LegLookup
     ) -> (nearest: Match?, preferred: Match?) {
@@ -98,8 +106,8 @@ nonisolated extension StreetGrid {
     }
 
     /// The edges `nearestEdge` reads for a sample in cell (`row`,
-    /// `column`), in its order, that `lookup.filter` admits and that come
-    /// within `lookup.reach` of the leg.
+    /// `column`), in its order, that `lookup.filter` admits, that come
+    /// within `lookup.reach` of the leg and that `lookup.heading` admits.
     private func candidates(row: Int, column: Int, for lookup: LegLookup) -> [Int32] {
         var list: [Int32] = []
         let filters = !lookup.filter.admitsAll
@@ -111,6 +119,10 @@ nonisolated extension StreetGrid {
                 let vertex = Int(cells.edges[slot])
                 if filters, !lookup.filter.admits(kind: cells.kinds[Int(vertexSegment[vertex])]) { continue }
                 if isBeyondReach(vertex, of: lookup) { continue }
+                if let heading = lookup.heading, !heading.admits(StreetGridCells.EdgeEnds(
+                    startLatitude: vertices.latitude(vertex), startLongitude: vertices.longitude(vertex),
+                    endLatitude: vertices.latitude(vertex + 1), endLongitude: vertices.longitude(vertex + 1)
+                )) { continue }
                 list.append(Int32(vertex))
             }
         }

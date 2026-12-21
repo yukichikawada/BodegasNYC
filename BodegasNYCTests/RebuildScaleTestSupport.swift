@@ -223,7 +223,9 @@ enum RebuildFixtures {
 /// The matcher loop as `main` had it before #251 PR B2 (`BlockMatcher.matchByDay` at 4a04945): one call over
 /// all of `points`, both of every fix's snapped positions computed whether or not a leg needs them, and every
 /// sample of a leg looked up on its own with `StreetGrid.nearestSegment` (a driven sample's freeway
-/// preference a second lookup). The oracle the windowed matcher and the leg lookups are held to.
+/// preference a second lookup). The oracle the windowed matcher and the leg lookups are held to. A driven
+/// sample's lookups check its leg's direction as the matcher's do (#278); with `directionCheck: false` they
+/// do not, which is the matcher before #278.
 enum ReferenceMatcher {
     static func matchByDay(
         _ points: [WalkedPointSnapshot],
@@ -232,7 +234,8 @@ enum ReferenceMatcher {
         timeZone: TimeZone,
         inRegion: [Bool]?,
         filter: SegmentFilter,
-        driving: BlockMatcher.DrivingFilters?
+        driving: BlockMatcher.DrivingFilters?,
+        directionCheck: Bool = true
     ) -> BlockMatcher.MatchResult {
         guard points.count > 1 else { return BlockMatcher.MatchResult() }
         var walked = BlockMatcher.DayAccumulator(timeZone: timeZone)
@@ -274,10 +277,15 @@ enum ReferenceMatcher {
                 let seconds = end.recordedAt.timeIntervalSince(start.recordedAt)
                 let fast = seconds > 0
                     && BlockMatcher.distance(start.coordinate, end.coordinate) / seconds > BlockMatcher.freewaySpeedMetersPerSecond
+                let heading = directionCheck
+                    ? BlockMatcher.drivenHeading(from: start.coordinate, to: end.coordinate) : nil
+                let radius = BlockMatcher.matchRadiusMeters
                 BlockMatcher.credit(from: start.coordinate, to: end.coordinate, grid: grid, into: &driven.delta.masks) { sample in
-                    let nearest = grid.nearestSegment(to: sample, within: BlockMatcher.matchRadiusMeters, filter: driving.blocks)
+                    let nearest = grid.nearestSegment(to: sample, within: radius, filter: driving.blocks, heading: heading)
                     guard fast, let nearest, grid.roadClass(for: nearest.segment) != StreetGrid.freewayClass else { return nearest }
-                    return grid.nearestSegment(to: sample, within: BlockMatcher.matchRadiusMeters, filter: driving.freeways) ?? nearest
+                    return grid.nearestSegment(
+                        to: sample, within: radius, filter: driving.freeways, heading: heading
+                    ) ?? nearest
                 }
             }
         }
