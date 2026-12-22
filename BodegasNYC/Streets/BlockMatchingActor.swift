@@ -387,4 +387,11 @@ actor BlockMatchingActor {
         areaMasks[regionID] = grid.areaMask(areas: region.countedAreas)
         return store
     }
+
+    /// Lets go of a region loaded only to read it (a milestone's scene).
+    func releaseStore(regionID: Int) {
+        guard stores.removeValue(forKey: regionID) != nil else { return }
+        gridLoads[regionID] = nil
+        areaMasks[regionID] = nil
+    }
 }

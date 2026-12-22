@@ -33,18 +33,25 @@ import UIKit
 struct YourBlocksSheet: View {
     let viewModel: StreetsWalkedViewModel
     /// Closes the sheet and runs the Settings menu's Start Recording path.
-    var onStartRecording: () -> Void = {}
+    let onStartRecording: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
     /// "Counting your blocks…" waits 0.5s, so a quick count never flashes it.
     @State private var showsCountingStatus = false
-    @State private var path: [Page] = []
+    @State private var path: [Page]
     /// Coming back from the full list returns VoiceOver to the row that
     /// opened it (#280 design DS11).
     @AccessibilityFocusState var isSeeAllFocused: Bool
 
     static let countingStatusDelay: Duration = .milliseconds(500)
+
+    /// `opening` is the page it opens on: the milestone card's list (#280 PR 3).
+    init(viewModel: StreetsWalkedViewModel, opening: Page? = nil, onStartRecording: @escaping () -> Void) {
+        self.viewModel = viewModel
+        self.onStartRecording = onStartRecording
+        _path = State(initialValue: opening.map { [$0] } ?? [])
+    }
 
     var body: some View {
         let content = viewModel.yourBlocks
@@ -85,8 +92,10 @@ struct YourBlocksSheet: View {
                     Button(AppCopy.doneAction.copy.text) { dismiss() }
                 }
             }
-            .navigationDestination(for: Page.self) { _ in
-                MilestonesList(viewModel: viewModel) { dismiss() }
+            .navigationDestination(for: Page.self) { page in
+                if case .milestones(let row) = page {
+                    MilestonesList(viewModel: viewModel, openingRow: row) { dismiss() }
+                }
             }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])

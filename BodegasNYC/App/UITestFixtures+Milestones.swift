@@ -12,17 +12,93 @@ nonisolated extension UITestFixtures {
         isEnabled && CommandLine.arguments.contains(milestonesArgument)
     }
 
+    /// `-UITestMilestoneCard <kind>` (with `-UITestMilestones`): the map's
+    /// milestone card is on (#280 PR 3; off under the fixtures otherwise, so
+    /// no other suite meets it) and the ledger has something for it to say.
+    static let milestoneCardArgument = "-UITestMilestoneCard"
+    /// `-UITestMilestoneRelaunch`: keeps the ledger an earlier launch with
+    /// `-UITestMilestoneCard` left, as a real relaunch does.
+    static let milestoneRelaunchArgument = "-UITestMilestoneRelaunch"
+
+    nonisolated enum MilestoneCardSeed: String {
+        /// Ten percent of Manhattan, over walks that reach it.
+        case area
+        /// All of the 405.
+        case freeway
+        /// Ten percent of Lancaster and of Castro Valley, for each region's
+        /// colours, over walks that reach them.
+        case losAngeles, bayArea
+        /// Five percent of Manhattan, a small one.
+        case small
+        /// Three small ones.
+        case several
+        /// Only old ones, the reveal pending.
+        case reveal
+
+        /// The place a seed outside New York City walks.
+        var place: (region: Region, area: Area)? {
+            switch self {
+            case .losAngeles: (.lancaster, .lancaster)
+            case .bayArea: (.bayArea, .castroValley)
+            default: nil
+            }
+        }
+    }
+
+    static let milestoneCardSeed: MilestoneCardSeed? = {
+        let arguments = CommandLine.arguments
+        guard isEnabled, let flag = arguments.firstIndex(of: milestoneCardArgument), flag + 1 < arguments.count
+        else { return nil }
+        return MilestoneCardSeed(rawValue: arguments[flag + 1])
+    }()
+
+    /// Seconds the milestone screen waits before it reads its place, so a
+    /// test can meet the hold (`-UITestMilestoneSlowScene 4`).
+    static let milestoneSceneDelay: Double? = {
+        let arguments = CommandLine.arguments
+        guard isEnabled, let flag = arguments.firstIndex(of: "-UITestMilestoneSlowScene"),
+              flag + 1 < arguments.count else { return nil }
+        return Double(arguments[flag + 1])
+    }()
+
+    /// One file for every launch with a card seed; `nil` otherwise.
+    static var milestoneLedgerURL: URL? {
+        milestoneCardSeed == nil
+            ? nil : URL.temporaryDirectory.appending(path: "milestones-uitest/milestones.json")
+    }
+
     /// 480 Manhattan blocks (5.1 percent) and 240 in Brooklyn (1.0 percent),
     /// each a walk of its own 25 minutes apart, the last one days before the
-    /// other regions' fixtures begin.
+    /// other regions' fixtures begin. For the `area` card, 960 in Manhattan
+    /// (10.3 percent) and none in Brooklyn.
     static func milestoneWalksFixture(grid: StreetGrid, now: Date) -> [WalkedPointSnapshot] {
         guard seedsMilestones else { return [] }
-        let blocks = fixtureBlocks(grid: grid, count: 480) + fixtureBlocks(grid: grid, area: .brooklyn, count: 240)
+        if let place = milestoneCardSeed?.place { return milestoneWalks(in: place.region, area: place.area, now: now) }
+        let blocks = milestoneCardSeed == .area
+            ? fixtureBlocks(grid: grid, count: 960)
+            : fixtureBlocks(grid: grid, count: 480) + fixtureBlocks(grid: grid, area: .brooklyn, count: 240)
         let spacing: TimeInterval = 25 * 60
         let zone = Region.newYorkCity.timeZone
         let end = WalkedDayKey(date: now, in: zone).advanced(by: -5, in: zone).noon(in: zone)
         return blocks.enumerated().flatMap { offset, block in
             let start = end.addingTimeInterval(-Double(blocks.count - offset) * spacing)
+            return centerlineWalk(grid: grid, segment: block).map {
+                WalkedPointSnapshot(coordinate: $0.0, recordedAt: start.addingTimeInterval($0.1))
+            }
+        }
+    }
+
+    /// Walks over up to a seventh of `area`'s street blocks, a walk each.
+    private static func milestoneWalks(in region: Region, area: Area, now: Date) -> [WalkedPointSnapshot] {
+        guard let grid = try? StreetGridLoader.shared.grid(for: region.id) else { return [] }
+        let all = (0 ..< grid.segmentCount).filter {
+            grid.areaCode(for: $0) == area.code && grid.roadClass(for: $0) == StreetGrid.streetClass
+        }
+        let blocks = all.filter { (60 ... 400).contains(grid.length(of: $0)) }.prefix(all.count / 7)
+        let end = WalkedDayKey(date: now, in: region.timeZone).advanced(by: -5, in: region.timeZone)
+            .noon(in: region.timeZone)
+        return blocks.enumerated().flatMap { offset, block in
+            let start = end.addingTimeInterval(-Double(blocks.count - offset) * 25 * 60)
             return centerlineWalk(grid: grid, segment: block).map {
                 WalkedPointSnapshot(coordinate: $0.0, recordedAt: start.addingTimeInterval($0.1))
             }
@@ -52,9 +128,47 @@ nonisolated extension UITestFixtures {
         return record
     }()
 
+    /// `milestoneRecord` with what `seed`'s card has to say.
+    static func milestoneRecord(for seed: MilestoneCardSeed?) -> MilestoneRecord {
+        var record = milestoneRecord
+        func add(_ id: String, _ day: Int) {
+            record.entries.append(
+                MilestoneEntry(id: id, earnedDay: day, recordedAt: WalkedDayKey(value: day).noon(in: .gmt))
+            )
+        }
+        func unsee(_ ids: Set<String>) {
+            for index in record.entries.indices where ids.contains(record.entries[index].id) {
+                record.entries[index].seen = false
+            }
+        }
+        switch seed {
+        case .area:
+            record.entries.removeAll { $0.id.contains(".1.3") }
+            add("coverage.1.1.10", 20261121)
+        case .freeway: add("freeway.2.405", 20261119)
+        case .losAngeles, .bayArea:
+            guard let place = seed?.place else { break }
+            // Everything else the walks earn is already seen.
+            record.evaluatedRegions.insert(place.region.id)
+            let id = "coverage.\(place.region.id).\(place.area.code).10"
+            for milestone in MilestoneCatalog.milestones(in: place.region, routes: []) where milestone.id != id {
+                record.entries.append(MilestoneEntry(
+                    id: milestone.id, earnedDay: 20261101, recordedAt: record.firstRanAt, seen: true, celebrated: true
+                ))
+            }
+            add(id, 20261121)
+        case .small: unsee(["coverage.1.1.5"])
+        case .several: unsee(["coverage.1.1.5", "blocks.1.500", undatedID])
+        case .reveal: record.reveal = .pending
+        case nil: break
+        }
+        return record
+    }
+
     /// Writes the seed where the ledger will first read it.
     static func seedMilestones(at url: URL) {
-        guard seedsMilestones, let data = try? JSONEncoder().encode(milestoneRecord) else { return }
+        guard seedsMilestones, !CommandLine.arguments.contains(milestoneRelaunchArgument),
+              let data = try? JSONEncoder().encode(milestoneRecord(for: milestoneCardSeed)) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url)
     }

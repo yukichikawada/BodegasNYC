@@ -318,14 +318,17 @@ private final class OnceResume {
 
 /// MapKit's snapshotter with the picture's look: the dark trait collection,
 /// the muted standard configuration with the wayfinding filter (#154 DS8),
-/// flat, north-up.
+/// flat, north-up. The milestone screen (#280 PR 3) asks for the phone's own
+/// appearance instead.
 struct MapKitWalkSnapshotter: WalkMapSnapshotting {
+    var style = UIUserInterfaceStyle.dark
+
     func snapshot(region: MKCoordinateRegion, size: CGSize) async throws -> WalkMapSnapshot {
         let options = MKMapSnapshotter.Options()
         options.region = region
         options.size = size
         options.traitCollection = UITraitCollection(mutations: { traits in
-            traits.userInterfaceStyle = .dark
+            traits.userInterfaceStyle = style
             traits.displayScale = SharedWalkCard.scale
         })
         let configuration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)

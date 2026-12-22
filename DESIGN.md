@@ -176,7 +176,8 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   hiding private subviews, which is not shippable and comes back after a camera move), so the app does
   not try to remove it. Re-check it on each iOS 27.x seed (#166).
 - Read: bodega detail, reviews, photos. Opaque page, system sections, display register on the name.
-- Experience: the first add. The only authored choreography in the app.
+- Experience: the first add and the milestone celebration (#280 DS2). The only two authored
+  choreographies in the app; the second plays only when the user taps for it.
 
 **Reference sites:** none; competitive research declined 2026-10-20. Two independent proposals
 (Codex, Claude subagent) were run against the same brief and synthesized here.
@@ -199,9 +200,9 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   (#220 DS1), which never share a map with violet.
 - One tint, Deli Green, for every control and every bodega pin: it means tappable, and it is
   the brand green. It never means status or success.
-- System face everywhere; one display register (heavy, condensed) on four surfaces in the app,
-  a fifth on the exported Share a Walk picture (#177 DS3) and a sixth on the exported recap frame
-  (#221 DS1).
+- System face everywhere; one display register (heavy, condensed) on five surfaces in the app
+  (the milestone screen is the fifth, #280), and on three exported pictures: Share a Walk (#177 DS3), the
+  recap frame (#221 DS1) and the milestone picture (#280).
 - Copy is in voice (see `AppCopy`), one symbol per surface, the cat appears sparingly. On the map
   screen `figure.walk` is the floating Streets Walked button's alone, `calendar` is Your Walks in the
   top bar and `gearshape` is Settings (#213 DS3).
@@ -253,13 +254,14 @@ corner at night; the map tiles already switch, so the chrome follows the system 
 - Orange is the cat and only the cat (cat pins, the cat symbol in the onboarding spine, the
   first-add card, the noBodegas empty state), and the Streets Walked intro's symbol (#126 D3). Yellow is stars and only stars,
   and the driven line in Los Angeles and the Bay Area (#251 DS1, #252 DS1: the `driven` gold, its stripes
-  and the calendar's drive dash). The gold never appears on a control.
+  and the calendar's drive dash), and a finished freeway's medal with its rays and coins, which is driving
+  (#280 DS2). The gold never appears on a control.
 - Pink is the bathroom pin and nothing else (#210): a bodega with a bathroom and no cat. A cat
   wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
   detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
   and its per-day bars, Rewind's ruler dots and its selected day's new-block line, the Milestones
-  record's tier dots, and nothing else
+  record's tier dots, a walking milestone's medal with its rays and coins, and nothing else
   (#154, superseding #108 D1; widened by #170 D2, #188, #220 and #280): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
   In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
@@ -334,9 +336,10 @@ MapKit's own labels, and should move like Apple built it. A bundled face would c
 plumbing and read as a web app. There is no font to load.
 
 **Display register (D5, 2026-10-20):** weight `.heavy`, width `.condensed` (`Font.Width`), on
-exactly four surfaces: onboarding page titles (`.largeTitle`), the first-add card title
-(`.headline`), the bodega name in the detail header (`.title`), and the Streets Walked intro
-headline (`.largeTitle`, #126 D4). In SwiftUI:
+exactly five surfaces: onboarding page titles (`.largeTitle`), the first-add card title
+(`.headline`), the bodega name in the detail header (`.title`), the Streets Walked intro
+headline (`.largeTitle`, #126 D4), and the milestone screen's name (`.largeTitle`, #280), the seventh surface
+counting the two exported ones below. In SwiftUI:
 `.font(.display(.largeTitle))`. The register lives only in `Font.display(_:)`
 (`BodegasNYC/Views/Font+Display.swift`); never write the width chain inline. This amends DD1's
 `.largeTitle.bold()`. Condensed, not compressed: compressed heavy degrades at accessibility
@@ -345,8 +348,11 @@ Exception, for the exported Share a Walk picture only (#177 DS3): its block coun
 is a fifth display-register surface, drawn by `SharedWalkCard` in UIKit (SF Pro heavy, condensed
 width, 34 pt, tabular digits), since a rendered image cannot use `Font.display`. A second
 exception, for exported media only (#221 DS1): the monthly recap frame's running count ("212 new
-blocks") is a sixth surface, drawn by `WalkRecapRenderer` with the picture's font. The app's own
-screens keep the four.
+blocks") is a sixth surface, drawn by `WalkRecapRenderer` with the picture's font. The milestone
+belongs to one surface wherever it is drawn (#280): the medal's number and lights on's counter are lettering in
+a drawing, sized to it by `Font.displayArt(size:weight:)` and hidden from VoiceOver, which hears the name
+instead; the milestone picture sets its name in the same register at 34 pt (`MilestonePicture`). `displayArt`
+is for those only.
 
 **Scale:** Dynamic Type text styles only, never fixed point sizes except for symbol sizes
 (44pt onboarding spine, 28pt card symbol column, 14pt pin glyph) and the pin label, which is
@@ -418,7 +424,7 @@ at the 16pt inset.
 `maxWidth: 560pt`, top-aligned at 25% of the height.
 
 **Density:** medium on the map (one floating object at a time in the bottom slot; precedence
-placement card > Rewind card (#220) > first-add card > recorder problem > empty state (loadFailed, noneNearby or
+placement card > Rewind card (#220) > first-add card > recorder problem > milestone (#280 DS6) > empty state (loadFailed, noneNearby or
 noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > month-end recap card (#221) > zoom in for
 blocks, #123 DS2, #213), comfortable on
 onboarding and detail. The floating buttons at the bottom-trailing corner are controls, not a
@@ -864,8 +870,42 @@ accessibility sizes. States: a first count shows "—" (as each number does if t
 nothing earned is "Nothing yet. One percent of Manhattan is 93 blocks." in `.primary` over the nearest three,
 and heads the list over every place at no tiers; a region with no count shows its earned rows without a
 number; when the counts fail the section hides with them. Showing either surface marks nothing seen.
+In the full list a place with a big milestone earned is a button with a chevron, hint "Opens the medal.", and
+opens the milestone screen for its newest one (one not celebrated yet first); Your Blocks' own section rows
+do not open.
 VoiceOver: each row is one element, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next, October 30,
 2026."; Back returns focus to See All.
+
+**Milestone card** (`MilestoneCard`, `MilestoneOffer`, #280 PR 3, DS6, DS7, DS13): the bottom slot's card for
+milestones not yet seen, in the standard card chrome with `medal` in `.secondary`. One: its name, its count and
+See It ("Ten percent of Manhattan." / "960 of 9,300 blocks."). Several: "Three new milestones." and See Them.
+Those earned before Milestones first ran: "Nine milestones so far." and See Them, once ever, never worded as new. A
+freeway says "Counted by main lanes.", never a length, since the Freeways row counts the whole length. See It
+opens the milestone screen for a big one and the full list, scrolled to the row, for a small one; See Them opens
+the list. Tapping or closing marks what the card named seen; showing it marks nothing. One card per open of the
+app: one on screen never grows, and one held back spends nothing. Held back in placement, the first add and
+Rewind. VoiceOver hears the title once when the card appears.
+
+**Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
+DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
+1,000 blocks, 100 miles), opened only by a tap. `MilestoneStageLayout` places it. The burst's
+coins and open rays pass behind the words while they fly; once the medal has settled, its faint rays end before
+the words and buttons, and nothing is behind them. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
+accessibility sizes), its blocks fitted above the medal, which rests at 0.38 of the width (0.22) on the map's
+lower edge; under it on `systemBackground` the name in the display register, the count, the date ("October 2026"
+when the day is unknown), then Share `.bordered` and Done `.borderedProminent` pinned at the bottom, stacked at
+the accessibility sizes. Landscape: map and medal (0.40 of the height) on the leading side, words and buttons on the other. Words that
+do not fit scroll and fade out over a chevron. Beside an earlier day's date the count says it is today's:
+"2,325 of 9,300 blocks now." The medal is gold for driving and the region's walked colour in the phone's own
+appearance for walking (`MilestoneMedal.metal(for:in:)` is the one switch), so the Bay's is Pacific blue in light
+and pale iron in dark. Letters are white where white has 4.5 to 1 on the metal and a near-black of it where not.
+Gold is one gold in both; in light its rays and coins take the driven line's deeper gold, which shows on white. A
+place that counts driven blocks reads "Of Blocks", not "On Foot".
+Motion is under Interaction. VoiceOver gets the still screen, focus on the name, then count, date, Share, Done.
+
+**Milestone picture** (`MilestonePicture`, #280 PR 3): the Share a Walk picture's size and band (360 x 450pt at
+3x, black, #1C1C1E band, "My Bodegas"), with the medal on its rays where the map would be, then the name, the
+count and the date. No map, route, street or coordinate, no link; the share sheet gets the picture and the name.
 
 **Your Walks sheet** (`YourWalksSheet`, `WalkCalendarView`, `WalkDayView`, `WalkProgressChart`, #170
 PR 1 and PR 2, DS1 to DS8): opened in one tap by the top bar's Your Walks button, `calendar`,
@@ -1284,7 +1324,9 @@ on the card and in the popover it is `.primary` (#95 D11).
 - Don't: put the display register on body, lists, card bodies, or labels.
 - Don't: nest a card in a card, add a colored edge to a card, or center a title.
 - Don't: apply glass to content or material to controls; don't frost whole pages.
-- Don't: add emoji, illustrations, confetti, badges, or a second mascot moment; the cat is sparing.
+- Don't: add emoji, illustrations, confetti, badges, or a second mascot moment; the cat is sparing. One
+  exception (#280 DS2): a big milestone's medal and its coins, on the milestone screen and its picture, after a
+  tap. No medal, coin or count badge anywhere else.
 - Don't: show a raw error string; use the voice (`emptyLoadFailedBody`) and a Retry.
 
 ## Motion
@@ -1349,6 +1391,21 @@ on the card and in the popover it is `.primary` (#95 D11).
   spring and a success haptic; at +0.6s the first-add card rises; if the bodega has a cat, the
   cat enters from +24pt with a spring and bounces once; the card auto-dismisses after 8s (never
   under VoiceOver). `AddCompletionCoordinator` owns the clock.
+- **The second authored moment (#280 DS2, DS3):** a big milestone's celebration, once per milestone and only
+  from a tap; never on launch, on foreground or by itself. `MilestoneMotion` is its clock, a pure function of
+  time. For a share of a place, lights on: the blocks light outward from the first one walked while the
+  counter climbs, about 2.8s (past 1,000 blocks an even sample is drawn). The counter is the board's size, 0.26
+  of the width at every text size, on a `systemBackground` plate over the map's lower edge, just above the name.
+  Landscape on an iPhone has no lights, the medal only; turned there mid-lights, the medal comes at once.
+  Before any play the screen holds for the place's blocks, up to 5s, then for its map, up to 2s more: the name
+  shows at once, over the region's map after 0.3s and then the place's own, unlit. Without the blocks the medal
+  plays alone; a map that fails is asked for again once, and again on return to the app. From 0.7s into a hold a
+  close (`xmark`, "Dismiss") stands top trailing: it leaves without marking the milestone celebrated. Then the medal spins three turns and lands at +1.1s with a haptic and 130 coins in its own metal,
+  rays open, and the count, date and buttons rise by +1.85s. It lands large, 0.54 of the width, over the dimmed
+  map, then settles to its place under it as the dim lifts. `MilestonePlayback` marks it seen when it reaches rest
+  with the app in front throughout, or when a tap skips to rest; left midway, it starts over on return. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
+  and words, no spin, wave, counter or coins, and the one haptic. Under Reduce Motion the screen cross-fades in and
+  out (0.25s) in place of the cover's slide.
 - **Reduce Motion:** pin fades in at rest (0.2s), cat appears in place, no breathe, onboarding
   exit opacity only, camera pan stays, the landings' tilt does not (they land level, #156 DS5). Bottom slot fades in place (map card and placement card,
   0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s).
@@ -1368,7 +1425,7 @@ on the card and in the popover it is `.primary` (#95 D11).
     back-button recordings); the pin releases 0.1s after the pop, `releaseSeconds = 0.4` (pop +
     0.1s, rounded to 0.05s). The detail's spinner waits 0.5s, so the page grows out of the pin
     with its content. Under Reduce Motion the system zoom becomes a crossfade.
-  - No haptic on pin tap; the first add keeps the app's one haptic.
+  - No haptic on pin tap; the app has two haptics, the first add's and the milestone medal's landing (#280).
 - **Photos (#107):** values live in `PhotoMotion`. Viewer controls 0.2s `easeOut`, opacity only;
   upload row status 0.15s `easeOut`; caption band expand 0.25s `easeInOut`; new gallery thumbnails
   0.25s `easeInOut`. Under Reduce Motion everything is opacity only (the caption band expands
@@ -1453,3 +1510,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-06 | #252 PR B the Bay Area as region 3 (design DS1 to DS3, DS1.1 to DS1.4, DS2.1, DS2.2, DS3.1; eng E3): the Bay Area's palette is Iron and Gold, after San Francisco City FC: walks in a new `walkedIron` asset (#1F2933 / #E3E7EC; Increase Contrast #000000 / #FFFFFF, no track), drives in the existing `driven` gold, a block walked and driven as stripes (the gold line with iron over it in dashes), a Bay Area walk drawn in #E3E7EC on the always-dark pictures; the region is "The Bay" (its total row, the share form's place, Clear History's list), the map button BAY, SF or CV; Your Blocks lists the total and two city rows, San Francisco then Castro Valley; freeways are bare numbers ("280", "101", "880"); the empty state "Walk or drive somewhere. Hella blocks to go."; the freeways footer stays "Each direction counts." (DS2.1); every other string is Los Angeles's | The owner asked for the club as the inspiration and picked Iron and Gold from a board of club palettes; gold means driven in every region, so only the walked colour is the Bay Area's own. Iron sits near the map's ink, so the walked mark's form carries it on the map and the real-tile captures beside street names go to the owner |
 | 2026-12-06 | #252 PR B palette amended (owner, after real-tile captures on a board): the Bay Area's walked asset becomes `walkedBay`, Los Angeles's Pacific blue in light (#1D4ED8, Increase Contrast #1E3A8A) and pale iron at night (#E3E7EC, Increase Contrast #FFFFFF); driven stays the `driven` gold, the stripes keep their form, the always-dark pictures keep #E3E7EC | The owner saw iron on real light tiles, where the solid walked line at far zoom read like a map road with the street's lettering on it, and chose the Pacific blue for light mode; pale iron tested well on real dark tiles and stays |
 | 2026-12-21 | #280 PR 2 the Milestones record (design DS1, DS4, DS7 to DS9, DS11 to DS13; owner D5, D6): Your Blocks gains a Milestones section after the counts, three latest earned and three nearest next, and See All pushes a list by region; a place's tiers are 9pt dots in its region's walked colour, filled when earned and rings when not, always beside the number now; a freeway's percent says "of main lanes" | The owner chose breadcrumb tiers, and a summary with its own list so the record never buries the block counts the sheet exists for; amends Your Blocks' "no progress bars, no cyan" for these dots only |
+| 2026-12-21 | #280 PR 3 the milestone moment (design DS2, DS3, DS6 to DS9, DS11 to DS13; owner D1): a bottom card under the recorder's for milestones not yet seen; a big one opens a full-screen celebration, lights on for a share of a place, then a spinning medal with coins, rays and a haptic, once and only from a tap; a picture to share with the medal and no map; the record's list reopens it at rest | The owner asked for a loud celebration; it is the one exception to no confetti or badges, the second authored moment and the second haptic, and stays behind a tap so it never interrupts a walk or a drive |

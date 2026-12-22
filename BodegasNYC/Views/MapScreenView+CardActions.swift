@@ -25,6 +25,8 @@ extension MapScreenView {
             addCompletion?.dismissFirstAddCard()
         case .recorder(let problem):
             if problem.opensSettings { openSettings() }
+        case .milestone(let offer):
+            openMilestoneOffer(offer)
         case .recapOffer(let offer):
             // Play Recap (#221 DS6): the month is stored first, then Your
             // Walks opens on Recap at it and plays; closing that sheet
@@ -38,12 +40,15 @@ extension MapScreenView {
         }
     }
 
-    /// The close: the recorder card hides for its problem (DS5); the recap
-    /// card for good (#221 D4); the streets banner for this launch.
+    /// The close: the recorder card hides for its problem (DS5); the milestone
+    /// card marks what it stood for seen (#280 DS7); the recap card for good
+    /// (#221 D4); the streets banner for this launch.
     func dismissBottomCard(_ content: MapBottomCard.Content) {
         switch content {
         case .recorder:
             streetsWalkedViewModel?.dismissRecorderCard()
+        case .milestone(let offer):
+            streetsWalkedViewModel?.milestoneCardActedOn(offer)
         case .recapOffer(let offer):
             streetsWalkedViewModel?.closeRecapOffer(offer)
         default:

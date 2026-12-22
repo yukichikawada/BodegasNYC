@@ -32,7 +32,7 @@ This project has a second, equally real goal: it's a portfolio piece. It needs t
 - No monetization (ads, subscriptions, sponsored listings).
 - iOS only — no Android, no web app.
 - No city-selection UI. (The "NYC only, no multi-region data model" non-goal was reversed by #249: Streets Walked now counts blocks per region; see 5.1.)
-- No real-time chat, streaks, points, or leaderboards (see [Reach Goals](#6-out-of-scope--reach-goals)). Milestones are the one exception to the original "no gamification" (#280): a private, on-device record of what you have walked and driven.
+- No real-time chat, streaks, points, or leaderboards (see [Reach Goals](#6-out-of-scope--reach-goals)). Milestones are the one exception to the original "no gamification" (#280): a private, on-device record of what you have walked and driven, with a celebration for the big ones that plays only when tapped and a picture you can choose to share.
 
 ## 3. Target Users
 

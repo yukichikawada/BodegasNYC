@@ -80,6 +80,7 @@ struct MapScreenView: View {
     /// and the button it opened from, which gets focus back (#213 PR 3).
     @State var streetsSheet: StreetsSheet?
     @State var streetsSheetOrigin: StreetsSheetOrigin?
+    @State var milestoneMoment: MilestoneMoment? // #280 PR 3, `MapScreenView+Milestones.swift`
     /// The Streets Walked intro (#126, `MapScreenView+StreetsWalkedIntro.swift`).
     @State var showingStreetsWalkedIntro = false
     @State var introStartsRecording = false
@@ -190,6 +191,7 @@ struct MapScreenView: View {
             isPlacing: isPlacingBodega,
             firstAdd: addCompletion?.firstAddCard.map { MapBottomCard.FirstAdd(hasCat: $0.hasCat) },
             recorder: streetsWalkedViewModel?.cardProblem,
+            milestone: streetsWalkedViewModel?.milestoneOffer.offer, // #280 PR 3
             emptyState: MapBottomCard.bodegaEmptyState(
                 browseMode: viewModel.browseMode,
                 isLoadedEmpty: viewModel.isLoadedEmpty,

@@ -20,7 +20,7 @@ extension MapScreenView {
                 hasFirstAddCard: addCompletion?.firstAddCard != nil
             ),
             isOwnSheetUp: streetsSheet != nil || showingClearConfirmation || historyExport.isPresenting
-                || historyImportUI.isPicking,
+                || historyImportUI.isPicking || milestoneMoment != nil,
             isAwaitingLocationPrompt: locationPermissionClient.hasPendingAuthorizationRequest,
             isCameraMoving: isCameraMoving,
             recordingState: streetsWalkedViewModel.recordingState,

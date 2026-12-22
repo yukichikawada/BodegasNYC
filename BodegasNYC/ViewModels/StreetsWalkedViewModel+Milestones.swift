@@ -7,7 +7,7 @@ struct MilestoneRecordState {
     /// The last read, kept across openings as the counts are; `nil` before
     /// the first one and after Clear History.
     var snapshot: MilestoneSnapshot?
-    /// Your Blocks is on screen: read again after each pass only then.
+    /// Your Blocks is on screen: read again after each pass then.
     var isOpen = false
 }
 
@@ -35,22 +35,24 @@ extension StreetsWalkedViewModel {
         Task { await readMilestones() }
     }
 
-    /// After a pass, for the open sheet; put on screen with its counts.
+    /// After a pass, for the open sheet, put on screen with its counts, and
+    /// for the map's card (#280 PR 3).
     func milestonesAfterPass() async -> MilestoneSnapshot? {
-        milestoneRecord.isOpen ? await matcher.milestoneSnapshot() : nil
+        milestoneRecord.isOpen || milestoneOffer.isEnabled ? await matcher.milestoneSnapshot() : nil
     }
 
     /// Clear History emptied the ledger: nothing of the old one stays up.
     func milestonesDidClear() async {
         milestoneRecord.snapshot = nil
+        milestoneOffer.offer = nil
         if milestoneRecord.isOpen { await readMilestones() }
     }
 
     /// Dropped when a Clear History overtakes it.
-    private func readMilestones() async {
+    func readMilestones() async {
         let generation = matcher.generation
         guard let snapshot = await matcher.milestoneSnapshot(), matcher.generation == generation else { return }
-        milestoneRecord.snapshot = snapshot
+        land(snapshot)
     }
 }
 
@@ -97,6 +99,9 @@ extension MilestoneEngine {
     }
 
     static func ledgerURL(besideStoreOf container: ModelContainer) -> URL {
+        #if DEBUG
+        if let kept = UITestFixtures.milestoneLedgerURL { return kept }
+        #endif
         let folder = if let store = container.configurations.first, !store.isStoredInMemoryOnly {
             store.url.deletingLastPathComponent()
         } else {

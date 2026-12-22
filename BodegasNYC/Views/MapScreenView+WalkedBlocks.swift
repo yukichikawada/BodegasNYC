@@ -54,7 +54,9 @@ extension MapScreenView {
         // the intro's gate, so the two never compete for one presentation
         // (#126 eng).
         streetsWalkedIntro(
-            settingsFocusHooks(historyImportHooks(historyFileDialogs(rewindHooks(content, proxy: proxy))))
+            settingsFocusHooks(historyImportHooks(historyFileDialogs(milestoneHooks(
+                rewindHooks(content, proxy: proxy)
+            ))))
                 .onChange(of: streetsWalkedViewModel?.walkedRunsVersion) { refreshWalkedOverlay(proxy) }
                 .onChange(of: streetsWalkedViewModel?.showsWalkedOverlay) { refreshWalkedOverlay(proxy) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
@@ -66,12 +68,9 @@ extension MapScreenView {
                     if let streetsWalkedViewModel {
                         switch sheet {
                         case .yourBlocks:
-                            // Start Recording closes the sheet first, then runs
-                            // the Settings menu's path (#213 PR 3).
-                            YourBlocksSheet(viewModel: streetsWalkedViewModel) {
-                                historyImportUI.startsRecordingAfterDismiss = true
-                                streetsSheet = nil
-                            }
+                            yourBlocksSheet(streetsWalkedViewModel)
+                        case .milestones(let row): // the milestone card (#280 PR 3)
+                            yourBlocksSheet(streetsWalkedViewModel, opening: .milestones(row: row))
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
                         case .yourWalksRecap(let month): // the month-end card's Play Recap (#221)
                             YourWalksSheet(viewModel: streetsWalkedViewModel, opening: .recap(month))
@@ -80,6 +79,17 @@ extension MapScreenView {
                     }
                 }
         )
+    }
+
+    /// Your Blocks, however it opens. Start Recording closes the sheet
+    /// first, then runs the Settings menu's path (#213 PR 3).
+    private func yourBlocksSheet(
+        _ viewModel: StreetsWalkedViewModel, opening: YourBlocksSheet.Page? = nil
+    ) -> some View {
+        YourBlocksSheet(viewModel: viewModel, opening: opening) {
+            historyImportUI.startsRecordingAfterDismiss = true
+            streetsSheet = nil
+        }
     }
 
     /// Recomputes what the walked layer draws for the settled region; a
@@ -178,9 +188,11 @@ extension MapScreenView {
 /// and Your Walks never compete, and the intro's gate reads one flag. An
 /// import (#180 design D1) takes the same slot, replacing either (D8).
 /// The month-end card's Play Recap opens Your Walks on Recap at its month
-/// (#221 PR 3).
+/// (#221 PR 3). The milestone card opens Your Blocks on its milestones list,
+/// at a row (#280 PR 3).
 enum StreetsSheet: Identifiable, Hashable {
     case yourBlocks
+    case milestones(row: String?)
     case yourWalks
     case yourWalksRecap(RecapMonth)
     case importHistory
