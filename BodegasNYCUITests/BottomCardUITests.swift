@@ -77,6 +77,25 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
     }
 
+    /// protects=#291 QA: "Couldn't reach the map." with its symbol is too tall for an iPhone 17 Pro in landscape at the
+    /// largest text size, so it is drawn without: the title is the card's first line and Retry is on the card;
+    /// fails_when=the symbol pushes Retry off the card, or the card is measured in one form and drawn in another;
+    /// no_claim=other cards and phones (`MapBottomCardFitTests`, which measures and does not see what is drawn).
+    @MainActor
+    func testTheLoadFailedCardDropsItsSymbolBeforeRetryInLandscape() throws {
+        let app = launch(recording: false, ["-UITestBodegaFailures", "9"])
+        defer { _ = rotate(app, to: .portrait) }
+        let title = app.staticTexts["Couldn't reach the map."]
+        XCTAssertTrue(title.waitUntilExists(timeout: 30), "the load-failed card never showed")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the card never came to rest")
+        capture("load-failed-ax5-landscape")
+        assertOnTheCard(title, "the title", card: "map.emptyStateCard", app)
+        assertOnTheCard(app.buttons["Retry"].firstMatch, "Retry", card: "map.emptyStateCard", app)
+        let card = app.descendants(matching: .any)["map.emptyStateCard"].frame
+        XCTAssertEqual(title.frame.minY, card.minY + 16, accuracy: 2, "the title is not the card's first line")
+    }
+
     /// protects=#291 QA: on an iPhone 17 Pro the add tip, which just fits, keeps the frames it had before cards could
     /// scroll (measured on main c8919cd: Dismiss at y -1, Add a Bodega from 257 to 334), so its action is not below
     /// a fold; fails_when=the card scrolls or moves; no_claim=other phones (`TipView` renders nothing in a unit

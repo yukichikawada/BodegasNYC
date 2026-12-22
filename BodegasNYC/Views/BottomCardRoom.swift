@@ -6,6 +6,9 @@ import SwiftUI
 /// top bar, on screen and usable: placement's three stacked buttons at the
 /// largest text size in landscape do.
 nonisolated struct BottomCardRoom: Equatable, Sendable {
+    /// The height the slot offers a card, up to the safe area's top; no limit
+    /// until the map is measured, and in previews.
+    var height: CGFloat = .infinity
     /// From the window's top to the safe area's.
     var topMargin: CGFloat = 0
     /// Whether the top bar's trailing buttons are over the card's close.
@@ -33,6 +36,7 @@ nonisolated struct BottomCardRoom: Equatable, Sendable {
 
     /// - Parameter safeArea: the map's safe area in the window.
     init(safeArea: CGRect) {
+        height = safeArea.height > 0 ? safeArea.height - MapScreenView.attributionClearance : .infinity
         topMargin = max(0, safeArea.minY)
         let beside = (safeArea.width - MapFloatingButtonsLayout.cardMaxWidth) / 2
         let closeTrailing = beside + MapFloatingButtonsLayout.cardSideInset
@@ -71,17 +75,23 @@ struct SpareCardSymbol<Symbol: View>: View {
 /// candidate for its ideal height, with no height offered, and an ideal
 /// height is not what a card needs: Rewind's reserved second lines give way
 /// when room is short (312 pt ideal, 192 laid out). Asked that, this answers
-/// with the least height the card can take, less `allowance`; asked anything
-/// else, and when placed, it passes the proposal through, so a card that
-/// does not scroll is laid out exactly as without it.
+/// with the least height the card can take, less `allowance`, or more than
+/// any screen when that is over `room`; asked anything else, and when placed,
+/// it passes the proposal through, so a card that does not scroll is laid out
+/// exactly as without it.
+///
+/// `room` and not the proposal decides, because the slot's stack proposes the
+/// card's chosen height again to place it: a card 317 pt high without its
+/// symbol was then drawn with it, since 389 less the allowance is under 317.
 struct BottomCardFitLayout: Layout {
+    let room: CGFloat
     let allowance: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let card = subviews.first else { return .zero }
         guard proposal.height == nil else { return card.sizeThatFits(proposal) }
         var size = card.sizeThatFits(ProposedViewSize(width: proposal.width, height: 0))
-        size.height = max(0, size.height - allowance)
+        size.height = size.height - allowance <= room ? max(0, size.height - allowance) : 100_000
         return size
     }
 

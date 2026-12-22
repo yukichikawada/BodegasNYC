@@ -176,6 +176,7 @@ struct MapBottomCard: View {
             ) {
                 EmptyStateSymbol(state: state)
             }
+            .accessibilityIdentifier("map.emptyStateCard")
         case .recorder(let problem):
             // DS1: 28pt `.secondary` symbol, `.headline` title,
             // `.subheadline` `.primary` body, `.bordered` Open Settings when
@@ -309,7 +310,8 @@ struct MapBottomCardChrome: ViewModifier {
     }
 
     private func fixed(_ content: Content) -> some View {
-        BottomCardFitLayout(allowance: room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)) {
+        let allowance = room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)
+        return BottomCardFitLayout(room: room.height, allowance: allowance) {
             clipped(content.padding(insets))
         }
     }

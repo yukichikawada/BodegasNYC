@@ -110,7 +110,8 @@ struct MapBottomCardFitTests {
     ) -> UIHostingController<some View> {
         let room = scrolls ? phone.room : BottomCardRoom(topMargin: 10_000, topBarCoversClose: false)
         let compact = phone.offer.width > phone.offer.height
-        let host = UIHostingController(rootView: card.view
+        // In a stack as in the slot, which proposes the card's own height again when it places it.
+        let host = UIHostingController(rootView: VStack(spacing: 0) { card.view }
             .environment(\.dynamicTypeSize, size)
             .environment(\.verticalSizeClass, compact ? .compact : .regular)
             .environment(\.bottomCardRoom, room)
@@ -155,7 +156,8 @@ struct MapBottomCardFitTests {
     /// protects=#291 QA: at the largest text size in landscape, known cards take the form that keeps their controls in
     /// view: "Couldn't reach the map." without its symbol on the SE and the 17 Pro, placement and Rewind whole, the
     /// recorder's paused card scrolling; fails_when=the rule or a card's height changes so that one takes another
-    /// form; no_claim=the add tip (`BottomCardUITests`). The forms and heights are written down here from the
+    /// form; no_claim=the add tip and what is drawn
+    /// (`BottomCardUITests`). The forms and heights are written down here from the
     /// measured cards and the screens' sizes, not computed from the app's rule.
     @Test func theLargestSizeInLandscape() throws {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)]
