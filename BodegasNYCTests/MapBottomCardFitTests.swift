@@ -21,7 +21,7 @@ struct MapBottomCardFitTests {
     private struct Phone {
         let name: String
         let safeArea: CGRect
-        var offer: CGSize {
+        @MainActor var offer: CGSize {
             CGSize(width: safeArea.width, height: safeArea.height - MapScreenView.attributionClearance)
         }
         var room: BottomCardRoom { BottomCardRoom(safeArea: safeArea) }
@@ -86,6 +86,25 @@ struct MapBottomCardFitTests {
     /// The card's height as the slot measures it; `scrolls: false` gives it
     /// room without end above the offer, so it is never swapped.
     private func height(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true) -> CGFloat {
+        host(card, on: phone, size: size, scrolls: scrolls).sizeThatFits(in: phone.offer).height
+    }
+
+    /// Whether the card is laid out in its scrolling form: a scroll view is in the hosted card (none of the cards
+    /// has one of its own).
+    private func isScrolling(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true) -> Bool {
+        let host = host(card, on: phone, size: size, scrolls: scrolls)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: phone.offer))
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer { window.isHidden = true }
+        func hasScrollView(_ view: UIView) -> Bool { view is UIScrollView || view.subviews.contains(where: hasScrollView) }
+        return hasScrollView(host.view)
+    }
+
+    private func host(
+        _ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool
+    ) -> UIHostingController<some View> {
         let room = scrolls ? phone.room : BottomCardRoom(topMargin: 10_000, topBarCoversClose: false)
         let compact = phone.offer.width > phone.offer.height
         let host = UIHostingController(rootView: card.view
@@ -93,7 +112,7 @@ struct MapBottomCardFitTests {
             .environment(\.verticalSizeClass, compact ? .compact : .regular)
             .environment(\.bottomCardRoom, room))
         host.safeAreaRegions = []
-        return host.sizeThatFits(in: phone.offer).height
+        return host
     }
 
     /// protects=#291: at every text size on every phone shape, a card whose content is all on screen (and its close
@@ -108,6 +127,7 @@ struct MapBottomCardFitTests {
                 let full = height(card, on: phone, size: size, scrolls: false)
                 let shown = height(card, on: phone, size: size)
                 let most = phone.offer.height + phone.room.allowance(topPadding: 16, keepsCloseClear: card.keepsCloseClear)
+                #expect(isScrolling(card, on: phone, size: size) == (full > most), "\(card.name) on \(phone.name)")
                 if full <= most {
                     #expect(shown == full, "\(card.name) on \(phone.name) fits at \(full) pt, is \(shown)")
                 } else {
@@ -125,10 +145,20 @@ struct MapBottomCardFitTests {
         for phone in Self.phones {
             for card in try [Self.placement(), Self.rewind(walksOnly: false), Self.rewind(walksOnly: true)] {
                 let full = height(card, on: phone, size: size, scrolls: false)
-                #expect(height(card, on: phone, size: size) == full, "\(card.name) scrolls on \(phone.name)")
+                let shown = height(card, on: phone, size: size)
+                #expect(shown == full, "\(card.name) on \(phone.name) is \(shown), not \(full) pt")
+                #expect(!isScrolling(card, on: phone, size: size), "\(card.name) scrolls on \(phone.name)")
                 let most = phone.offer.height + phone.room.allowance(topPadding: 16, keepsCloseClear: card.keepsCloseClear)
                 #expect(full <= most, "\(card.name) on \(phone.name) needs \(full) of \(most) pt")
             }
+        }
+    }
+
+    /// protects=the reference the tests above compare with: given room without end, no card scrolls, so its height is
+    /// the one from before #291; fails_when=the chrome ignores its allowance; no_claim=anything on a phone.
+    @Test func theReferenceNeverScrolls() throws {
+        for card in try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)] {
+            #expect(!isScrolling(card, on: Self.phones[0], size: .accessibility5, scrolls: false), "\(card.name)")
         }
     }
 
