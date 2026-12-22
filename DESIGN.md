@@ -839,7 +839,9 @@ to DS9, DS11 to DS13): a "Milestones" section in Your Blocks, after every region
 before the Motion row and status, and the full list its last row, See All, pushes in the same sheet (same
 ground and detents, Back and Done). The section holds the three latest earned, newest first, each
 titled as an event ("Reached ten percent of Manhattan."), then up to three others under way, nearest
-their next tier first; one row per place, so a place's newer tier replaces its older one. The list has
+their next tier first; one row per place, so a place's newer tier replaces its older one. At most one of
+the latest is a first, the newest, so a day of firsts leaves the other slots to tiers (or empty); it stands
+for the place it names, which is then not under next, and gives way when that place has a tier. The list has
 one section per region in Your Blocks' order (total, areas, "Blocks walked" or "Miles walked", then
 freeways started or finished, by number) and Firsts last, newest first. Row: the name in `.body`; its
 tiers as the trail's dots, 9pt at every text size, 8pt apart, in the region's walked colour (Increase

@@ -110,6 +110,54 @@ struct MilestonesContentTests {
         #expect(content.latest[1].tiers == [false, false, true, false, false])
     }
 
+    /// protects=one row per place when a first names it: a new user's first
+    /// block shows one first and not the two others of that day, and the place
+    /// that first names is not repeated under next, while the rest under way
+    /// is; fails_when=Manhattan is both a first and next, or two firsts show;
+    /// no_claim=which of one day's firsts the ledger puts newest.
+    @Test func aFirstStandsForThePlaceItNames() throws {
+        func section(_ ids: [String]) throws -> MilestonesContent {
+            let earned = try ids.map { try Self.earned($0, 20261101) }
+            let snapshot = MilestoneSnapshot(earned: earned, regions: [1: Self.newYork([1: 1], earned: earned)])
+            return MilestonesContent(snapshot: snapshot, yourBlocks: Self.yourBlocks())
+        }
+        let place = try section(["first.counted.1.1", "first.counted.1.all", "first.walked"])
+        #expect(place.latest.map(\.title) == ["First block in Manhattan."])
+        #expect(place.next.map(\.title) == ["Blocks walked in New York City", "New York City"])
+        let region = try section(["first.counted.1.all", "first.walked", "first.counted.1.1"])
+        #expect(region.latest.map(\.title) == ["First block in New York City."])
+        #expect(region.next.map(\.title) == ["Manhattan", "Blocks walked in New York City"])
+        let walked = try section(["first.walked", "first.counted.1.1", "first.counted.1.all"])
+        #expect(walked.latest.map(\.title) == ["First block walked."])
+        #expect(walked.next.map(\.title) == ["Manhattan", "Blocks walked in New York City", "New York City"])
+        for content in [place, region, walked] { #expect(content.groups.last?.rows.count == 3) }
+    }
+
+    /// protects=firsts never crowd the tiers out: with four firsts newer than
+    /// every tier, the newest one shows and the two newest tiers follow; a
+    /// first whose place has a tier leaves its slot to a tier; the list keeps
+    /// every first; fails_when=a second first shows, a tier is missing, or a
+    /// place has a first and a tier; no_claim=the rows' look.
+    @Test func firstsLeaveRoomForTiers() throws {
+        let tiers = [
+            try Self.earned("coverage.1.1.5", 20261030), try Self.earned("blocks.1.500", 20261018),
+            try Self.earned("coverage.1.3.1", 20261012), try Self.earned("coverage.1.1.1", 20260914)
+        ]
+        func section(_ firsts: [String]) throws -> MilestonesContent {
+            let earned = try firsts.map { try Self.earned($0, 20261124) } + tiers
+            return MilestonesContent(snapshot: MilestoneSnapshot(earned: earned), yourBlocks: Self.yourBlocks())
+        }
+        let four = try section(["first.freeway", "first.driven", "first.counted.2.1", "first.counted.2.all"])
+        #expect(four.latest.map(\.title) == [
+            "First freeway block driven.", "Reached five percent of Manhattan.", "Walked 500 blocks in New York City."
+        ])
+        #expect(four.groups.last?.rows.count == 4)
+        let repeated = try section(["first.counted.1.3", "first.walked"])
+        #expect(repeated.latest.map(\.title) == [
+            "Reached five percent of Manhattan.", "Walked 500 blocks in New York City.", "Reached one percent of Brooklyn."
+        ])
+    }
+
     /// protects=DS4's list: grouped by region in Your Blocks' order, each
     /// with its total, its areas, its distance, then freeways started or
     /// finished by number, and every first last, newest first; a region

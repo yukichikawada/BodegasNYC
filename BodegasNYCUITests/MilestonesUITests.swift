@@ -70,7 +70,9 @@ final class MilestonesUITests: XCTestCase {
         }
         let tops = [manhattan, blocks, brooklyn, city, seeAll].map(\.frame.minY)
         XCTAssertEqual(tops, tops.sorted(), "the section is out of order")
-        XCTAssertTrue(!status.exists || status.frame.minY > seeAll.frame.minY, "the status line comes first")
+        XCTAssertTrue(scrollSheet(app, to: status), "no status line")
+        XCTAssertTrue(seeAll.exists, "See All is not on screen with the status line to compare")
+        XCTAssertGreaterThan(status.frame.minY, seeAll.frame.minY, "the status line comes first")
 
         seeAll.tap()
         XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "See All opened nothing")
@@ -107,7 +109,13 @@ final class MilestonesUITests: XCTestCase {
             XCTAssertTrue(scrollSheet(app, to: row), "no row for \(place)")
             XCTAssertTrue(row.label.contains(", 0 of 7 tiers, 0 percent now"), row.label)
         }
-        XCTAssertFalse(element(app, "milestones.row.first.walked").exists)
+        // The region's last row, then the end of the list, where the firsts would be.
+        let last = element(app, "milestones.row.1.distance")
+        XCTAssertTrue(scrollSheet(app, to: last), "no row for the blocks walked")
+        app.collectionViews.firstMatch.swipeUp()
+        XCTAssertTrue(last.waitUntilHittable(timeout: 5), "the end of the list does not show its last row")
+        let first = element(app, "milestones.row.first.walked")
+        XCTAssertTrue(staysFalse(for: 1) { first.exists }, "a first is listed with nothing earned")
         app.buttons["Done"].tap()
         XCTAssertTrue(listed.waitUntilGone(timeout: 5), "Done left the sheet up")
     }

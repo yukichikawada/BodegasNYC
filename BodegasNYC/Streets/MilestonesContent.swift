@@ -49,6 +49,17 @@ nonisolated enum MilestoneLadder: Sendable, Hashable {
         }
     }
 
+    /// The place the row stands for in Your Blocks, where each has one row:
+    /// itself, and for a first the place it names, if any.
+    var shownPlace: MilestoneLadder {
+        if case .first(let milestone) = self, milestone.goal == .firstCounted { return .place(milestone.subject) }
+        return self
+    }
+
+    var isFirst: Bool {
+        if case .first = self { true } else { false }
+    }
+
     /// Every milestone of the ladder, lowest first.
     func milestones(in region: Region) -> [Milestone] {
         switch self {
@@ -128,7 +139,7 @@ struct MilestonesContent: Equatable {
 
     var state: State
     /// The section's rows, one per place: the latest three earned, newest
-    /// first, each titled by its newest milestone.
+    /// first, each titled by its newest milestone; at most one is a first.
     var latest: [MilestoneRow] = []
     /// Then up to three of the others, nearest their next tier first.
     var next: [MilestoneRow] = []
@@ -185,15 +196,14 @@ struct MilestonesContent: Equatable {
             }
         } else {
             state = .earned
-            var shown = Set<MilestoneLadder>()
-            let newest = entries.filter { shown.insert($0.ladder).inserted }.prefix(Self.sectionLimit)
+            let newest = Self.newest(entries)
             latest = newest.compactMap { entry in
                 let region = entry.ladder.regionID.flatMap { catalog.region(id: $0) }
                 return builder.row(
                     entry.ladder, in: region, title: AppCopy.milestoneEvent(entry.milestone.milestone, in: region).text
                 )
             }
-            let taken = Set(newest.map(\.ladder))
+            let taken = Set(newest.map(\.ladder.shownPlace))
             // Nothing of a place not started: "next" is what is under way.
             let others = steps.filter { step in
                 step.fraction > 0 && !(MilestoneLadder(step.milestone).map(taken.contains) ?? true)
@@ -217,6 +227,21 @@ struct MilestonesContent: Equatable {
                   !(ladder.regionID.map(failed.contains) ?? false) else { return nil }
             return Entry(ladder: ladder, milestone: earned)
         }
+    }
+
+    /// The section's latest: each place's newest milestone, and of the firsts
+    /// only the newest, so a day of firsts leaves room for the tiers. That
+    /// one is left out too when its place has a tier, which says more.
+    private static func newest(_ entries: [Entry]) -> [Entry] {
+        let tiered = Set(entries.map(\.ladder).filter { !$0.isFirst })
+        let newestFirst = entries.first { $0.ladder.isFirst }?.ladder
+        var shown = Set<MilestoneLadder>()
+        return Array(entries.filter { entry in
+            if entry.ladder.isFirst, entry.ladder != newestFirst || tiered.contains(entry.ladder.shownPlace) {
+                return false
+            }
+            return shown.insert(entry.ladder).inserted
+        }.prefix(sectionLimit))
     }
 
     /// The largest part done first; then, on a tie, the least left to do. One
