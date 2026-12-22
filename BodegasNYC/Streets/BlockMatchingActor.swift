@@ -67,7 +67,7 @@ actor BlockMatchingActor {
     /// is identified by (region, version), never the version alone (A4).
     var rewindPrefixes: [Int: WalkRewindPrefix] = [:]
     /// The regions whose history this launch has scanned once for a fix in
-    /// their bounds (`WalkedBlockStore.hasWork`).
+    /// their bounds (`WalkedBlockStore.hasWork`), since the last cache clear.
     private var scannedRegions = Set<Int>()
     /// Scans of history for a region with no state, so far (tests).
     private(set) var historyScans = 0
@@ -340,6 +340,9 @@ actor BlockMatchingActor {
     func runClear() -> Outcome {
         do {
             try willCommit(.clear)
+            // Every region loses its state, and a fix still there may be
+            // matched already: scan again, or only `region` is rebuilt (#280).
+            scannedRegions.removeAll()
             if let display = stores[region.id] {
                 try display.clear()
                 for store in stores.values where store !== display {

@@ -11,9 +11,9 @@ extension StreetsWalkedViewModel {
     /// emptying is the ledger's own, not queued behind a pass, because Clear
     /// History never waits on one (#113).
     ///
-    /// If the delete fails, the next pass clears the cache and rebuilds from
-    /// the fixes there still are (`finishInterruptedClear`), and finds their
-    /// milestones again. Either failure is logged and reported once here; the
+    /// If the delete fails, the next pass clears the cache and rebuilds every
+    /// region from the fixes there still are (`finishInterruptedClear`), and
+    /// finds their milestones again. Either failure is logged and reported once here; the
     /// screen says nothing.
     func clearingMilestones(_ deleteHistory: () throws -> Void) async throws {
         let ledger = matcher.milestones?.ledger

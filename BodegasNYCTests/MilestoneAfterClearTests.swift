@@ -130,4 +130,76 @@ struct MilestoneAfterClearTests {
         #expect(Set(entries.keys) == M.oneBlock && entries.values.allSatisfy { $0.day == M.key(2) })
         #expect(viewModel.walkedBlockIDs == [100])
     }
+    // MARK: A second region
+
+    /// Region 2's saved blocks and metres: block 20 walked once is 100 m.
+    private func north(_ container: ModelContainer) throws -> (walked: Set<Int>, meters: Double) {
+        let rows = try RegionFixtures.rows(container, region: 2)
+        return (rows.walkedIDs, rows.days.values.reduce(0, +))
+    }
+
+    private func northWalk(_ start: Date) -> [WalkedPointSnapshot] {
+        F.walk(from: (0, 80), to: (100, 80), startTime: start.timeIntervalSince(F.baseDate))
+    }
+
+    /// protects=a failed delete keeps every region's history, not only the
+    /// one matched on every pass: in the same process the next pass rebuilds
+    /// region 2's blocks and metres and finds its milestones again;
+    /// fails_when=clearing the cache leaves region 2 marked as scanned this
+    /// launch, so its matched fixes are not looked for until a relaunch;
+    /// no_claim=why a delete fails.
+    @Test func aFailedDeleteKeepsASecondRegion() async throws {
+        let container = try makeInMemoryModelContainer()
+        try F.seed(northWalk(M.noon(2)), in: container.mainContext)
+        let bench = MilestoneBench(now: M.noon(4))
+        let engine = bench.engine()
+        let viewModel = try M.viewModel(container, engine, matcher: M.twoRegionActor(container, engine))
+        await viewModel.refreshWalkedBlocks()
+        let ids = Set(try bench.entries().keys)
+        #expect(try north(container).walked == [20] && ids.contains("coverage.2.all.100"))
+
+        await #expect(throws: CocoaError.self) {
+            try await viewModel.clearingMilestones { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        await viewModel.refreshWalkedBlocks()
+        #expect(try !bench.saved().isClearing)
+        let after = try north(container)
+        #expect(after.walked == [20] && abs(after.meters - 100) < 1, "\(after)")
+        #expect(Set(try bench.entries().keys) == ids)
+        #expect(try bench.entries().values.allSatisfy { $0.day == M.key(2) })
+    }
+
+    /// protects=a walk in region 2 after a clear survives a cache clear that
+    /// fails twice: the pass between marks its fixes matched, and the pass
+    /// that clears the cache matches them again, without the deleted walk of
+    /// the same day (100 m, not 200), and finds its milestones as new;
+    /// fails_when=matched fixes of a region without state are not scanned for
+    /// again after the cache clear, or the deleted walk's metres stay;
+    /// no_claim=why a store refuses a save.
+    @Test func aWalkInASecondRegionSurvivesACacheClearThatFailsTwice() async throws {
+        let container = try makeInMemoryModelContainer()
+        try F.seed(northWalk(M.noon(4)), in: container.mainContext)
+        let bench = MilestoneBench(now: M.noon(4))
+        let engine = bench.engine()
+        let commits = FailingCommits(failures: 2, at: .clear)
+        let matcher = M.twoRegionActor(container, engine) { try commits.attempt($0) }
+        let viewModel = try M.viewModel(container, engine, matcher: matcher)
+        await viewModel.refreshWalkedBlocks()
+        try await viewModel.clearHistory(at: M.noon(4).addingTimeInterval(3_600))
+
+        try F.seed(northWalk(M.noon(4).addingTimeInterval(7_200)), in: container.mainContext)
+        await viewModel.refreshWalkedBlocks()
+        #expect(try bench.saved().isClearing && bench.saved().entries.isEmpty)
+        let unmatched = FetchDescriptor<WalkedPoint>(predicate: #Predicate { !$0.isMatched })
+        #expect(try ModelContext(container).fetchCount(unmatched) == 0)
+
+        await viewModel.refreshWalkedBlocks()
+        #expect(commits.attempts == 3)
+        #expect(try !bench.saved().isClearing)
+        let after = try north(container)
+        #expect(after.walked == [20] && abs(after.meters - 100) < 1, "\(after)")
+        let entries = try bench.entries()
+        #expect(entries["coverage.2.all.100"] != nil)
+        #expect(entries.values.allSatisfy { $0.day == M.key(4) && !$0.seen })
+    }
 }

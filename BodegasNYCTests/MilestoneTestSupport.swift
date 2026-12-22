@@ -110,12 +110,30 @@ enum MilestoneFixtures {
         )
     }
 
-    /// The app's view model over `actor(_:_:)`.
+    /// An actor over both fixture regions of `RegionFixtures`.
+    static func twoRegionActor(
+        _ container: ModelContainer,
+        _ engine: MilestoneEngine?,
+        willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
+    ) -> BlockMatchingActor {
+        BlockMatchingActor(
+            container: container,
+            catalog: RegionFixtures.catalog,
+            activityProvider: FakeMotionProvider(),
+            loadGrid: { $0.id == 1 ? RegionFixtures.southGrid() : RegionFixtures.northGrid() },
+            onGridLoadFailure: { _ in },
+            willCommit: willCommit,
+            milestones: engine
+        )
+    }
+
+    /// The app's view model over `matcher`, by default `actor(_:_:)`.
     @MainActor
     static func viewModel(
         _ container: ModelContainer,
         _ engine: MilestoneEngine,
         telemetry: Telemetry = Telemetry(sinks: []),
+        matcher: BlockMatchingActor? = nil,
         willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
     ) throws -> StreetsWalkedViewModel {
         let defaults = try #require(UserDefaults(suiteName: "MilestoneTests.\(UUID().uuidString)"))
@@ -131,7 +149,7 @@ enum MilestoneFixtures {
             ),
             userDefaults: defaults,
             motion: FakeMotionProvider(),
-            matcher: actor(container, engine, willCommit: willCommit),
+            matcher: matcher ?? actor(container, engine, willCommit: willCommit),
             firstCountRetryDelay: .zero,
             telemetry: telemetry
         )
