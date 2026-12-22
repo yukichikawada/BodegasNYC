@@ -21,17 +21,25 @@ nonisolated struct AccountService: Sendable {
     }
 
     nonisolated enum Error: Swift.Error, Equatable, Sendable {
-        /// No session to send: the user is not signed in on this device.
+        /// No session to send: the user is not signed in on this device, or
+        /// the SDK just dropped a session the auth server says is over
+        /// (`refresh_token_not_found`, `session_expired` and the like).
         case notSignedIn
+        /// The auth server refused to refresh the session, so the function
+        /// was never called, but the SDK kept the session (#287): a banned
+        /// user, a malformed refresh token, or an OAuth `invalid_grant` body.
+        /// Retrying can't help; signing in again is the way forward. Keeps
+        /// the error for `Telemetry`'s code.
+        case refreshRefused(AuthError)
         /// The function answered something other than 204/202. `code` is the
         /// body's stable `code` when it parsed, else `nil`; callers map by
         /// `code` first and fall back to `status`.
         case server(status: Int, code: String?, message: String?)
         /// The request never got an HTTP answer (or the session refresh
-        /// failed on the way). The error is the one caught, as thrown
-        /// (URLSession's `URLError`, or the refresh's), so `Telemetry` can
-        /// drop an offline phone and report the code (#276); `nil` when an
-        /// answer came back that was not HTTP.
+        /// failed on the way without being refused). The error is the one
+        /// caught, as thrown (URLSession's `URLError`, or the refresh's), so
+        /// `Telemetry` can drop an offline phone and report the code (#276);
+        /// `nil` when an answer came back that was not HTTP.
         case transport((any Swift.Error)?)
 
         /// Two transport failures are equal when their errors have the same
@@ -41,11 +49,13 @@ nonisolated struct AccountService: Sendable {
             switch (lhs, rhs) {
             case (.notSignedIn, .notSignedIn):
                 true
+            case let (.refreshRefused(lhsError), .refreshRefused(rhsError)):
+                lhsError == rhsError
             case let (.server(lhsStatus, lhsCode, lhsMessage), .server(rhsStatus, rhsCode, rhsMessage)):
                 lhsStatus == rhsStatus && lhsCode == rhsCode && lhsMessage == rhsMessage
             case let (.transport(lhsError), .transport(rhsError)):
                 sameFailure(lhsError, rhsError)
-            case (.notSignedIn, _), (.server, _), (.transport, _):
+            case (.notSignedIn, _), (.refreshRefused, _), (.server, _), (.transport, _):
                 false
             }
         }
@@ -79,6 +89,8 @@ nonisolated struct AccountService: Sendable {
             session = try await auth.session
         } catch AuthError.sessionMissing {
             throw .notSignedIn
+        } catch let error as AuthError where Self.isRefusal(error) {
+            throw .refreshRefused(error)
         } catch {
             throw .transport(error)
         }
@@ -115,6 +127,22 @@ nonisolated struct AccountService: Sendable {
         default:
             let body = try? JSONDecoder().decode(ErrorBody.self, from: data)
             throw .server(status: http.statusCode, code: body?.code, message: body?.message)
+        }
+    }
+
+    /// Whether the auth server judged the session and refused to refresh it,
+    /// as opposed to failing to answer (#287). It refuses with a 400 and a
+    /// body the SDK can decode; an undecodable one (`unexpectedFailure`, a
+    /// proxy's HTML) came from something in front of the server. A 401 or
+    /// 403 also needs an Auth code, since a gateway answers those in JSON
+    /// without one (`unknown`). A rate limit (429), too many refreshes at
+    /// once (409) and a 5xx say nothing about the session.
+    private static func isRefusal(_ error: AuthError) -> Bool {
+        guard case .api(_, let errorCode, _, let response) = error else { return false }
+        switch response.statusCode {
+        case 400: return errorCode != .unexpectedFailure
+        case 401, 403: return errorCode != .unknown && errorCode != .unexpectedFailure
+        default: return false
         }
     }
 

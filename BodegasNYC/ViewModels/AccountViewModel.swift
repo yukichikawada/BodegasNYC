@@ -149,7 +149,7 @@ final class AccountViewModel {
     /// converges on retry (eng D5).
     static func failureMessage(for error: AccountService.Error) -> AppCopy.Account {
         switch error {
-        case .notSignedIn:
+        case .notSignedIn, .refreshRefused:
             return .signInAgain
         case .transport:
             return .unreachable
