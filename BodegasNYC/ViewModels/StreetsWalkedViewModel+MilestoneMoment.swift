@@ -68,8 +68,8 @@ extension StreetsWalkedViewModel {
     }
 
     /// The app went to the background: the next open has a turn of its own.
+    /// A card left on screen is still there on return, so it stays as it is.
     func milestoneOpenDidEnd() {
-        milestoneOffer.isShown = false
         milestoneOffer.isTurnSpent = false
     }
 

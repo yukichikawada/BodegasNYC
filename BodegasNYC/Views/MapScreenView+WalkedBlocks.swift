@@ -68,14 +68,9 @@ extension MapScreenView {
                     if let streetsWalkedViewModel {
                         switch sheet {
                         case .yourBlocks:
-                            // Start Recording closes the sheet first, then runs
-                            // the Settings menu's path (#213 PR 3).
-                            YourBlocksSheet(viewModel: streetsWalkedViewModel) {
-                                historyImportUI.startsRecordingAfterDismiss = true
-                                streetsSheet = nil
-                            }
+                            yourBlocksSheet(streetsWalkedViewModel)
                         case .milestones(let row): // the milestone card (#280 PR 3)
-                            YourBlocksSheet(viewModel: streetsWalkedViewModel, opening: .milestones(row: row))
+                            yourBlocksSheet(streetsWalkedViewModel, opening: .milestones(row: row))
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
                         case .yourWalksRecap(let month): // the month-end card's Play Recap (#221)
                             YourWalksSheet(viewModel: streetsWalkedViewModel, opening: .recap(month))
@@ -84,6 +79,17 @@ extension MapScreenView {
                     }
                 }
         )
+    }
+
+    /// Your Blocks, however it opens. Start Recording closes the sheet
+    /// first, then runs the Settings menu's path (#213 PR 3).
+    private func yourBlocksSheet(
+        _ viewModel: StreetsWalkedViewModel, opening: YourBlocksSheet.Page? = nil
+    ) -> some View {
+        YourBlocksSheet(viewModel: viewModel, opening: opening) {
+            historyImportUI.startsRecordingAfterDismiss = true
+            streetsSheet = nil
+        }
     }
 
     /// Recomputes what the walked layer draws for the settled region; a

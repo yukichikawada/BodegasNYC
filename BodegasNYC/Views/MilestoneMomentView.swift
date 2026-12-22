@@ -7,14 +7,12 @@ import SwiftUI
 ///
 /// The first time it celebrates: a place's blocks light up outward from the
 /// first one walked and a counter runs up to its share (DS3), then the medal
-/// comes in from the distance spinning and lands in a burst of coins on
-/// turning rays, with the haptic (DS2). A tap anywhere goes straight to the
-/// end. It ends on the medal, the name in the display register, the count,
-/// the date, Share and Done, which is all there is under Reduce Motion, for
-/// VoiceOver and every later time (DS2, DS11).
-///
-/// The name is there from the first frame; the map gets half a second, then
-/// everything starts without it (DS9).
+/// comes in from the distance spinning, lands in a burst of coins on turning
+/// rays, with the haptic (DS2), and settles under the map. A tap anywhere
+/// goes straight to the end. It ends on the lit map, the medal, the name in
+/// the display register, the count, the date, Share and Done, which is all
+/// there is under Reduce Motion, for VoiceOver and every later time (DS2,
+/// DS11). `MilestonePlayback` decides when it has been seen.
 struct MilestoneMomentView: View {
     let moment: MilestoneMoment
     let viewModel: StreetsWalkedViewModel
@@ -22,32 +20,30 @@ struct MilestoneMomentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    enum Phase: Equatable {
-        case waiting
-        case playing(since: Date)
-        case atRest
-    }
-
-    @State private var phase = Phase.waiting
-    @State private var motion: MilestoneMotion
+    @State private var playback: MilestonePlayback
     @State private var scene: MilestoneScene?
     @State private var drawing: MilestoneStageDrawing?
     @State private var map: UIImage?
     @State private var layout: MilestoneStageLayout?
     @State private var haptics = MilestoneHaptics()
-    @State private var isMarked = false
     @State private var sharing: MilestoneShareItem?
+    /// Reduce Motion: the screen fades in and out in place of the slide.
+    @State private var isShown = false
+    /// There are words below the fold.
+    @State private var hasMoreWords = false
     @AccessibilityFocusState private var isTitleFocused: Bool
 
     init(moment: MilestoneMoment, viewModel: StreetsWalkedViewModel) {
         self.moment = moment
         self.viewModel = viewModel
-        // Dark from the first frame: `play` turns the lights off only when
-        // there is nothing to light.
-        _motion = State(initialValue: MilestoneMotion(hasLights: moment.countsTo != nil))
+        _playback = State(initialValue: MilestonePlayback(
+            celebrates: moment.celebrates, hasLights: moment.countsTo != nil,
+            isActive: { UIApplication.shared.applicationState == .active }
+        ))
     }
 
     var body: some View {
@@ -61,53 +57,64 @@ struct MilestoneMomentView: View {
                 isCompact: verticalSizeClass == .compact,
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
             )
-            TimelineView(.animation(paused: !isPlaying)) { context in
-                let time = time(at: context.date)
+            TimelineView(.animation(paused: !playback.isPlaying)) { context in
+                let time = isStill ? MilestoneMotion.atRest : playback.time(at: context.date)
                 ZStack(alignment: .topLeading) {
                     MilestoneStage(
-                        moment: moment, motion: motion, time: time, layout: layout, drawing: drawing, map: map
+                        moment: moment, motion: playback.motion, time: time, layout: layout, drawing: drawing, map: map
                     )
                     .offset(x: -insets.leading, y: -insets.top)
-                    words(foot: motion.foot(at: time), layout: layout, topInset: insets.top)
+                    words(foot: playback.motion.foot(at: time), layout: layout, insets: insets)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { finish() }
+                .onTapGesture { playback.finish() }
             }
             .onChange(of: layout, initial: true) { _, new in
                 self.layout = new
                 drawing = scene.map { MilestoneStageDrawing($0, layout: new) }
             }
         }
-        .background(Color(.secondarySystemBackground).ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
         .background { FileSharePresenter(item: $sharing) { _, _ in } }
-        .task { await play() }
+        .opacity(isShown || !reduceMotion ? 1 : 0)
+        .presentationBackground(reduceMotion ? AnyShapeStyle(.clear) : AnyShapeStyle(Color(.systemBackground)))
+        .task { withAnimation(.easeInOut(duration: 0.25)) { isShown = true } }
+        // Restarted from the beginning each time the app comes back.
+        .task(id: scenePhase == .active) { await play() }
         .task { await loadScene() }
         .task(id: MapKey(layout: layout, hasScene: drawing != nil, isDark: colorScheme == .dark)) { await loadMap() }
-        .accessibilityAction(.escape) { dismiss() }
+        .accessibilityAction(.escape) { close() }
     }
-
-    private var isPlaying: Bool { if case .playing = phase { true } else { false } }
 
     private var isStill: Bool { !moment.celebrates || reduceMotion || isVoiceOverOn }
 
-    /// Seconds in; before the start nothing has moved, and at rest all has.
-    private func time(at date: Date) -> Double {
-        switch phase {
-        case .waiting: isStill ? MilestoneMotion.atRest : 0
-        case .playing(let start): max(0, date.timeIntervalSince(start))
-        case .atRest: MilestoneMotion.atRest
+    /// Done and the escape gesture. One tapped on its way in ends the play
+    /// first, so what was seen is kept.
+    private func close() {
+        playback.finish()
+        guard reduceMotion else {
+            dismiss()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            isShown = false
+        } completion: {
+            dismiss()
         }
     }
 
     // MARK: Words and buttons
 
-    private func words(foot: Double, layout: MilestoneStageLayout, topInset: CGFloat) -> some View {
-        let medalBottom = layout.medalCenter.y + layout.medalDiameter / 2 - topInset
-        return HStack(spacing: 0) {
-            if layout.isCompact { Color.clear.frame(width: layout.compactTextInset).accessibilityHidden(true) }
-            VStack(spacing: 16) {
-                if !layout.isCompact { Color.clear.frame(height: medalBottom + 12).accessibilityHidden(true) }
+    private func words(foot: Double, layout: MilestoneStageLayout, insets: EdgeInsets) -> some View {
+        HStack(spacing: 0) {
+            if layout.isCompact {
+                Color.clear.frame(width: layout.mapFrame.width - insets.leading).accessibilityHidden(true)
+            }
+            VStack(spacing: 0) {
+                if !layout.isCompact {
+                    Color.clear.frame(height: layout.wordsTop - insets.top).accessibilityHidden(true)
+                }
                 ScrollView {
                     text(foot: foot)
                         .padding(.horizontal, 24)
@@ -116,13 +123,37 @@ struct MilestoneMomentView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(layout.isCompact ? .center : .top, for: .alignment)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentSize.height - geometry.visibleRect.maxY > 8
+                } action: { _, hasMore in
+                    hasMoreWords = hasMore
+                }
+                .overlay(alignment: .bottom) { moreWords.opacity(foot) }
                 buttons
                     .opacity(foot)
                     .offset(y: 16 * (1 - foot))
-                    .allowsHitTesting(foot > 0)
+                    .allowsHitTesting(foot > 0) // each ends the play first, so a tap on the way in counts
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 16)
+                    .padding(.vertical, 16)
             }
+        }
+    }
+
+    /// Words that go on below fade out over a chevron, so a cut line reads
+    /// as more to scroll to and not as the end.
+    @ViewBuilder
+    private var moreWords: some View {
+        if hasMoreWords {
+            LinearGradient(
+                colors: [Color(.systemBackground).opacity(0), Color(.systemBackground)],
+                startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7)
+            )
+            .frame(height: 56)
+            .overlay(alignment: .bottom) {
+                Image(systemName: "chevron.compact.down").font(.title2).foregroundStyle(.secondary)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 
@@ -162,12 +193,16 @@ struct MilestoneMomentView: View {
 
     @ViewBuilder
     private var buttonPair: some View {
-        Button { sharing = MilestoneShareItem(moment) } label: {
+        Button {
+            playback.finish()
+            sharing = MilestoneShareItem(moment)
+        } label: {
             Text(AppCopy.ShareWalk.shareAction.copy.text).frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .background(Color(.systemBackground), in: Capsule()) // its tint lets rays and coins through
         .accessibilityIdentifier("milestone.share")
-        Button { dismiss() } label: {
+        Button { close() } label: {
             Text(AppCopy.doneAction.copy.text).frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
@@ -176,50 +211,16 @@ struct MilestoneMomentView: View {
 
     // MARK: Playing
 
-    /// The celebration from start to rest, or rest at once.
     private func play() async {
-        guard !isStill else {
-            phase = .atRest
-            if moment.celebrates {
-                haptics.prepare()
-                haptics.play()
-                mark()
-            }
-            isTitleFocused = true
+        guard scenePhase == .active else {
+            playback.stop()
             return
         }
-        haptics.prepare()
-        let deadline = ContinuousClock.now + MilestoneMotion.longestWait
-        while ContinuousClock.now < deadline, drawing == nil || map == nil {
-            guard await pause(0.05) else { return }
-        }
-        guard phase == .waiting else { return }
-        motion.hasLights = moment.countsTo != nil && drawing != nil && layout?.isCompact == false
-        phase = .playing(since: .now)
-        guard await pause(motion.landing), isPlaying else { return }
-        haptics.play()
-        guard await pause(motion.rest - motion.landing), isPlaying else { return }
-        mark()
-        guard await pause(motion.end - motion.rest), isPlaying else { return }
-        phase = .atRest
-    }
-
-    /// False when the screen went away meanwhile.
-    private func pause(_ seconds: Double) async -> Bool {
-        (try? await Task.sleep(for: .seconds(seconds))) != nil
-    }
-
-    /// A tap while it plays: to the end, which counts as played.
-    private func finish() {
-        guard phase != .atRest else { return }
-        phase = .atRest
-        mark()
-    }
-
-    private func mark() {
-        guard moment.celebrates, !isMarked else { return }
-        isMarked = true
-        viewModel.milestoneCelebrated(moment)
+        playback.onLanding = { haptics.play() }
+        playback.onPlayed = { viewModel.milestoneCelebrated(moment) }
+        if moment.celebrates { haptics.prepare() }
+        if isStill { isTitleFocused = true }
+        await playback.play(isStill: isStill)
     }
 
     // MARK: The map behind
@@ -233,12 +234,45 @@ struct MilestoneMomentView: View {
     private func loadScene() async {
         scene = await viewModel.matcher.milestoneScene(for: moment.milestone)
         if let scene, let layout { drawing = MilestoneStageDrawing(scene, layout: layout) }
+        playback.drawing = scene == nil ? .none : .ready
     }
 
     private func loadMap() async {
         guard let layout, let drawing else { return }
         let snapshotter = StreetsWalkedViewModel.milestoneSnapshotter(isDark: colorScheme == .dark)
-        let snapshot = try? await snapshotter.snapshot(region: MKCoordinateRegion(drawing.mapRect), size: layout.size)
-        if !Task.isCancelled, let snapshot { map = snapshot.image }
+        let region = MKCoordinateRegion(drawing.mapRect)
+        let snapshot = try? await snapshotter.snapshot(region: region, size: layout.mapFrame.size)
+        guard !Task.isCancelled, let snapshot else { return }
+        map = snapshot.image
+        playback.hasMap = true
+    }
+}
+
+extension View {
+    /// Opens the screen for `moment`. With Reduce Motion the cover itself
+    /// does not move, and the screen fades itself in and out.
+    func milestoneCover(
+        _ moment: Binding<MilestoneMoment?>, viewModel: StreetsWalkedViewModel?, onDismiss: @escaping () -> Void
+    ) -> some View {
+        modifier(MilestoneCover(moment: moment, viewModel: viewModel, onDismiss: onDismiss))
+    }
+}
+
+/// The cover is on a view of its own: other animations in the same update
+/// (the card leaving) would otherwise slide it up under Reduce Motion.
+private struct MilestoneCover: ViewModifier {
+    @Binding var moment: MilestoneMoment?
+    let viewModel: StreetsWalkedViewModel?
+    let onDismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .fullScreenCover(item: $moment, onDismiss: onDismiss) { moment in
+                    if let viewModel { MilestoneMomentView(moment: moment, viewModel: viewModel) }
+                }
+                .transaction { if reduceMotion { $0.disablesAnimations = true } }
+        }
     }
 }

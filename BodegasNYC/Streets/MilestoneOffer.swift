@@ -57,10 +57,11 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
 }
 
 nonisolated extension MilestoneSnapshot {
-    /// The line under `milestone`'s name, by the region's last numbers.
-    func detail(of milestone: Milestone) -> String? {
+    /// The line under `milestone`'s name, by the region's last numbers;
+    /// `isLater` when it stands beside an earlier day's date.
+    func detail(of milestone: Milestone, isLater: Bool = false) -> String? {
         let measures = milestone.subject.regionID.flatMap { regions[$0]?.measures }
-        return AppCopy.milestoneDetail(milestone, measures: measures)?.text
+        return AppCopy.milestoneDetail(milestone, measures: measures, isLater: isLater)?.text
     }
 }
 
@@ -80,14 +81,18 @@ nonisolated struct MilestoneMoment: Identifiable, Sendable, Equatable {
     var milestone: Milestone { earned.milestone }
 
     /// `nil` for a small milestone, which has a card and a row only.
-    init?(_ earned: EarnedMilestone, in snapshot: MilestoneSnapshot, catalog: RegionCatalog = .shipped) {
+    init?(
+        _ earned: EarnedMilestone, in snapshot: MilestoneSnapshot, catalog: RegionCatalog = .shipped,
+        now: Date = AppClock.now()
+    ) {
         guard earned.milestone.size == .big,
               let region = earned.milestone.subject.regionID.flatMap({ catalog.region(id: $0) }),
               let medal = MilestoneMedal(earned.milestone, in: region) else { return nil }
         self.earned = earned
         self.medal = medal
         title = AppCopy.milestoneName(earned.milestone, in: region).text
-        detail = snapshot.detail(of: earned.milestone)
+        let isToday = earned.entry.isDayKnown && earned.entry.day >= WalkedDayKey(date: now, in: region.timeZone)
+        detail = snapshot.detail(of: earned.milestone, isLater: !isToday)
         date = AppCopy.milestoneDate(earned.entry.day, isDayKnown: earned.entry.isDayKnown)
         celebrates = !earned.entry.celebrated
     }

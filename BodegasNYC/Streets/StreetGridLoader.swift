@@ -55,6 +55,11 @@ nonisolated final class StreetGridLoader: Sendable {
         state.withLock { $0[regionID] }
     }
 
+    /// Lets go of `regionID`'s grid; the next `grid(for:)` parses it again.
+    func forget(_ regionID: Int) {
+        state.withLock { $0[regionID] = nil }
+    }
+
     /// Parses attempted so far for `regionID` (tests).
     func loads(for regionID: Int) -> Int { loadCounts.withLock { $0[regionID] ?? 0 } }
 

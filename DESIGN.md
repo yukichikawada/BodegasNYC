@@ -888,12 +888,18 @@ Rewind. VoiceOver hears the title once when the card appears.
 
 **Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
 DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
-1,000 blocks, 100 miles), opened only by a tap. Behind, a map of the place in the phone's appearance with its
-blocks; the medal, 0.54 of the shorter side, centred over it; the name in the display register, the count,
-the date ("October 2026" when the day is unknown), then Share `.bordered` and Done `.borderedProminent`
-pinned at the bottom, stacked at the accessibility sizes, the words scrolling above them. The medal is gold for
-driving and the region's walked colour for walking (`MilestoneMedal.metal(for:in:)` is the one switch), the
-always-dark-picture value in both appearances. A place that counts driven blocks reads "Of Blocks", not "On Foot".
+1,000 blocks, 100 miles), opened only by a tap. `MilestoneStageLayout` places it, and nothing is drawn behind the
+words. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
+accessibility sizes), its blocks fitted above the medal, which rests at 0.38 of the width (0.22) on the map's
+lower edge; under it on `systemBackground` the name in the display register, the count, the date ("October 2026"
+when the day is unknown), then Share `.bordered` and Done `.borderedProminent` pinned at the bottom, stacked at
+the accessibility sizes. Landscape: map and medal on the leading side, words and buttons on the other. Words that
+do not fit scroll and fade out over a chevron. Beside an earlier day's date the count says it is today's:
+"2,325 of 9,300 blocks now." The medal is gold for driving and the region's walked colour in the phone's own
+appearance for walking (`MilestoneMedal.metal(for:in:)` is the one switch), so the Bay's is Pacific blue in light
+and pale iron in dark. Letters are white where white has 4.5 to 1 on the metal and a near-black of it where not.
+Gold is one gold in both; in light its rays and coins take the driven line's deeper gold, which shows on white. A
+place that counts driven blocks reads "Of Blocks", not "On Foot".
 Motion is under Interaction. VoiceOver gets the still screen, focus on the name, then count, date, Share, Done.
 
 **Milestone picture** (`MilestonePicture`, #280 PR 3): the Share a Walk picture's size and band (360 x 450pt at
@@ -1387,11 +1393,14 @@ on the card and in the popover it is `.primary` (#95 D11).
 - **The second authored moment (#280 DS2, DS3):** a big milestone's celebration, once per milestone and only
   from a tap; never on launch, on foreground or by itself. `MilestoneMotion` is its clock, a pure function of
   time. For a share of a place, lights on: the blocks light outward from the first one walked while the
-  counter climbs, about 2.8s (the map waits at most 0.5s and fades in if late; past 1,000 blocks an even sample
+  counter climbs, about 2.8s (it waits up to 5s for the blocks, showing the name over the unlit map, then plays
+  the medal alone; the map waits at most 0.5s and fades in if late; past 1,000 blocks an even sample
   is drawn). Then the medal spins three turns and lands at +1.1s with a haptic and 130 coins in its own metal,
-  rays open, and the count, date and buttons rise by +1.85s. A tap anywhere skips to rest and counts as
-  played. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
-  and words, no spin, wave, counter or coins, and the one haptic.
+  rays open, and the count, date and buttons rise by +1.85s. It lands large, 0.54 of the width, over the dimmed
+  map, then settles to its place under it as the dim lifts. `MilestonePlayback` marks it seen when it reaches rest
+  with the app in front throughout, or when a tap skips to rest; left midway, it starts over on return. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
+  and words, no spin, wave, counter or coins, and the one haptic. Under Reduce Motion the screen cross-fades in and
+  out (0.25s) in place of the cover's slide.
 - **Reduce Motion:** pin fades in at rest (0.2s), cat appears in place, no breathe, onboarding
   exit opacity only, camera pan stays, the landings' tilt does not (they land level, #156 DS5). Bottom slot fades in place (map card and placement card,
   0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s).

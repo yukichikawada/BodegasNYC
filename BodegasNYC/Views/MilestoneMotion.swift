@@ -9,8 +9,6 @@ nonisolated struct MilestoneMotion: Sendable, Equatable {
     var hasLights = false
 
     static let atRest = Double.infinity
-    /// How long the start waits for the map (design DS9).
-    static let longestWait: Duration = .milliseconds(500)
 
     // MARK: Lights on (DS3)
 
@@ -62,7 +60,18 @@ nonisolated struct MilestoneMotion: Sendable, Equatable {
     /// The rays and the last coins have stopped.
     var end: Double { medalStart + 4.6 }
 
-    func dim(at time: Double) -> Double { Self.progress(time, from: medalStart, over: 0.3) }
+    /// How dimmed the map is behind the medal: it comes back as the medal
+    /// settles, so at rest the lit blocks can be read.
+    func dim(at time: Double) -> Double {
+        Self.progress(time, from: medalStart, over: 0.3) * (1 - settle(at: time))
+    }
+
+    /// The medal's way from the middle of the map, large, to its place under
+    /// it: 0 to 1, once the burst has thinned.
+    func settle(at time: Double) -> Double {
+        let part = Self.progress(time, from: medalStart + 2.6, over: 0.6)
+        return part * part * (3 - 2 * part)
+    }
 
     struct Medal: Equatable {
         var scale = 1.0

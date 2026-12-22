@@ -1,36 +1,68 @@
 import SwiftUI
 import UIKit
 
-/// A medal's metal (#280 PR 3): fixed values, the same in light and dark and
-/// on the picture, as an object has. The base is the driven gold's dark
-/// value or the region's picture colour; dark lettering on it either way.
-nonisolated struct MilestoneMetalColors {
+/// A medal's metal (#280 PR 3). A walking medal is its region's walked
+/// colour in the phone's own appearance, so a Bay Area one is Pacific blue in
+/// light and pale iron in dark. Gold is one gold in both, as the object is;
+/// in light its rays and coins take the driven line's deeper gold, since the
+/// bright one does not show on white.
+struct MilestoneMetalColors {
     let highlight: UIColor
     let base: UIColor
     let rim: UIColor
+    /// The lettering: dark on a light metal, white on a dark one.
     let ink: UIColor
+    /// The rays and most of the coins.
+    let spark: UIColor
 
-    init(_ metal: MilestoneMedal.Metal) {
+    init(_ metal: MilestoneMedal.Metal, isDark: Bool, isHighContrast: Bool = false) {
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = isDark ? .dark : .light
+            $0.accessibilityContrast = isHighContrast ? .high : .normal
+        }
         switch metal {
         case .gold:
             highlight = UIColor(red: 0xFF / 255, green: 0xF3 / 255, blue: 0xA8 / 255, alpha: 1)
             base = UIColor(red: 0xFF / 255, green: 0xD6 / 255, blue: 0x0A / 255, alpha: 1)
             rim = UIColor(red: 0x8A / 255, green: 0x65 / 255, blue: 0x00 / 255, alpha: 1)
             ink = UIColor(red: 0x2A / 255, green: 0x1E / 255, blue: 0x00 / 255, alpha: 1)
+            spark = isDark ? base : UIColor(resource: .driven).resolvedColor(with: traits)
         case .walked(let palette):
-            base = palette.pictureTrailColor
-            highlight = Self.mix(base, with: 1, by: 0.6)
-            rim = Self.mix(base, with: 0, by: 0.5)
-            ink = Self.mix(base, with: 0, by: 0.85)
+            let walked = UIColor(palette.walkedColor).resolvedColor(with: traits)
+            // White letters where they read on it; the highlight then stays
+            // dark enough for them.
+            let takesWhite = Self.contrast(walked, .white) >= 4.5
+            base = walked
+            highlight = Self.mix(walked, with: 1, by: takesWhite ? 0.12 : 0.6)
+            rim = Self.mix(walked, with: 0, by: 0.5)
+            ink = takesWhite ? .white : Self.mix(walked, with: 0, by: 0.85)
+            spark = walked
         }
+    }
+
+    private static func parts(_ color: UIColor) -> [CGFloat] {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return [red, green, blue]
     }
 
     /// `color` moved toward white (1) or black (0).
     private static func mix(_ color: UIColor, with white: CGFloat, by part: CGFloat) -> UIColor {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        func move(_ value: CGFloat) -> CGFloat { value + (white - value) * part }
-        return UIColor(red: move(red), green: move(green), blue: move(blue), alpha: 1)
+        let moved = parts(color).map { $0 + (white - $0) * part }
+        return UIColor(red: moved[0], green: moved[1], blue: moved[2], alpha: 1)
+    }
+
+    /// WCAG contrast of two opaque colours.
+    static func contrast(_ first: UIColor, _ second: UIColor) -> Double {
+        func luminance(_ color: UIColor) -> Double {
+            let linear = parts(color).map { part -> Double in
+                let value = min(1, max(0, Double(part)))
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let pair = [luminance(first), luminance(second)].sorted()
+        return (pair[1] + 0.05) / (pair[0] + 0.05)
     }
 }
 
@@ -40,9 +72,9 @@ nonisolated struct MilestoneMetalColors {
 struct MilestoneMedalView: View {
     let medal: MilestoneMedal
     let diameter: CGFloat
+    let colors: MilestoneMetalColors
 
     var body: some View {
-        let colors = MilestoneMetalColors(medal.metal)
         let ring = diameter * 0.03
         ZStack {
             Circle().fill(RadialGradient(

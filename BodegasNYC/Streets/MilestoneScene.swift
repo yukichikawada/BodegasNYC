@@ -108,40 +108,63 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
 // The scene is read by region off the main actor, like every other.
 extension BlockMatchingActor {
     /// `milestone`'s scene, after any pass already queued; `nil` when its
-    /// region's streets do not load or nothing is there to draw.
+    /// region's streets do not load or nothing is there to draw. It leaves
+    /// nothing behind: a region loaded only for this is let go again, and
+    /// the day rows it reads are not kept.
     func milestoneScene(for milestone: Milestone) async -> MilestoneScene? {
         guard let regionID = milestone.subject.regionID else { return nil }
         return await enqueue { actor in
+            let wasLoaded = actor.stores[regionID] != nil
+            let wasParsed = StreetGridLoader.shared.loadedGrid(for: regionID) != nil
+            defer {
+                if !wasLoaded { actor.releaseStore(regionID: regionID) }
+                if !wasParsed { StreetGridLoader.shared.forget(regionID) }
+            }
             guard let store = actor.prepareStore(regionID: regionID),
                   let summary = try? store.summary() else { return nil }
             // What the milestone counted: driven blocks only where a share does.
             var driven: Set<UInt32> = []
             if case .percent = milestone.goal, store.region.hasDriving { driven = summary.drivenIDs }
-            let modes: [TravelMode] = driven.isEmpty ? [.walking] : [.walking, .driving]
-            let firsts = modes.compactMap { mode -> (day: WalkedDayKey, id: UInt32)? in
-                Self.firstBlock(of: milestone.subject, in: store, mode: mode)
+            var first: UInt32?
+            switch milestone.subject {
+            case .route, .routeDirection: break
+            case .area, .region, .anywhere:
+                let modes: [TravelMode] = driven.isEmpty ? [.walking] : [.walking, .driving]
+                first = Self.firstBlock(of: milestone.subject, in: store, modes: modes)
             }
             return MilestoneScene(
-                milestone, grid: store.grid, walked: summary.walkedIDs, driven: driven,
-                first: firsts.min { $0.day < $1.day }?.id
+                milestone, grid: store.grid, walked: summary.walkedIDs, driven: driven, first: first
             )
         }
     }
 
+    /// The lowest block first covered on the earliest day that covers one,
+    /// by the day rows: those in memory if a screen has loaded them, else
+    /// read here and dropped.
     private static func firstBlock(
-        of subject: MilestoneSubject, in store: WalkedBlockStore, mode: TravelMode
-    ) -> (day: WalkedDayKey, id: UInt32)? {
-        guard let history = try? store.history(mode: mode) else { return nil }
+        of subject: MilestoneSubject, in store: WalkedBlockStore, modes: [TravelMode]
+    ) -> UInt32? {
+        guard let rows = try? store.days ?? store.loadDays() else { return nil }
         let grid = store.grid
-        for day in history.days {
-            let id = day.newIDs.filter { id in
-                guard let index = grid.index(ofPhysicalID: id),
-                      grid.roadClass(for: index) == StreetGrid.streetClass else { return false }
-                if case .area(_, let code) = subject { return grid.areaCode(for: index) == code }
-                return true
-            }.min()
-            if let id { return (day.day, id) }
+        func counts(_ id: UInt32) -> Bool {
+            guard let index = grid.index(ofPhysicalID: id),
+                  grid.roadClass(for: index) == StreetGrid.streetClass else { return false }
+            if case .area(_, let code) = subject { return grid.areaCode(for: index) == code }
+            return true
         }
-        return nil
+        let firsts = modes.compactMap { mode -> (day: WalkedDayKey, id: UInt32)? in
+            let masks = rows[mode]?.masks ?? [:]
+            var running: [UInt32: UInt16] = [:]
+            for day in masks.keys.sorted() {
+                var covered: UInt32?
+                for (id, mask) in masks[day] ?? [:] where counts(id) {
+                    running[id, default: 0] |= mask
+                    if BlockMatcher.isWalked(mask: running[id] ?? 0) { covered = min(covered ?? id, id) }
+                }
+                if let covered { return (day, covered) }
+            }
+            return nil
+        }
+        return firsts.min { $0.day < $1.day }?.id
     }
 }

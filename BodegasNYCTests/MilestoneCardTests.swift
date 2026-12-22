@@ -161,6 +161,26 @@ struct MilestoneCardTests {
         #expect(state.offer == nil && state.isTurnSpent)
     }
 
+    /// protects=a card under a finger: left on screen when the app went to the background, it is the same card on
+    /// return whatever was found meanwhile, and what was found waits for the next open after it; fails_when=a pass on
+    /// return changes its words, or the new one is lost.
+    @Test func aCardOnScreenStaysAcrossTheBackground() async throws {
+        let container = try makeInMemoryModelContainer()
+        let viewModel = try M.viewModel(container, MilestoneBench(now: M.noon(0)).engine())
+        let first = MilestoneSnapshot(earned: [try Self.earned("blocks.1.500")])
+        let both = MilestoneSnapshot(earned: [try Self.earned("coverage.1.1.10"), try Self.earned("blocks.1.500")])
+        viewModel.land(first)
+        let card = try #require(viewModel.milestoneOffer.offer)
+        viewModel.milestoneCardDidShow(card)
+        viewModel.milestoneOpenDidEnd()
+        viewModel.land(both)
+        #expect(viewModel.milestoneOffer.offer == card)
+        viewModel.milestoneCardActedOn(card)
+        viewModel.milestoneOpenDidEnd()
+        viewModel.land(both)
+        #expect(viewModel.milestoneOffer.offer != nil)
+    }
+
     // MARK: The ledger, across launches
 
     /// protects=DS2 and DS7 end to end: a pass offers the card, showing it

@@ -13,11 +13,7 @@ extension MapScreenView {
             }
             // The card is gone when it closes, so VoiceOver goes to the
             // button the milestones are behind (DS11).
-            .fullScreenCover(item: $milestoneMoment, onDismiss: focusMapButtonOrSettings) { moment in
-                if let streetsWalkedViewModel {
-                    MilestoneMomentView(moment: moment, viewModel: streetsWalkedViewModel)
-                }
-            }
+            .milestoneCover($milestoneMoment, viewModel: streetsWalkedViewModel, onDismiss: focusMapButtonOrSettings)
     }
 
     /// See It: a big milestone's screen, or the list at a small one's row.

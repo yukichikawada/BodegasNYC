@@ -25,9 +25,7 @@ struct MilestonesList: View {
                     focusedRow = openingRow
                 }
         }
-        .fullScreenCover(item: $moment, onDismiss: { focusedRow = openedRow }, content: { moment in
-            MilestoneMomentView(moment: moment, viewModel: viewModel)
-        })
+        .milestoneCover($moment, viewModel: viewModel) { focusedRow = openedRow }
     }
 
     private var list: some View {

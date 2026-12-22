@@ -89,12 +89,13 @@ enum MilestonePicture {
     /// The app's own medal and rays, at rest.
     private static func award(_ medal: MilestoneMedal) -> UIImage? {
         let rays = MilestoneMotion().rays(at: MilestoneMotion.atRest)
+        let colors = MilestoneMetalColors(medal.metal, isDark: true) // the picture always is
         let renderer = ImageRenderer(content: ZStack {
-            MilestoneRays(color: Color(MilestoneMetalColors(medal.metal).base))
+            MilestoneRays(color: Color(colors.spark))
                 .frame(width: medalDiameter * 2.4, height: medalDiameter * 2.4)
                 .rotationEffect(.degrees(rays.degrees))
                 .opacity(rays.opacity)
-            MilestoneMedalView(medal: medal, diameter: medalDiameter)
+            MilestoneMedalView(medal: medal, diameter: medalDiameter, colors: colors)
         })
         renderer.scale = SharedWalkCard.scale
         return renderer.uiImage

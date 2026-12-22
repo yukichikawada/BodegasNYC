@@ -54,14 +54,17 @@ nonisolated extension AppCopy {
     /// The line under the name: "930 of 9,300 blocks." for a share, with the
     /// counts of now; `nil` when they are not known, or have dropped under
     /// the tier since (DS8), and for a milestone whose name says it all.
-    static func milestoneDetail(_ milestone: Milestone, measures: MilestoneMeasures?) -> CopyString? {
+    /// Beside an earlier day's date (`isLater`) it says the count is now's:
+    /// "2,325 of 9,300 blocks now."
+    static func milestoneDetail(
+        _ milestone: Milestone, measures: MilestoneMeasures?, isLater: Bool = false
+    ) -> CopyString? {
         switch milestone.goal {
         case .percent(let tier):
             guard let share = measures?.share(of: milestone.subject), share.reaches(percent: tier) else { return nil }
             let blocks = share.total == 1 ? "block" : "blocks"
-            return CopyString(
-                kind: .body, text: "\(groupedCount(share.count)) of \(groupedCount(share.total)) \(blocks)."
-            )
+            let counts = "\(groupedCount(share.count)) of \(groupedCount(share.total)) \(blocks)"
+            return CopyString(kind: .body, text: isLater ? "\(counts) now." : "\(counts).")
         case .freeway:
             return MilestoneMoment.mainLanes.copy
         case .blocks, .miles, .firstCounted, .firstWalked, .firstDriven, .firstFreeway:

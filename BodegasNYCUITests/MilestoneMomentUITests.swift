@@ -89,7 +89,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(title.waitUntilExists(timeout: 5), "See It opened nothing")
         XCTAssertTrue(waitForRest(app, timeout: 15), "the celebration never came to rest")
         XCTAssertEqual(title.label, "Ten percent of Manhattan.")
-        XCTAssertEqual(app.staticTexts["milestone.detail"].label, "960 of 9,300 blocks.")
+        XCTAssertEqual(app.staticTexts["milestone.detail"].label, "960 of 9,300 blocks now.", "earned on an earlier day")
         app.buttons["milestone.share"].tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitUntilExists(timeout: 30), "Share opened no share sheet")
@@ -131,7 +131,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its row is off screen"
         )
-        XCTAssertFalse(app.staticTexts["milestone.title"].exists, "a small milestone celebrated")
+        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["map.streetsWalked"].waitUntilHittable(timeout: 5), "Done did not close the sheet")
         XCTAssertTrue(staysFalse(for: 1) { app.buttons["See It"].exists }, "the card stayed")
@@ -148,7 +148,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
         tapOnCard(app, "Dismiss")
         XCTAssertTrue(card.waitUntilGone(timeout: 5), "the close left it up")
-        XCTAssertFalse(app.navigationBars["Milestones"].exists, "closing it opened the list")
+        XCTAssertTrue(staysFalse(for: 1) { app.navigationBars["Milestones"].exists }, "closing it opened the list")
         XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
 
         let relaunched = launch("reveal", relaunch: true)
@@ -156,24 +156,73 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(staysFalse(for: 2) { relaunched.staticTexts["Nine milestones so far."].exists }, "it came back")
     }
 
-    /// protects=DS12: in landscape at the largest text the screen's name, count and both buttons can all be reached
-    /// and lie inside the window; fails_when=a button is cut off or the words cannot be scrolled to;
+    /// protects=the QA bug: Start Recording works in Your Blocks opened from the card, as from the button: it closes
+    /// the sheet and recording is on; fails_when=the sheet stays up or recording stays off.
+    @MainActor
+    func testStartRecordingFromTheCardsList() throws {
+        let app = launch("small", ["-UITestLocationAlways"])
+        XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
+        tapOnCard(app, "See It")
+        let list = app.navigationBars["Milestones"]
+        XCTAssertTrue(list.waitUntilExists(timeout: 5), "the list did not open")
+        list.buttons.firstMatch.tap()
+        let start = app.buttons["Start Recording"].firstMatch
+        XCTAssertTrue(scrollSheet(app, to: start), "no Start Recording")
+        start.tap()
+        let status = app.staticTexts["yourBlocks.status"]
+        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
+        app.buttons["map.streetsWalked"].tap()
+        XCTAssertTrue(scrollSheet(app, to: status), "Your Blocks did not reopen")
+        XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "it reads \"\(status.label)\"")
+    }
+
+    /// protects=a celebration left a second in (in landscape, from its start): it is not over on return, it plays
+    /// again and comes to rest; fails_when=the return opens at rest, or never gets there;
+    /// no_claim=when it is marked (`MilestonePlaybackTests`).
+    @MainActor
+    func testLeavingRestartsTheCelebration() throws {
+        let app = launch("area")
+        XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        tapOnCard(app, "See It")
+        XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "See It opened nothing")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5), "the app never left")
+        // Longer than the whole play: it must not run on behind.
+        XCTAssertFalse(app.wait(for: .runningForeground, timeout: 9))
+        app.activate()
+        let date = app.staticTexts["milestone.date"]
+        XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "the screen closed")
+        XCTAssertTrue(staysFalse(for: 1) { date.exists }, "it came back already over")
+        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
+        app.staticTexts["milestone.title"].tap() // past the last coins, to the state it keeps
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "milestone-landscape"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// protects=DS12: a celebration that plays in landscape at the largest text comes to rest with the name, count
+    /// and both buttons within reach and inside the window; fails_when=a button is cut off or the words cannot be scrolled to;
     /// no_claim=the look (the kept capture).
     @MainActor
     func testLargestTextInLandscape() throws {
-        let app = launch("freeway", [
+        let app = launch("area", [
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ])
         defer { _ = rotate(app, to: .portrait) }
         XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
         tapOnCard(app, "See It")
         let done = app.buttons["milestone.done"]
-        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
+        // At this size the card cannot be reached in landscape, so turn as the play starts.
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTAssertTrue(staysFalse(for: 0.5) { app.staticTexts["milestone.date"].exists }, "the play was over before the turn")
+        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
         let window = app.windows.firstMatch.frame
         for button in [done, app.buttons["milestone.share"]] {
             XCTAssertTrue(button.isHittable && window.contains(button.frame), "\(button.label): \(button.frame)")
         }
+        app.staticTexts["milestone.title"].tap() // past the last coins, to the state it keeps
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "milestone-ax5-landscape"
         shot.lifetime = .keepAlways

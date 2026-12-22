@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SwiftData
 import Testing
 import UIKit
 
@@ -19,7 +20,8 @@ struct MilestoneMomentTests {
     private typealias M = MilestoneFixtures
 
     private static func moment(
-        _ id: String, measures: MilestoneMeasures = .init(), isDayKnown: Bool = true, celebrated: Bool = false
+        _ id: String, measures: MilestoneMeasures = .init(), isDayKnown: Bool = true, celebrated: Bool = false,
+        now: Date = MilestoneMomentTests.earnedDay
     ) throws -> MilestoneMoment? {
         let milestone = try #require(MilestoneCatalog.milestone(id: id))
         let entry = MilestoneEntry(
@@ -29,9 +31,13 @@ struct MilestoneMomentTests {
         let region = milestone.subject.regionID ?? 1
         return MilestoneMoment(
             EarnedMilestone(milestone: milestone, entry: entry),
-            in: MilestoneSnapshot(regions: [region: .init(measures: measures)])
+            in: MilestoneSnapshot(regions: [region: .init(measures: measures)]),
+            now: now
         )
     }
+
+    /// Noon on the day every milestone here is earned.
+    private static let earnedDay = WalkedDayKey(value: 20261203).noon(in: Region.newYorkCity.timeZone)
 
     // MARK: Big and small
 
@@ -90,6 +96,13 @@ struct MilestoneMomentTests {
         measures.areas[1]?.count = 929
         #expect(try Self.moment("coverage.1.1.10", measures: measures)?.detail == nil)
 
+        // The count is now's, so beside an earlier date, or none, it says so.
+        measures.areas[1]?.count = 2_325
+        let later = Self.earnedDay.addingTimeInterval(86_400)
+        #expect(try Self.moment("coverage.1.1.10", measures: measures, now: later)?.detail == "2,325 of 9,300 blocks now.")
+        #expect(try Self.moment("coverage.1.1.10", measures: measures, isDayKnown: false)?.detail
+            == "2,325 of 9,300 blocks now.")
+
         let freeway = try #require(try Self.moment("freeway.2.405", isDayKnown: false, celebrated: true))
         #expect(freeway.title == "All of the 405." && freeway.detail == "Counted by main lanes.")
         #expect(freeway.date.text == "December 2026" && !freeway.celebrates && freeway.countsTo == nil)
@@ -112,7 +125,9 @@ struct MilestoneMomentTests {
                     var measures = MilestoneMeasures()
                     measures.region = .init(count: total, total: total)
                     for area in region.areas { measures.areas[area.code] = .init(count: total, total: total) }
-                    copy += [AppCopy.milestoneDetail(milestone, measures: measures)].compactMap(\.self)
+                    copy += [false, true].compactMap {
+                        AppCopy.milestoneDetail(milestone, measures: measures, isLater: $0)
+                    }
                 }
             }
         }
@@ -135,7 +150,64 @@ struct MilestoneMomentTests {
         let lancaster = try #require(try Self.moment("coverage.2.1.25")).medal
         #expect(lancaster.metal == .walked(.losAngeles) && lancaster.bottom == "Of Blocks")
         #expect(try Self.moment("miles.2.100")?.medal.metal == .walked(.losAngeles))
-        #expect(MilestoneMetalColors(.walked(.newYork)).base == SharedWalkCard.trailColor)
+    }
+
+    /// protects=each region's walked medal in the phone's own appearance (the Bay is Pacific blue in light and pale
+    /// iron in dark), lettering that reads on every metal, and rays that show on the ground; fails_when=a metal is
+    /// another appearance's, letters fall under 4.5 to 1 on the metal's face, or rays vanish on white or black;
+    /// no_claim=taste (captures).
+    @Test func theMetalsReadInBothAppearances() {
+        func hex(_ color: UIColor) -> String {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+            return [red, green, blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+        }
+        #expect(hex(MilestoneMetalColors(.walked(.bayArea), isDark: false).base) == "1D4ED8")
+        #expect(hex(MilestoneMetalColors(.walked(.bayArea), isDark: true).base) == "E3E7EC")
+        #expect(hex(MilestoneMetalColors(.walked(.losAngeles), isDark: true).base) == "6EA8FF")
+        #expect(hex(MilestoneMetalColors(.walked(.newYork), isDark: false).base) == "0891B2")
+        #expect(hex(MilestoneMetalColors(.walked(.newYork), isDark: true).base) == hex(SharedWalkCard.trailColor))
+        #expect(hex(MilestoneMetalColors(.gold, isDark: false).base) == hex(MilestoneMetalColors(.gold, isDark: true).base))
+        let metals = [MilestoneMedal.Metal.gold, .walked(.newYork), .walked(.losAngeles), .walked(.bayArea)]
+        for metal in metals {
+            for (isDark, isHigh) in [(false, false), (false, true), (true, false), (true, true)] {
+                let colors = MilestoneMetalColors(metal, isDark: isDark, isHighContrast: isHigh)
+                for face in [colors.highlight, colors.base] {
+                    let contrast = MilestoneMetalColors.contrast(colors.ink, face)
+                    #expect(contrast >= 4.5, "\(metal) dark \(isDark) high \(isHigh): \(contrast)")
+                }
+                let shown = MilestoneMetalColors.contrast(colors.spark, isDark ? .black : .white)
+                #expect(shown >= 3, "\(metal) dark \(isDark) high \(isHigh): rays \(shown)")
+            }
+        }
+    }
+
+    // MARK: Layout
+
+    /// protects=DS12 with nothing drawn behind the words: the fitted place, the medal at rest and the words keep
+    /// clear of each other in portrait, landscape and at the largest text on small and large iPhones; fails_when=the
+    /// medal covers the place at rest, or either reaches the words; no_claim=the text's own height (UI test, captures).
+    @Test func nothingOverlapsAtRest() {
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)] {
+            for isLarge in [false, true] {
+                let portrait = MilestoneStageLayout(size: size, isCompact: false, isAccessibilitySize: isLarge)
+                let landscape = MilestoneStageLayout(
+                    size: CGSize(width: size.height, height: size.width), isCompact: true, isAccessibilitySize: isLarge
+                )
+                for layout in [portrait, landscape] {
+                    let side = layout.medalDiameter
+                    let medal = CGRect(
+                        x: layout.medalCenter.x - side / 2, y: layout.medalCenter.y - side / 2, width: side, height: side
+                    )
+                    #expect(!medal.intersects(layout.mapArea), "\(layout)")
+                    #expect(layout.mapFrame.contains(layout.mapArea) && layout.mapArea.height > 60, "\(layout)")
+                    #expect(
+                        layout.isCompact ? medal.maxX <= layout.mapFrame.maxX : medal.maxY <= layout.wordsTop,
+                        "\(layout)"
+                    )
+                }
+            }
+        }
     }
 
     // MARK: The clock
@@ -151,6 +223,7 @@ struct MilestoneMomentTests {
         #expect(motion.light(of: 1, at: 1) == 0 && motion.light(of: 1, at: motion.medalStart) == 1)
         #expect(motion.count(to: 10, at: 0) == 0 && motion.count(to: 10, at: 2.1) == 10)
         #expect(motion.medal(at: motion.medalStart).opacity == 0 && motion.dim(at: motion.medalStart) == 0)
+        #expect(motion.dim(at: motion.landing) == 1 && motion.settle(at: motion.rest) == 0)
         #expect(motion.foot(at: motion.landing) == 0 && motion.foot(at: motion.rest) > 0.99)
         #expect(motion.landing < motion.rest && motion.rest < motion.end)
 
@@ -162,7 +235,8 @@ struct MilestoneMomentTests {
         for still in [MilestoneMotion(), motion] {
             let rest = MilestoneMotion.atRest
             #expect(still.medal(at: rest) == .init(scale: 1, degrees: 1_080, opacity: 1))
-            #expect(still.mapScale(at: rest) == 1 && still.light(of: 1, at: rest) == 1 && still.dim(at: rest) == 1)
+            #expect(still.mapScale(at: rest) == 1 && still.light(of: 1, at: rest) == 1)
+            #expect(still.dim(at: rest) == 0 && still.settle(at: rest) == 1, "the lit map shows at rest")
             #expect(still.foot(at: rest) == 1 && still.countOpacity(at: rest) == 0)
             #expect(coins.coins(at: rest - still.landing, from: .zero, width: 400).isEmpty)
         }
@@ -202,6 +276,39 @@ struct MilestoneMomentTests {
         ))
         #expect(scene.lines.count <= MilestoneScene.maxLines && scene.lines.count > MilestoneScene.maxLines / 2)
         #expect((scene.lines.last?.order ?? 0) > 0.99)
+    }
+
+    /// protects=the scene's own reads: the wave starts at the block first covered on the earliest day, the day rows
+    /// it read are not kept, and a region loaded only for it is let go; fails_when=Your Walks' history or a grid
+    /// stays in memory after the screen, or a region in use is dropped.
+    @Test func readingTheSceneLeavesNothingBehind() async throws {
+        let container = try makeInMemoryModelContainer()
+        try StreetFixtures.seed(M.walk300(0) + M.walk100(1), in: container.mainContext)
+        let actor = M.actor(container, nil)
+        _ = await actor.catchUp()
+        // A pass on a fresh day index keeps its day rows; a later launch has none.
+        let relaunched = M.actor(container, nil)
+        _ = await relaunched.enqueue { $0.prepareStore(regionID: 1) != nil }
+        func held(_ actor: BlockMatchingActor) async -> [Bool] {
+            await actor.enqueue { actor in
+                [actor.stores[1] != nil, actor.stores[1]?.days != nil, actor.stores[1]?.cachedHistory.isEmpty == false]
+            }
+        }
+        #expect(await held(relaunched) == [true, false, false])
+        let share = try #require(MilestoneCatalog.milestone(id: "coverage.1.1.10"))
+        #expect(await relaunched.milestoneScene(for: share) != nil)
+        #expect(await held(relaunched) == [true, false, false], "the scene kept what it read")
+        let before = await held(actor)
+        let scene = try #require(await actor.milestoneScene(for: share))
+        let grid = StreetFixtures.cornerGrid()
+        let first = try #require(grid.index(ofPhysicalID: 300))
+        #expect(scene.lines.count == 2 && scene.lines[0].coordinates == grid.polyline(for: first))
+        #expect(await held(actor) == before)
+
+        let cold = M.actor(container, nil)
+        #expect(await cold.milestoneScene(for: share) == scene)
+        let isEmpty = await cold.enqueue { $0.stores.isEmpty && $0.areaMasks.isEmpty }
+        #expect(isEmpty)
     }
 
     // MARK: The picture

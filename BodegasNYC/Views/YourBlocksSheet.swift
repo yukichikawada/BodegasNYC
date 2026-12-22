@@ -47,7 +47,7 @@ struct YourBlocksSheet: View {
     static let countingStatusDelay: Duration = .milliseconds(500)
 
     /// `opening` is the page it opens on: the milestone card's list (#280 PR 3).
-    init(viewModel: StreetsWalkedViewModel, opening: Page? = nil, onStartRecording: @escaping () -> Void = {}) {
+    init(viewModel: StreetsWalkedViewModel, opening: Page? = nil, onStartRecording: @escaping () -> Void) {
         self.viewModel = viewModel
         self.onStartRecording = onStartRecording
         _path = State(initialValue: opening.map { [$0] } ?? [])
