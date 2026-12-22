@@ -44,6 +44,8 @@ nonisolated struct FreewayDirections: Sendable, Equatable {
         case badDirections(route: UInt16)
         /// A block that is not in the route, or is listed twice.
         case badBlock(route: UInt16, block: UInt32)
+        /// Every block is a side roadway, which leaves nothing to count.
+        case noMainLanes(route: UInt16)
     }
 
     /// One direction of a route.
@@ -70,7 +72,7 @@ nonisolated struct FreewayDirections: Sendable, Equatable {
         let auxiliaryIDs: [UInt32]
         /// Every other block, ascending: what a freeway milestone counts.
         let mainLaneIDs: [UInt32]
-        /// The main lanes' length, both ways.
+        /// The main lanes' length, both ways; more than 0.
         let mainLaneMeters: Double
 
         subscript(compass: CompassDirection) -> Direction? {
@@ -173,12 +175,14 @@ nonisolated struct FreewayDirections: Sendable, Equatable {
             guard main.remove(block) != nil else { throw LoadError.badBlock(route: route.id, block: block) }
         }
         let mainLanes = main.sorted()
+        let mainLaneMeters = mainLanes.reduce(0.0) { sum, block in
+            sum + (grid.index(ofPhysicalID: block).map { grid.length(of: $0) } ?? 0)
+        }
+        guard mainLaneMeters > 0 else { throw LoadError.noMainLanes(route: route.id) }
         return Route(
             id: route.id, name: route.name, directions: directions, undirectedIDs: left.sorted(),
             auxiliaryIDs: auxiliary.sorted(), mainLaneIDs: mainLanes,
-            mainLaneMeters: mainLanes.reduce(0) { sum, block in
-                sum + (grid.index(ofPhysicalID: block).map { grid.length(of: $0) } ?? 0)
-            }
+            mainLaneMeters: mainLaneMeters
         )
     }
 }

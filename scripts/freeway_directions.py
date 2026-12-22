@@ -501,13 +501,33 @@ class RouteDirections:
         return self.assigned_share >= MINIMUM_ASSIGNED and self.difference <= MAXIMUM_DIFFERENCE
 
 
+def check_stated(route_id, blocks, lines, chains, table, entries):
+    """Raises ValueError, naming the route and block, for an entry of a
+    hand-set `table` that would be passed over: a block not in the route, on a
+    carpool line or in a block that turns back, or two blocks of one chain
+    given different values."""
+    known = {block.id for block in blocks}
+    carpool = known - {line.id for line in lines}
+    of = {line.id: chain for chain in chains for line, _ in chain.members}
+    said = {}
+    for block, value in sorted(entries.items()):
+        where = f"route {route_id}: {table} block {block}"
+        if block not in known:
+            raise ValueError(f"{where} is not in the route")
+        if block in carpool:
+            raise ValueError(f"{where} is on a carpool line, which is always a side roadway in no direction")
+        if block not in of:
+            raise ValueError(f"{where} turns back inside itself, so it is in no chain")
+        other, before = said.setdefault(id(of[block]), (block, value))
+        if before != value:
+            raise ValueError(f"{where} says {value}, but block {other} of the same chain says {before}")
+
+
 def route_directions(route_id, blocks, first, bearing, stated=None, stated_side=None):
-    """The directions of one route's `blocks` (steps 1 to 6). A `stated`
-    or `stated_side` block that is not in the route raises ValueError."""
+    """The directions of one route's `blocks` (steps 1 to 6). `stated` and
+    `stated_side` entries that could not take effect raise ValueError
+    (`check_stated`)."""
     stated, stated_side = stated or {}, stated_side or {}
-    missing = (set(stated) | set(stated_side)) - {block.id for block in blocks}
-    if missing:
-        raise ValueError(f"route {route_id} has no block {sorted(missing)} that is stated")
     latitudes = [lat for block in blocks for _, lat in block.vertices]
     middle = (min(latitudes) + max(latitudes)) / 2
     scale_x = math.cos(math.radians(middle)) * 111_320.0
@@ -516,6 +536,11 @@ def route_directions(route_id, blocks, first, bearing, stated=None, stated_side=
     edges = Edges(lines, ACROSS_METERS)
     # A block holding both carriageways hands on no way, and takes none.
     chains = [chain for chain in make_chains(lines) if not chain.members[0][0].turns_back]
+    check_stated(route_id, blocks, lines, chains, "STATED", stated)
+    check_stated(route_id, blocks, lines, chains, "STATED_SIDE", stated_side)
+    for block, code in stated.items():
+        if code not in (None, first, (first + 2) % 4):
+            raise ValueError(f"route {route_id}: STATED gives block {block} direction {code}, which the route does not have")
     compass = {}
     derived = []
     for chain in chains:
@@ -546,6 +571,10 @@ def region_directions(region_id, blocks):
     for block in blocks:
         if block.route is not None:
             routes.setdefault(block.route, []).append(block)
+    for table, entries in (("STATED", STATED), ("STATED_SIDE", STATED_SIDE)):
+        for route_id, stated in entries.get(region_id, {}).items():
+            if route_id not in routes:
+                raise ValueError(f"route {route_id}: {table} has blocks {sorted(stated)}, but the region has no such route")
     return [
         route_directions(
             route_id, routes[route_id], *COMPASS[region_id][route_id],

@@ -110,7 +110,9 @@ struct FreewayDirectionsTests {
             (Self.sidecar(routes: [(5, [(1, [1, 6]), (3, [3])])]), .badBlock(route: 5, block: 6)),
             (Self.sidecar(auxiliary: [6]), .badBlock(route: 5, block: 6)),
             (Self.sidecar(auxiliary: [2, 2]), .badBlock(route: 5, block: 2)),
-            (Self.sidecar(routes: []), .badRoute(5))
+            (Self.sidecar(routes: []), .badRoute(5)),
+            (Self.sidecar(auxiliary: [1, 2, 3, 4, 5]), .noMainLanes(route: 5)),
+            (Self.sidecar(routes: [(5, [])], auxiliary: [1, 2, 3, 4, 5]), .noMainLanes(route: 5))
         ]
         for (data, error) in cases {
             #expect(throws: error) { try FreewayDirections(data: data, grid: grid) }
@@ -255,9 +257,10 @@ struct FreewayDirectionsTests {
         #expect(driven(.east).isEmpty && driven(.west).isEmpty)
     }
 
-    /// protects=what the sidecar costs: each bundled one loads in under 1 s in a Debug test run and holds under
-    /// 1 MB of block ids; the measured time is printed (`DIRECTIONS`); fails_when=loading turns quadratic or
-    /// starts holding geometry; no_claim=device or Release time, and not resident memory.
+    /// protects=what the sidecar costs: each bundled one loads in under 1 s in a Debug test run, and the block ids in
+    /// all the arrays it keeps (directions, undirected, auxiliary, main lanes) are under 1 MB; time and bytes are
+    /// printed (`DIRECTIONS`); fails_when=a load takes 1 s or more, or those ids reach 1 MB; no_claim=device or
+    /// Release time, resident memory, or anything the value might hold besides those arrays.
     @Test(arguments: [Region.lancaster, .bayArea])
     func loadingIsCheap(_ region: Region) throws {
         let grid = try StreetGridLoader.shared.grid(for: region.id)
@@ -266,7 +269,8 @@ struct FreewayDirectionsTests {
         let directions = try #require(FreewayDirections.load(region, grid: grid))
         let took = clock.now - start
         let ids = directions.routes.reduce(0) { sum, route in
-            sum + route.undirectedIDs.count + route.directions.reduce(0) { $0 + $1.physicalIDs.count }
+            sum + route.undirectedIDs.count + route.auxiliaryIDs.count + route.mainLaneIDs.count
+                + route.directions.reduce(0) { $0 + $1.physicalIDs.count }
         }
         let bytes = ids * MemoryLayout<UInt32>.stride
         print("DIRECTIONS \(region.streetFile): \(took), \(directions.routes.count) routes, \(ids) ids, \(bytes) bytes")

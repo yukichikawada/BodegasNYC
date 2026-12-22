@@ -14,6 +14,7 @@ import subprocess
 import sys
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -140,6 +141,48 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(run(pair, stated_side={3: False, 1: True}).side, [1, 4])
         with self.assertRaises(ValueError):
             run(pair, stated_side={99: True})
+
+    def assert_refused(self, blocks, *parts, **stated):
+        """The build fails with a message holding every one of `parts`."""
+        with self.assertRaises(ValueError) as caught:
+            run(blocks, **stated)
+        for part in ("route 9", *parts):
+            self.assertIn(part, str(caught.exception))
+
+    def test_a_stated_block_on_a_carpool_line_is_refused(self):
+        # protects=no hand-set entry is passed over in silence: one on a carpool line, in either table, fails naming the route and block; fails_when=the entry is ignored; no_claim=made-up lines
+        blocks = divided(0, 3000) + [block(3, [(0, 15), (3000, 15)], name="I-9 Hov")]
+        self.assert_refused(blocks, "STATED block 3", "carpool", stated={3: fd.EAST})
+        self.assert_refused(blocks, "STATED_SIDE block 3", "carpool", stated_side={3: False})
+
+    def test_a_stated_block_that_turns_back_is_refused(self):
+        # protects=an entry on a block that holds both carriageways, which is in no chain, fails in either table; fails_when=the entry is ignored; no_claim=made-up lines
+        blocks = [block(1, [(0, 0), (3000, 0)]), block(2, [(0, 30), (3000, 30)]),
+                  block(3, [(3000, 0), (3200, 15), (3000, 30)])]
+        self.assert_refused(blocks, "STATED block 3", "turns back", stated={3: fd.EAST})
+        self.assert_refused(blocks, "STATED_SIDE block 3", "turns back", stated_side={3: True})
+
+    def test_stated_blocks_of_one_chain_must_agree(self):
+        # protects=two entries that land in one chain with different values fail in either table, None included, and two that agree pass; fails_when=the first one wins; no_claim=made-up lines
+        blocks = [block(1, [(0, 0), (3000, 0)]), block(3, [(3000, 0), (6000, 0)]), block(2, [(0, 30), (6000, 30)])]
+        self.assert_refused(blocks, "block 3", "block 1", "same chain", stated={1: fd.EAST, 3: fd.WEST})
+        self.assert_refused(blocks, "block 3", "block 1", "same chain", stated={1: fd.EAST, 3: None})
+        self.assert_refused(blocks, "block 3", "block 1", "same chain", stated_side={1: True, 3: False})
+        self.assertEqual(run(blocks, stated={1: fd.WEST, 3: fd.WEST}).members[fd.WEST], [1, 2, 3])
+
+    def test_a_stated_direction_the_route_lacks_is_refused(self):
+        # protects=a compass code outside the route's signed pair fails naming the block; fails_when=it fails later without saying where, or is written; no_claim=that a code of the pair is right
+        self.assert_refused(divided(0, 3000), "block 1", stated={1: fd.NORTH})
+
+    def test_a_stated_route_that_is_not_in_the_data_is_refused(self):
+        # protects=a STATED or STATED_SIDE key for a route the region does not have fails naming the route and its blocks; fails_when=the entry is never read; no_claim=other regions' keys, which that region's build checks
+        blocks = [types.SimpleNamespace(**{**vars(b), "route": 5}) for b in divided(0, 3000)]
+        for table in ("STATED", "STATED_SIDE"):
+            with mock.patch.multiple(fd, STATED={}, STATED_SIDE={}), mock.patch.object(fd, table, {2: {77: {123: None}}}):
+                with self.assertRaises(ValueError) as caught:
+                    fd.region_directions(2, blocks)
+            for part in ("route 77", table + " ", "123"):
+                self.assertIn(part, str(caught.exception))
 
     def test_the_result_does_not_depend_on_input_order(self):
         # protects=a reproducible sidecar; fails_when=block order changes the bytes; no_claim=one reversal
