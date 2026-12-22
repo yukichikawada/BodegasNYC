@@ -109,6 +109,7 @@ final class StreetsWalkedViewModel {
     var walksHistoryFailed = false
     var isYourWalksOpen = false
     var milestoneRecord = MilestoneRecordState() // Your Blocks' Milestones (#280, `+Milestones.swift`)
+    var milestoneOffer = MilestoneOfferState() // the map's milestone card (#280 PR 3, `+MilestoneMoment.swift`)
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
     var recapOffer = RecapOfferState() // month-end card (#221 PR 3, `+RecapOffer.swift`)
     /// Walk history files (#180, `StreetsWalkedViewModel+WalkHistoryFile.swift`):
@@ -365,7 +366,7 @@ final class StreetsWalkedViewModel {
             return
         }
         for (id, outcome) in outcomes { land(outcome, on: id) }
-        if let milestones { milestoneRecord.snapshot = milestones }
+        if let milestones { land(milestones) }
         if outcomes[shown] == nil { regionCounts[shown]?.passDropped() }
         // The region changed during the pass and its count is not in it.
         if outcomes[region.id] == nil { refreshQueued = true }

@@ -3,7 +3,7 @@ import os
 
 /// One earned milestone as the ledger keeps it (#280 spec "Earned marks",
 /// design DS7).
-nonisolated struct MilestoneEntry: Codable, Sendable, Equatable, Identifiable {
+nonisolated struct MilestoneEntry: Codable, Sendable, Hashable, Identifiable {
     /// `Milestone.id`. One this build does not know is kept and not shown.
     let id: String
     /// The first walk day it held, as `WalkedDayKey.value`; the day it was
@@ -73,7 +73,7 @@ nonisolated struct MilestoneRecord: Codable, Sendable, Equatable {
 }
 
 /// An entry this build can show, with its milestone.
-nonisolated struct EarnedMilestone: Sendable, Equatable, Identifiable {
+nonisolated struct EarnedMilestone: Sendable, Hashable, Identifiable {
     let milestone: Milestone
     let entry: MilestoneEntry
 

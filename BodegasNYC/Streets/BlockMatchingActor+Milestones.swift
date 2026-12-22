@@ -94,6 +94,7 @@ extension BlockMatchingActor {
         let record = await milestones.ledger.record()
         let earned = Set(record?.entries.map(\.id) ?? [])
         var snapshot = MilestoneSnapshot(earned: record?.earned(in: catalog) ?? [])
+        snapshot.reveal = record?.reveal ?? .none
         for id in milestoneCache.regions.keys {
             guard let measures = milestoneMeasures(regionID: id) else { continue }
             snapshot.regions[id] = MilestoneSnapshot.Numbers(

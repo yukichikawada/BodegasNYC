@@ -174,7 +174,7 @@ nonisolated extension AppCopy {
         MilestoneLinePart(shown: CopyString(kind: .value, text: text), spoken: spoken ?? text)
     }
 
-    private static func milestonePlace(_ subject: MilestoneSubject, in region: Region) -> String {
+    static func milestonePlace(_ subject: MilestoneSubject, in region: Region) -> String {
         switch subject {
         case .anywhere, .region: region.placeName
         case .area(_, let code): region.area(code: code)?.name ?? region.placeName
@@ -183,7 +183,7 @@ nonisolated extension AppCopy {
     }
 
     /// A row's name inside a sentence: "the Bronx", "the Bay".
-    private static func inSentence(_ place: String) -> String {
+    static func inSentence(_ place: String) -> String {
         if place == YourBlocks.bronx.copy.text { return "the \(place)" }
         return place.hasPrefix("The ") ? "the \(place.dropFirst(4))" : place
     }
@@ -199,7 +199,7 @@ nonisolated extension AppCopy {
     }
 
     /// "five", "twenty-five", "one hundred".
-    private static func spelledOut(_ number: Int) -> String {
+    static func spelledOut(_ number: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .spellOut
         formatter.locale = Locale(identifier: "en_US")

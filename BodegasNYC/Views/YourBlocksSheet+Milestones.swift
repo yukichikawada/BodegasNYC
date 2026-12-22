@@ -2,7 +2,10 @@ import SwiftUI
 
 extension YourBlocksSheet {
     /// What Your Blocks pushes.
-    nonisolated enum Page: Hashable { case milestones }
+    nonisolated enum Page: Hashable {
+        /// At `row` (`MilestoneRow.id`), or from the top.
+        case milestones(row: String?)
+    }
 
     /// The Milestones section (#280 design DS4), after every region's counts
     /// and before Motion and status: the latest three earned, up to three
@@ -30,7 +33,7 @@ extension YourBlocksSheet {
                 }
                 ForEach(content.next) { MilestoneRowView(row: $0, identifierPrefix: "yourBlocks.milestone") }
                 if content.state != .loading {
-                    NavigationLink(AppCopy.Milestones.seeAll.copy.text, value: Page.milestones)
+                    NavigationLink(AppCopy.Milestones.seeAll.copy.text, value: Page.milestones(row: nil))
                         .accessibilityIdentifier("yourBlocks.milestones.seeAll")
                         .accessibilityFocused($isSeeAllFocused)
                 }

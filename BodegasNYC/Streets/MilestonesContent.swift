@@ -14,6 +14,8 @@ nonisolated struct MilestoneSnapshot: Sendable, Equatable {
     var earned: [EarnedMilestone] = []
     /// The regions a pass has judged; one not loaded has none.
     var regions: [Int: Numbers] = [:]
+    /// The one card for the old milestones (owner D1).
+    var reveal = MilestoneRecord.Reveal.none
 }
 
 /// The milestones that share a row of the record (#280 design DS4): a
@@ -102,6 +104,9 @@ nonisolated struct MilestoneRow: Sendable, Equatable, Identifiable {
     /// first and for a region with no count.
     var numbers: AppCopy.MilestoneLine?
     var date: AppCopy.MilestoneLine?
+    /// The milestone its row in the full list opens (#280 PR 3): the newest
+    /// big one, or first one whose celebration has not played (DS7).
+    var opens: EarnedMilestone?
 
     var id: String { ladder.id }
 
@@ -285,6 +290,8 @@ private struct MilestoneRowBuilder {
             title: title,
             date: latest.map { AppCopy.milestoneDate($0.day, isDayKnown: $0.isDayKnown) }
         )
+        let big = (earned[ladder] ?? []).filter { $0.milestone.size == .big }
+        row.opens = big.first { !$0.entry.celebrated } ?? big.first
         guard let region else { return row }
         row.palette = region.palette
         switch ladder {

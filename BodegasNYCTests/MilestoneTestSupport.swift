@@ -134,7 +134,8 @@ enum MilestoneFixtures {
         _ engine: MilestoneEngine,
         telemetry: Telemetry = Telemetry(sinks: []),
         matcher: BlockMatchingActor? = nil,
-        willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
+        willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in },
+        announce: @escaping @MainActor (String) -> Void = { _ in }
     ) throws -> StreetsWalkedViewModel {
         let defaults = try #require(UserDefaults(suiteName: "MilestoneTests.\(UUID().uuidString)"))
         return StreetsWalkedViewModel(
@@ -151,6 +152,7 @@ enum MilestoneFixtures {
             motion: FakeMotionProvider(),
             matcher: matcher ?? actor(container, engine, willCommit: willCommit),
             firstCountRetryDelay: .zero,
+            announce: announce,
             telemetry: telemetry
         )
     }
