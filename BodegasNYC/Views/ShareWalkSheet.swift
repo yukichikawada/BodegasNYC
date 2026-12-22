@@ -35,6 +35,8 @@ struct ShareWalkSheet: View {
     @State private var barHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
+    @Environment(\.legibilityWeight) private var legibilityWeight
 
     /// The three consequence lines, in order (DS4, DS7), in every region.
     static let consequences: [AppCopy.ShareWalk] = [.consequenceWhatGoes, .consequenceStartAndEnd, .consequencePassedOn]
@@ -77,7 +79,7 @@ struct ShareWalkSheet: View {
                 ScrollView {
                     if let form {
                         VStack(alignment: .leading, spacing: 0) {
-                            content(form)
+                            content(form, buttons: dateButtons(form, pageWidth: proxy.size.width))
                             if !pinsBar {
                                 shareControls(form)
                                     .padding(.top, 24)
@@ -137,17 +139,17 @@ struct ShareWalkSheet: View {
     /// the definition and estimate lines, and the consequence lines, all on
     /// the page inset.
     @ViewBuilder
-    private func content(_ form: ShareWalkForm) -> some View {
+    private func content(_ form: ShareWalkForm, buttons: DateButtonFit) -> some View {
         if form.showsPicturePanel {
             ShareWalkPicturePanel(form: form) { self.form?.retry() }
                 .padding(.bottom, 24)
         }
         VStack(spacing: 0) {
-            dateRow(.fromLabel, day: form.start, range: form.firstDay ... form.today, id: "shareWalk.from") {
+            dateRow(.fromLabel, day: form.start, range: form.firstDay ... form.today, buttons: buttons) {
                 self.form?.setFrom($0)
             }
             Divider().padding(.leading, Self.pageInset)
-            dateRow(.toLabel, day: form.end, range: form.start ... form.today, id: "shareWalk.to") {
+            dateRow(.toLabel, day: form.end, range: form.start ... form.today, buttons: buttons) {
                 self.form?.setTo($0)
             }
         }
@@ -176,13 +178,13 @@ struct ShareWalkSheet: View {
 
     /// A compact date row in the region's walk days, at the grouped row's own
     /// 16 pt inset and 44 pt height; label over picker at accessibility
-    /// sizes, the picker at the largest text size whose button fits the row.
+    /// sizes, where `buttons` sizes the picker.
     @ViewBuilder
     private func dateRow(
         _ label: AppCopy.ShareWalk,
         day: WalkedDayKey,
         range: ClosedRange<WalkedDayKey>,
-        id: String,
+        buttons: DateButtonFit,
         set: @escaping (WalkedDayKey) -> Void
     ) -> some View {
         let zone = region.timeZone
@@ -195,33 +197,35 @@ struct ShareWalkSheet: View {
         }
         .environment(\.timeZone, zone)
         .environment(\.calendar, WalkedDayKey.calendar(in: zone))
-        .accessibilityIdentifier(id)
+        .accessibilityIdentifier(label == .fromLabel ? "shareWalk.from" : "shareWalk.to")
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label.copy.text)
-                    // UIKit fixes the button's width for its text size (333 pt
-                    // at the largest) and it never wraps, so it widened the
-                    // whole form past a 375 pt phone (#292).
-                    ViewThatFits(in: .horizontal) {
-                        ForEach(Self.pickerSizes(upTo: dynamicTypeSize), id: \.self) { size in
-                            picker.labelsHidden().dynamicTypeSize(size)
-                        }
-                    }
+                    picker.labelsHidden().dynamicTypeSize(buttons.size)
                 }
             } else {
                 picker
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, Self.pageInset)
+        .padding(.leading, DateButtonFit.rowInset)
+        .padding(.trailing, buttons.trailingInset)
         .padding(.vertical, 6)
     }
 
-    /// The text sizes to try for a date button, largest first: the reader's
-    /// own, then each smaller accessibility size.
-    private static func pickerSizes(upTo size: DynamicTypeSize) -> [DynamicTypeSize] {
-        DynamicTypeSize.allCases.filter { $0.isAccessibilitySize && $0 <= size }.reversed()
+    /// Both date buttons' size and trailing inset, from the page's width, the
+    /// reader's text size and the locale: never from the dates picked (#292).
+    private func dateButtons(_ form: ShareWalkForm, pageWidth: CGFloat) -> DateButtonFit {
+        let calendar = WalkedDayKey.calendar(in: region.timeZone)
+        func year(_ day: WalkedDayKey) -> Int { calendar.component(.year, from: day.noon(in: region.timeZone)) }
+        let context = DateButtonWidths.Context(
+            locale: locale, calendar: calendar,
+            years: year(form.firstDay) ... year(form.today), isBold: legibilityWeight == .bold
+        )
+        return .fitting(rowWidth: pageWidth - 2 * Self.pageInset, upTo: dynamicTypeSize) {
+            DateButtonWidths.widest(at: $0, in: context)
+        }
     }
 
     /// The reason line directly above a disabled Share (in the focus order
