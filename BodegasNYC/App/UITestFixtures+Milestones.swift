@@ -52,6 +52,15 @@ nonisolated extension UITestFixtures {
         return MilestoneCardSeed(rawValue: arguments[flag + 1])
     }()
 
+    /// Seconds the milestone screen waits before it reads its place, so a
+    /// test can meet the hold (`-UITestMilestoneSlowScene 4`).
+    static let milestoneSceneDelay: Double? = {
+        let arguments = CommandLine.arguments
+        guard isEnabled, let flag = arguments.firstIndex(of: "-UITestMilestoneSlowScene"),
+              flag + 1 < arguments.count else { return nil }
+        return Double(arguments[flag + 1])
+    }()
+
     /// One file for every launch with a card seed; `nil` otherwise.
     static var milestoneLedgerURL: URL? {
         milestoneCardSeed == nil

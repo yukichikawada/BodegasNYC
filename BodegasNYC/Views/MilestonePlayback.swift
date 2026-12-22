@@ -15,23 +15,34 @@ final class MilestonePlayback {
         case atRest
     }
 
-    enum Drawing {
+    enum Load {
         case loading, ready
-        /// The place's blocks could not be read: the medal plays alone.
+        /// It could not be read: the play goes on without it.
         case none
     }
 
-    /// Lights on waits this long for the place's blocks, which may be
+    /// The start waits this long for the place's blocks, which may be
     /// behind a pass or a grid still to load.
     static let longestDrawingWait = 5.0
-    /// How long the start waits for the map, which fades in when late.
-    static let longestMapWait = 0.5
+    /// And then this long for the place's own map, which can only be asked
+    /// for once the blocks say where it is.
+    static let longestMapWait = 2.0
     private static let poll = 0.05
 
     private(set) var phase = Phase.waiting
     private(set) var motion: MilestoneMotion
-    @ObservationIgnored var drawing = Drawing.loading
-    @ObservationIgnored var hasMap = false
+    @ObservationIgnored var drawing = Load.loading
+    @ObservationIgnored var map = Load.loading
+    /// An iPhone in landscape has no lights stage, the medal only (DS12).
+    /// Turned there while the blocks light up, the medal comes at once;
+    /// turned later, or back, the play goes on as it is.
+    @ObservationIgnored var isCompact = false {
+        didSet {
+            guard isCompact, motion.hasLights, phase != .atRest, time(at: now()) < motion.medalStart else { return }
+            motion = MilestoneMotion()
+            if isPlaying { phase = .playing(since: now()) }
+        }
+    }
     @ObservationIgnored private(set) var hasPlayed: Bool
     @ObservationIgnored private let hasLights: Bool
     @ObservationIgnored private let isActive: () -> Bool
@@ -82,20 +93,36 @@ final class MilestonePlayback {
             return
         }
         phase = .waiting
+        guard await hold(upTo: Self.longestDrawingWait, while: { $0.drawing == .loading }),
+              await hold(upTo: Self.longestMapWait, while: { $0.drawing == .ready && $0.map == .loading })
+        else { return }
+        motion = MilestoneMotion(hasLights: hasLights && !isCompact && drawing == .ready)
+        phase = .playing(since: now())
+        guard await reach(\.landing) else { return }
+        onLanding()
+        guard await reach(\.rest) else { return }
+        played()
+        guard await reach(\.end) else { return }
+        phase = .atRest
+    }
+
+    private func hold(upTo longest: Double, while isLoading: (MilestonePlayback) -> Bool) async -> Bool {
         var waited = 0.0
-        while hasLights && drawing == .loading && waited < Self.longestDrawingWait
-            || drawing != .none && !hasMap && waited < Self.longestMapWait {
-            guard await wait(Self.poll) else { return }
+        while isLoading(self), waited < longest {
+            guard await wait(Self.poll) else { return false }
             waited += Self.poll
         }
-        motion = MilestoneMotion(hasLights: hasLights && drawing == .ready)
-        phase = .playing(since: now())
-        guard await wait(motion.landing) else { return }
-        onLanding()
-        guard await wait(motion.rest - motion.landing) else { return }
-        played()
-        guard await wait(motion.end - motion.rest) else { return }
-        phase = .atRest
+        return true
+    }
+
+    /// Waits for a moment of the play, in short steps: turning the phone can
+    /// bring it forward.
+    private func reach(_ moment: KeyPath<MilestoneMotion, Double>) async -> Bool {
+        while true {
+            let left = motion[keyPath: moment] - time(at: now())
+            guard left > 0.0001 else { return true }
+            guard await wait(min(left, 0.1)) else { return false }
+        }
     }
 
     /// The app is no longer in front: back to the start, or to rest when it

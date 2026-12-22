@@ -18,6 +18,15 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
         var south = Double.infinity, north = -Double.infinity
         var west = Double.infinity, east = -Double.infinity
 
+        init() {}
+
+        init(_ region: RegionBounds) {
+            south = region.minLatitude
+            north = region.maxLatitude
+            west = region.minLongitude
+            east = region.maxLongitude
+        }
+
         var isEmpty: Bool { south > north }
 
         mutating func add(_ point: Coordinate) {

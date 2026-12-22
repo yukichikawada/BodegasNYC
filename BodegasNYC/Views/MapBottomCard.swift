@@ -214,7 +214,6 @@ struct MapBottomCard: View {
             .accessibilityIdentifier("map.addTipCard")
         case .milestone(let offer):
             MilestoneCard(offer: offer, onSee: onAction, onClose: onDismiss)
-                .accessibilityIdentifier("map.milestoneCard")
         case .recapOffer(let offer):
             RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }

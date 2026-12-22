@@ -200,6 +200,16 @@ struct MilestoneMomentTests {
                         x: layout.medalCenter.x - side / 2, y: layout.medalCenter.y - side / 2, width: side, height: side
                     )
                     #expect(!medal.intersects(layout.mapArea), "\(layout)")
+                    if !layout.isCompact {
+                        // The counter, at the board's size whatever the text size, is whole and clear of the name.
+                        let plate = layout.counterPlate
+                        #expect(layout.counterSize >= size.width * 0.26 && plate.maxY < layout.wordsTop, "\(layout)")
+                        #expect(plate.minX > 0 && plate.minY > 60, "\(layout): \(plate)")
+                        let font = UIFont.systemFont(ofSize: layout.counterSize, weight: .black, width: .condensed)
+                        let widest = ("100%" as NSString).size(withAttributes: [.font: font]).width
+                        #expect(widest < plate.width - 24, "\(layout): \(widest)")
+                        #expect(widest * 1.5 < size.width + 12, "\(layout): \(widest) at its pop")
+                    }
                     #expect(layout.mapFrame.contains(layout.mapArea) && layout.mapArea.height > 60, "\(layout)")
                     #expect(
                         layout.isCompact ? medal.maxX <= layout.mapFrame.maxX : medal.maxY <= layout.wordsTop,

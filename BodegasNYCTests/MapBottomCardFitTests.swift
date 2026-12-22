@@ -59,12 +59,34 @@ struct MapBottomCardFitTests {
         ]
         var closable = RecorderProblem.allCases.map(MapBottomCard.Content.recorder)
         closable += [.recapOffer(recap), .emptyState(.noStreets)]
+        closable += try milestones().map(MapBottomCard.Content.milestone)
         let contents = empty.map(MapBottomCard.Content.emptyState) + closable
             + [.firstAdd(MapBottomCard.FirstAdd(hasCat: true))]
         return contents.map { content in
             Card(name: "\(content)", keepsCloseClear: closable.contains(content),
                  view: AnyView(MapBottomCard(content: content, onAction: {}, onDismiss: {})))
         }
+    }
+
+    /// The milestone card (#280): one with its count, a freeway, several, and the reveal.
+    private static func milestones() throws -> [MilestoneOffer] {
+        func offer(_ ids: [String], reveal: MilestoneRecord.Reveal = .none) throws -> MilestoneOffer {
+            var measures = MilestoneMeasures()
+            measures.areas = [1: .init(count: 960, total: 9_300)]
+            let earned = try ids.map { id in
+                EarnedMilestone(
+                    milestone: try #require(MilestoneCatalog.milestone(id: id)),
+                    entry: MilestoneEntry(id: id, earnedDay: 20261120, recordedAt: .distantPast)
+                )
+            }
+            return try #require(MilestoneOffer(
+                MilestoneSnapshot(earned: earned, regions: [1: .init(measures: measures)], reveal: reveal)
+            ))
+        }
+        return try [
+            offer(["coverage.1.1.10"]), offer(["freeway.2.405"]), offer(["coverage.1.1.10", "blocks.1.500"]),
+            offer(["coverage.1.1.10"], reveal: .pending)
+        ]
     }
 
     private static func placement() -> Card {
@@ -155,19 +177,21 @@ struct MapBottomCardFitTests {
 
     /// protects=#291 QA: at the largest text size in landscape, known cards take the form that keeps their controls in
     /// view: "Couldn't reach the map." without its symbol on the SE and the 17 Pro, placement and Rewind whole, the
-    /// recorder's paused card scrolling; fails_when=the rule or a card's height changes so that one takes another
-    /// form; no_claim=the add tip and what is drawn
+    /// recorder's paused card and a milestone with its count scrolling; fails_when=the rule or a card's height
+    /// changes so that one takes another form; no_claim=the add tip and what is drawn
     /// (`BottomCardUITests`). The forms and heights are written down here from the
     /// measured cards and the screens' sizes, not computed from the app's rule.
     @Test func theLargestSizeInLandscape() throws {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)]
         let failed = "\(MapBottomCard.Content.emptyState(.loadFailed))"
         let paused = "\(MapBottomCard.Content.recorder(.needsAlways))"
+        let milestone = "\(MapBottomCard.Content.milestone(try #require(try Self.milestones().first)))"
         let expected: [(phone: String, card: String, form: Form)] = [
             ("SE landscape", failed, .noSymbol), ("17 Pro landscape", failed, .noSymbol),
             ("SE landscape", "placement", .full), ("17 Pro landscape", "placement", .full),
             ("SE landscape", "Rewind, walks only true", .full), ("17 Pro landscape", "Rewind, walks only true", .full),
-            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls)
+            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls),
+            ("SE landscape", milestone, .scrolls), ("17 Pro landscape", milestone, .scrolls)
         ]
         for row in expected {
             let phone = try #require(Self.phones.first { $0.name == row.phone })

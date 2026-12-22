@@ -27,12 +27,14 @@ struct MilestoneMomentView: View {
     @State private var playback: MilestonePlayback
     @State private var scene: MilestoneScene?
     @State private var drawing: MilestoneStageDrawing?
-    @State private var map: UIImage?
+    @State private var map: LoadedMap?
     @State private var layout: MilestoneStageLayout?
     @State private var haptics = MilestoneHaptics()
     @State private var sharing: MilestoneShareItem?
     /// Reduce Motion: the screen fades in and out in place of the slide.
     @State private var isShown = false
+    /// Nothing has moved for a while: the way out shows.
+    @State private var isHoldLong = false
     /// There are words below the fold.
     @State private var hasMoreWords = false
     @AccessibilityFocusState private var isTitleFocused: Bool
@@ -61,7 +63,8 @@ struct MilestoneMomentView: View {
                 let time = isStill ? MilestoneMotion.atRest : playback.time(at: context.date)
                 ZStack(alignment: .topLeading) {
                     MilestoneStage(
-                        moment: moment, motion: playback.motion, time: time, layout: layout, drawing: drawing, map: map
+                        moment: moment, motion: playback.motion, time: time, layout: layout,
+                        drawing: isRegionMapUp ? nil : drawing, maps: map?.key.layout == layout ? map?.images ?? [] : []
                     )
                     .offset(x: -insets.leading, y: -insets.top)
                     words(foot: playback.motion.foot(at: time), layout: layout, insets: insets)
@@ -70,8 +73,10 @@ struct MilestoneMomentView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { playback.finish() }
             }
+            .overlay(alignment: .topTrailing) { holdClose }
             .onChange(of: layout, initial: true) { _, new in
                 self.layout = new
+                playback.isCompact = new.isCompact
                 drawing = scene.map { MilestoneStageDrawing($0, layout: new) }
             }
         }
@@ -83,7 +88,10 @@ struct MilestoneMomentView: View {
         // Restarted from the beginning each time the app comes back.
         .task(id: scenePhase == .active) { await play() }
         .task { await loadScene() }
-        .task(id: MapKey(layout: layout, hasScene: drawing != nil, isDark: colorScheme == .dark)) { await loadMap() }
+        .onChange(of: playback.isPlaying) { _, isPlaying in
+            if isPlaying { dropRegionMap() }
+        }
+        .task(id: MapTask(key: mapKey, isActive: scenePhase == .active)) { await loadMap() }
         .accessibilityAction(.escape) { close() }
     }
 
@@ -101,6 +109,27 @@ struct MilestoneMomentView: View {
             isShown = false
         } completion: {
             dismiss()
+        }
+    }
+
+    /// The way out while the place is still being read: it leaves without a
+    /// play, so the celebration is there the next time.
+    @ViewBuilder
+    private var holdClose: some View {
+        if isHoldLong, playback.phase == .waiting, !isStill {
+            Button { close() } label: {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(.regularMaterial, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppCopy.dismissAction.copy.text)
+            .accessibilityIdentifier("milestone.close")
+            .padding(.trailing, 16)
+            .padding(.top, 8)
         }
     }
 
@@ -220,31 +249,94 @@ struct MilestoneMomentView: View {
         playback.onPlayed = { viewModel.milestoneCelebrated(moment) }
         if moment.celebrates { haptics.prepare() }
         if isStill { isTitleFocused = true }
+        isHoldLong = false
+        Task {
+            // Not for the moment a loaded place takes: it would only flash.
+            try? await Task.sleep(for: .seconds(0.7))
+            isHoldLong = true
+        }
         await playback.play(isStill: isStill)
     }
 
-    // MARK: The map behind
+}
 
-    private struct MapKey: Equatable {
-        let layout: MilestoneStageLayout?
-        let hasScene: Bool
+// MARK: - The map behind
+
+private extension MilestoneMomentView {
+    /// What a map is for.
+    struct MapKey: Equatable {
+        let layout: MilestoneStageLayout
         let isDark: Bool
+        /// Of the place itself, not of its whole region while the place is
+        /// still being read.
+        let isFitted: Bool
     }
 
-    private func loadScene() async {
+    /// Asked again on return to the app, for a map lost on the way out.
+    struct MapTask: Equatable {
+        let key: MapKey?
+        let isActive: Bool
+    }
+
+    struct LoadedMap {
+        let key: MapKey
+        /// The newest last, over the one it fades in on.
+        let images: [UIImage]
+    }
+
+    /// The place's lines belong to its own map, not to its region's.
+    var isRegionMapUp: Bool { map?.key.isFitted == false }
+
+    /// Its own map is late or lost: its lines go on without one.
+    func dropRegionMap() {
+        if isRegionMapUp, drawing != nil { map = nil }
+    }
+
+    var mapKey: MapKey? {
+        layout.map { MapKey(layout: $0, isDark: colorScheme == .dark, isFitted: drawing != nil) }
+    }
+
+    func loadScene() async {
+        #if DEBUG
+        if let delay = UITestFixtures.milestoneSceneDelay { try? await Task.sleep(for: .seconds(delay)) }
+        #endif
         scene = await viewModel.matcher.milestoneScene(for: moment.milestone)
         if let scene, let layout { drawing = MilestoneStageDrawing(scene, layout: layout) }
         playback.drawing = scene == nil ? .none : .ready
+        // Without the place, its region's map is the one there is.
+        if scene == nil { playback.map = map == nil ? .none : .ready }
     }
 
-    private func loadMap() async {
-        guard let layout, let drawing else { return }
-        let snapshotter = StreetsWalkedViewModel.milestoneSnapshotter(isDark: colorScheme == .dark)
-        let region = MKCoordinateRegion(drawing.mapRect)
-        let snapshot = try? await snapshotter.snapshot(region: region, size: layout.mapFrame.size)
-        guard !Task.isCancelled, let snapshot else { return }
-        map = snapshot.image
-        playback.hasMap = true
+    func loadMap() async {
+        guard scenePhase == .active, let key = mapKey, map?.key != key else { return }
+        let rect: MKMapRect
+        if let drawing {
+            rect = drawing.mapRect
+            playback.map = .loading
+        } else {
+            // A loaded place comes before this map would.
+            guard (try? await Task.sleep(for: .seconds(0.3))) != nil,
+                  let region = moment.milestone.subject.regionID.flatMap({ RegionCatalog.shipped.region(id: $0) })
+            else { return }
+            rect = MilestoneStageDrawing.mapRect(fitting: .init(region.bounds), layout: key.layout)
+        }
+        let snapshotter = StreetsWalkedViewModel.milestoneSnapshotter(isDark: key.isDark)
+        for _ in 0 ..< 2 {
+            let snapshot = try? await snapshotter.snapshot(
+                region: MKCoordinateRegion(rect), size: key.layout.mapFrame.size
+            )
+            guard !Task.isCancelled else { return }
+            if let snapshot {
+                let under = map?.key.layout == key.layout ? map?.images.suffix(1) ?? [] : []
+                map = LoadedMap(key: key, images: under + [snapshot.image])
+                if key.isFitted { playback.map = .ready }
+                return
+            }
+        }
+        if key.isFitted {
+            playback.map = .none
+            dropRegionMap()
+        }
     }
 }
 

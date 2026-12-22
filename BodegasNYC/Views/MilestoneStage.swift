@@ -4,7 +4,8 @@ import SwiftUI
 /// Where things are on the milestone screen, worked out from its size: the
 /// map on top, the medal's place on the map's lower edge, the words under
 /// it. In an iPhone's landscape the map and medal take the leading side and
-/// the words the rest (design DS12). Nothing is drawn behind the words.
+/// the words the rest (design DS12). The burst flies over the words' ground; at
+/// rest nothing is behind them.
 struct MilestoneStageLayout: Equatable {
     /// The whole screen, safe areas included.
     let size: CGSize
@@ -33,9 +34,9 @@ struct MilestoneStageLayout: Equatable {
         return CGRect(x: map.width * 0.08, y: top, width: map.width * 0.84, height: max(bottom - top, 40))
     }
 
-    /// The medal at rest, and the counter before it.
+    /// The medal at rest.
     var medalDiameter: CGFloat {
-        if isCompact { return size.height * 0.34 }
+        if isCompact { return size.height * 0.4 }
         return min(size.width * (isAccessibilitySize ? 0.22 : 0.38), size.height * 0.17)
     }
 
@@ -55,6 +56,19 @@ struct MilestoneStageLayout: Equatable {
         isCompact
             ? CGPoint(x: mapArea.midX, y: size.height * 0.5)
             : CGPoint(x: size.width / 2, y: size.height * (isAccessibilitySize ? 0.215 : 0.35))
+    }
+
+    /// The counter's figures: the board's 84 of 320 across. Display art, so
+    /// it is this size at every text size.
+    var counterSize: CGFloat { (min(size.width, size.height) * 0.2625).rounded() }
+
+    /// The counter's plate, over the map's lower edge and just above the
+    /// words. At the accessibility sizes it is the figures alone: the name is
+    /// right under it, and the map is short.
+    var counterPlate: CGRect {
+        let height = counterSize * (isAccessibilitySize ? 1.1 : 1.42)
+        let width = counterSize * 2.6
+        return CGRect(x: (size.width - width) / 2, y: wordsTop - 8 - height, width: width, height: height)
     }
 
     /// Where the words start, in portrait.
@@ -77,8 +91,8 @@ struct MilestoneStageDrawing {
     let mapRect: MKMapRect
     let rings: [Ring]
 
-    init(_ scene: MilestoneScene, layout: MilestoneStageLayout) {
-        let bounds = scene.bounds
+    /// The map whose `layout.mapArea` holds `bounds`.
+    static func mapRect(fitting bounds: MilestoneScene.Bounds, layout: MilestoneStageLayout) -> MKMapRect {
         let northWest = MKMapPoint(CLLocationCoordinate2D(latitude: bounds.north, longitude: bounds.west))
         let southEast = MKMapPoint(CLLocationCoordinate2D(latitude: bounds.south, longitude: bounds.east))
         let area = layout.mapArea
@@ -93,7 +107,12 @@ struct MilestoneStageDrawing {
             y: (northWest.y + southEast.y) / 2 - area.midY * scale
         )
         let frame = layout.mapFrame.size
-        mapRect = MKMapRect(origin: origin, size: MKMapSize(width: frame.width * scale, height: frame.height * scale))
+        return MKMapRect(origin: origin, size: MKMapSize(width: frame.width * scale, height: frame.height * scale))
+    }
+
+    init(_ scene: MilestoneScene, layout: MilestoneStageLayout) {
+        mapRect = Self.mapRect(fitting: scene.bounds, layout: layout)
+        let origin = mapRect.origin, scale = mapRect.width / layout.mapFrame.width
         var rings = (0 ... Self.ringCount).map { Ring(order: Double($0) / Double(Self.ringCount)) }
         for line in scene.lines {
             var path = Path()
@@ -117,7 +136,8 @@ struct MilestoneStage: View {
     let time: Double
     let layout: MilestoneStageLayout
     let drawing: MilestoneStageDrawing?
-    let map: UIImage?
+    /// The map in use last, over the one it fades in on.
+    let maps: [UIImage]
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -130,6 +150,7 @@ struct MilestoneStage: View {
         )
         ZStack(alignment: .topLeading) {
             mapPanel
+            rays(colors)
             medal(colors)
             coins(colors)
             if let target = moment.countsTo, motion.hasLights { counter(target) }
@@ -147,12 +168,10 @@ struct MilestoneStage: View {
         let frame = layout.mapFrame
         return ZStack {
             Color(.secondarySystemBackground)
-            if let map {
-                Image(uiImage: map).resizable().transition(.opacity)
-            }
-            if let drawing { lights(drawing) }
+            ForEach(maps, id: \.self) { Image(uiImage: $0).resizable().transition(.opacity) }
+            if let drawing { lights(drawing).transition(.opacity) }
         }
-        .animation(.easeOut(duration: 0.25), value: map)
+        .animation(.easeOut(duration: 0.25), value: maps)
         .scaleEffect(
             motion.mapScale(at: time),
             anchor: UnitPoint(x: layout.mapArea.midX / frame.width, y: layout.mapArea.midY / frame.height)
@@ -176,28 +195,57 @@ struct MilestoneStage: View {
         }
     }
 
-    private func medal(_ colors: MilestoneMetalColors) -> some View {
-        let rays = motion.rays(at: time)
-        let medal = motion.medal(at: time)
+    /// The medal's and the rays' centre and size, on their way from the
+    /// landing to their place at rest.
+    private var place: (center: CGPoint, scale: CGFloat) {
         let settle = motion.settle(at: time)
         let start = layout.landingCenter, end = layout.medalCenter
-        let large = layout.landingDiameter
-        let size = 1 + (layout.medalDiameter / large - 1) * settle
-        return ZStack {
-            MilestoneRays(color: Color(colors.spark))
-                .frame(width: large * 2.8, height: large * 2.8)
-                .scaleEffect(rays.scale)
-                .rotationEffect(.degrees(rays.degrees))
-                .opacity(rays.opacity * (1 - 0.6 * settle))
-            MilestoneMedalView(medal: moment.medal, diameter: large, colors: colors)
-                .compositingGroup() // the medal casts it, not its lettering
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 10)
-                .rotation3DEffect(.degrees(medal.degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
-                .scaleEffect(medal.scale)
-                .opacity(medal.opacity)
+        return (
+            CGPoint(x: start.x + (end.x - start.x) * settle, y: start.y + (end.y - start.y) * settle),
+            1 + (layout.medalDiameter / layout.landingDiameter - 1) * settle
+        )
+    }
+
+    private func rays(_ colors: MilestoneMetalColors) -> some View {
+        let rays = motion.rays(at: time)
+        let settle = motion.settle(at: time)
+        let side = layout.landingDiameter * 2.8
+        return MilestoneRays(color: Color(colors.spark))
+            .frame(width: side, height: side)
+            .scaleEffect(rays.scale * place.scale)
+            .rotationEffect(.degrees(rays.degrees))
+            .opacity(rays.opacity * (1 - 0.6 * settle))
+            .position(place.center)
+            .mask(alignment: .topLeading) { clearOfWords(1 - settle) }
+    }
+
+    /// Whole over the map and the medal, `rest` where the words are.
+    private func clearOfWords(_ rest: Double) -> some View {
+        let along = layout.isCompact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        let whole = layout.isCompact ? layout.mapFrame.width : layout.wordsTop
+        let edge: CGFloat = 32
+        return along {
+            Color.black.frame(
+                width: layout.isCompact ? whole - edge : nil, height: layout.isCompact ? nil : whole - edge
+            )
+            LinearGradient(
+                colors: [.black, .black.opacity(rest)],
+                startPoint: layout.isCompact ? .leading : .top, endPoint: layout.isCompact ? .trailing : .bottom
+            )
+            .frame(width: layout.isCompact ? edge : nil, height: layout.isCompact ? nil : edge)
+            Color.black.opacity(rest)
         }
-        .scaleEffect(size)
-        .position(x: start.x + (end.x - start.x) * settle, y: start.y + (end.y - start.y) * settle)
+    }
+
+    private func medal(_ colors: MilestoneMetalColors) -> some View {
+        let medal = motion.medal(at: time)
+        return MilestoneMedalView(medal: moment.medal, diameter: layout.landingDiameter, colors: colors)
+            .compositingGroup() // the medal casts it, not its lettering
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 10)
+            .rotation3DEffect(.degrees(medal.degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+            .scaleEffect(medal.scale * place.scale)
+            .opacity(medal.opacity)
+            .position(place.center)
     }
 
     private func coins(_ colors: MilestoneMetalColors) -> some View {
@@ -211,7 +259,7 @@ struct MilestoneStage: View {
             )
             if motion.hasLights {
                 coins += Self.lightsCoins.coins(
-                    at: time - MilestoneMotion.lightsBurst, from: layout.medalCenter, width: size.width
+                    at: time - MilestoneMotion.lightsBurst, from: plateCenter, width: size.width
                 )
             }
             for coin in coins {
@@ -226,22 +274,34 @@ struct MilestoneStage: View {
         }
     }
 
-    /// In the medal's place, before the medal.
+    private var plateCenter: CGPoint { CGPoint(x: layout.counterPlate.midX, y: layout.counterPlate.midY) }
+
+    /// Before the medal: the share as it climbs.
     private func counter(_ target: Int) -> some View {
-        let part = min(1, layout.medalDiameter / 140)
+        let plate = layout.counterPlate
         return VStack(spacing: 0) {
             Text(verbatim: "\(motion.count(to: target, at: time))%")
-                .font(.displayArt(size: 56 * part, weight: .black))
+                .font(.displayArt(size: layout.counterSize, weight: .black))
                 .monospacedDigit()
-                .scaleEffect(motion.countScale(at: time))
-            Text(moment.medal.top)
-                .font(.displayArt(size: 22 * part))
+                .frame(height: layout.counterSize * 0.95)
+                // Up and out, over the map, not down over the name.
+                .scaleEffect(motion.countScale(at: time), anchor: .bottom)
+            if !layout.isAccessibilitySize {
+                Text(moment.medal.top)
+                    .font(.displayArt(size: layout.counterSize * 0.26))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 8 * part)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
-        .position(layout.medalCenter)
+        .padding(.horizontal, 12)
+        .frame(width: plate.width, height: plate.height)
+        .background {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+        }
+        .position(plateCenter)
         .opacity(motion.countOpacity(at: time))
     }
 }

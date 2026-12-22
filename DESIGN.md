@@ -888,12 +888,13 @@ Rewind. VoiceOver hears the title once when the card appears.
 
 **Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
 DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
-1,000 blocks, 100 miles), opened only by a tap. `MilestoneStageLayout` places it, and nothing is drawn behind the
-words. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
+1,000 blocks, 100 miles), opened only by a tap. `MilestoneStageLayout` places it. The burst's
+coins and open rays pass behind the words while they fly; once the medal has settled, its faint rays end before
+the words and buttons, and nothing is behind them. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
 accessibility sizes), its blocks fitted above the medal, which rests at 0.38 of the width (0.22) on the map's
 lower edge; under it on `systemBackground` the name in the display register, the count, the date ("October 2026"
 when the day is unknown), then Share `.bordered` and Done `.borderedProminent` pinned at the bottom, stacked at
-the accessibility sizes. Landscape: map and medal on the leading side, words and buttons on the other. Words that
+the accessibility sizes. Landscape: map and medal (0.40 of the height) on the leading side, words and buttons on the other. Words that
 do not fit scroll and fade out over a chevron. Beside an earlier day's date the count says it is today's:
 "2,325 of 9,300 blocks now." The medal is gold for driving and the region's walked colour in the phone's own
 appearance for walking (`MilestoneMedal.metal(for:in:)` is the one switch), so the Bay's is Pacific blue in light
@@ -1393,9 +1394,13 @@ on the card and in the popover it is `.primary` (#95 D11).
 - **The second authored moment (#280 DS2, DS3):** a big milestone's celebration, once per milestone and only
   from a tap; never on launch, on foreground or by itself. `MilestoneMotion` is its clock, a pure function of
   time. For a share of a place, lights on: the blocks light outward from the first one walked while the
-  counter climbs, about 2.8s (it waits up to 5s for the blocks, showing the name over the unlit map, then plays
-  the medal alone; the map waits at most 0.5s and fades in if late; past 1,000 blocks an even sample
-  is drawn). Then the medal spins three turns and lands at +1.1s with a haptic and 130 coins in its own metal,
+  counter climbs, about 2.8s (past 1,000 blocks an even sample is drawn). The counter is the board's size, 0.26
+  of the width at every text size, on a `systemBackground` plate over the map's lower edge, just above the name.
+  Landscape on an iPhone has no lights, the medal only; turned there mid-lights, the medal comes at once.
+  Before any play the screen holds for the place's blocks, up to 5s, then for its map, up to 2s more: the name
+  shows at once, over the region's map after 0.3s and then the place's own, unlit. Without the blocks the medal
+  plays alone; a map that fails is asked for again once, and again on return to the app. From 0.7s into a hold a
+  close (`xmark`, "Dismiss") stands top trailing: it leaves without marking the milestone celebrated. Then the medal spins three turns and lands at +1.1s with a haptic and 130 coins in its own metal,
   rays open, and the count, date and buttons rise by +1.85s. It lands large, 0.54 of the width, over the dimmed
   map, then settles to its place under it as the dim lifts. `MilestonePlayback` marks it seen when it reaches rest
   with the app in front throughout, or when a tap skips to rest; left midway, it starts over on return. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
