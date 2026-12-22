@@ -21,6 +21,11 @@ import SwiftData
 // so a region rebuilds only those days (`dayScopedRebuild`). A region with
 // more than `maxScopedDays` such days, or a pass with more than
 // `maxLateClusters` clusters of late fixes, rebuilds whole as before.
+//
+// An import older than a walk the phone already holds makes every fix of the
+// file late, so the work here must stay linear in the late fixes (#290): P
+// and N are found for all of them in one sweep each way (`neighbours`),
+// never by stepping past the other late fixes from each one.
 nonisolated extension WalkedBlockStore {
     /// More changed days than this in one region rebuild it whole.
     static let maxScopedDays = 31
@@ -53,97 +58,175 @@ nonisolated extension WalkedBlockStore {
         guard clusters.count <= maxLateClusters else {
             return Dictionary(uniqueKeysWithValues: regions.map { ($0.id, nil) })
         }
-        var ends: [(Region, WalkedPointSnapshot)] = []
-        for cluster in clusters {
-            ends += try changedLegEnds(cluster, lateIDs: lateIDs, regions: regions, in: context)
+        let sequences = try clusters.compactMap { cluster -> LateSequence? in
+            guard let first = cluster.first, let last = cluster.last else { return nil }
+            let around = TimeSpan(
+                start: first.recordedAt.addingTimeInterval(-lateClusterSeconds),
+                end: last.recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
+            )
+            return LateSequence(around: around, fixes: try snapshots(in: around, context: context))
         }
+        let around = Neighbours(
+            before: try neighbours(in: sequences, forward: false, lateIDs: lateIDs, context: context),
+            next: try neighbours(in: sequences, forward: true, lateIDs: lateIDs, context: context)
+        )
+        var changed = ChangedDays(regions: regions)
+        for sequence in sequences {
+            try addChangedLegEnds(sequence, around: around, lateIDs: lateIDs, to: &changed, in: context)
+        }
+        return changed.days.mapValues { $0.count > maxScopedDays ? nil : $0 }
+    }
+
+    /// The fixes around one cluster of late fixes, late or not, in history order.
+    private struct LateSequence {
+        let around: TimeSpan
+        let fixes: [WalkedPointSnapshot]
+    }
+
+    /// P and N of every late fix, by its id; no entry when history has none.
+    private struct Neighbours {
+        let before: [UUID: WalkedPointSnapshot]
+        let next: [UUID: WalkedPointSnapshot]
+    }
+
+    /// The days of the leg ends found so far, by region id.
+    private struct ChangedDays {
+        let regions: [Region]
         var days: [Int: Set<WalkedDayKey>] = [:]
-        for (region, fix) in ends {
+        private var added: Set<UUID> = []
+
+        init(regions: [Region]) { self.regions = regions }
+
+        /// The leg ending at `fix`, in every region holding it.
+        mutating func add(_ fix: WalkedPointSnapshot) {
+            guard added.insert(fix.id).inserted else { return }
+            for region in regions where region.bounds.contains(fix.coordinate) { add(fix, in: region) }
+        }
+
+        /// The leg ending at `next`, the fix after `late`, in every region
+        /// holding `next` and either `before` (where the leg started) or
+        /// `late` (where it starts now).
+        mutating func add(
+            next: WalkedPointSnapshot, after late: WalkedPointSnapshot, before: WalkedPointSnapshot?
+        ) {
+            for region in regions where region.bounds.contains(next.coordinate) {
+                let fromBefore = before.map { region.bounds.contains($0.coordinate) } ?? false
+                if fromBefore || region.bounds.contains(late.coordinate) { add(next, in: region) }
+            }
+        }
+
+        mutating func add(_ fix: WalkedPointSnapshot, in region: Region) {
             days[region.id, default: []].insert(WalkedDayKey(date: fix.recordedAt, in: region.timeZone))
         }
-        return days.mapValues { $0.count > maxScopedDays ? nil : $0 }
     }
 
-    /// The end fixes of the legs one cluster of late fixes can change (rules
-    /// 1 to 4 above), each with the region holding it that the leg may
-    /// count in.
-    private static func changedLegEnds(
-        _ cluster: [WalkedPointSnapshot],
+    /// Adds the end fixes of the legs the late fixes of one sequence can
+    /// change (rules 1 to 4 above), each in the regions holding it that the
+    /// leg may count in.
+    private static func addChangedLegEnds(
+        _ sequence: LateSequence,
+        around: Neighbours,
         lateIDs: Set<UUID>,
-        regions: [Region],
+        to changed: inout ChangedDays,
         in context: ModelContext
-    ) throws -> [(Region, WalkedPointSnapshot)] {
-        guard let first = cluster.first, let last = cluster.last else { return [] }
-        let around = TimeSpan(
-            start: first.recordedAt.addingTimeInterval(-lateClusterSeconds),
-            end: last.recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
-        )
-        let sequence = try snapshots(in: around, context: context)
-        func holding(_ fix: WalkedPointSnapshot) -> [Region] { regions.filter { $0.bounds.contains(fix.coordinate) } }
-        var out: [(Region, WalkedPointSnapshot)] = []
-        for fix in cluster {
-            guard let index = sequence.firstIndex(where: { $0.id == fix.id }) else { continue }
+    ) throws {
+        let fixes = sequence.fixes
+        // The end of the standing-still window after the newest late fix so far.
+        var windowEnd: Date?
+        // The newest fix so far that is not late: P of the late fixes up to the next one.
+        var beforeIndex: Int?
+        // The P whose recovery reach is added: late fixes in a row share it.
+        var reachedID: UUID?
+        for (index, fix) in fixes.enumerated() {
+            // 3. Legs ending within the standing-still window after a late fix.
+            if let windowEnd, fix.recordedAt <= windowEnd { changed.add(fix) }
+            guard lateIDs.contains(fix.id) else {
+                beforeIndex = index
+                continue
+            }
             // 1. The leg ending at the late fix.
-            out += holding(fix).map { ($0, fix) }
-            // 3. Legs ending within the standing-still window after it.
-            let windowEnd = fix.recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
-            for after in sequence[(index + 1)...] where after.recordedAt <= windowEnd {
-                out += holding(after).map { ($0, after) }
-            }
-            let before = try neighbour(of: index, in: sequence, forward: false, lateIDs: lateIDs, context: context)
-            let next = try neighbour(of: index, in: sequence, forward: true, lateIDs: lateIDs, context: context)
+            changed.add(fix)
+            windowEnd = fix.recordedAt.addingTimeInterval(BlockMatcher.dwellWindowSeconds)
+            let before = around.before[fix.id]
             // 2. The leg ending at the next fix.
-            if let next {
-                for region in holding(next) {
-                    let fromBefore = before.map { region.bounds.contains($0.coordinate) } ?? false
-                    if fromBefore || region.bounds.contains(fix.coordinate) { out.append((region, next)) }
-                }
-            }
+            if let next = around.next[fix.id] { changed.add(next: next, after: fix, before: before) }
             // 4. Legs whose recovery reads ahead through the gap the late fix splits.
-            if let before {
-                let reach = TimeSpan(
-                    start: before.recordedAt.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds),
-                    end: before.recordedAt
-                )
-                let inSequence = reach.start >= around.start
-                for earlier in try inSequence ? sequence : snapshots(in: reach, context: context)
-                where earlier.recordedAt >= reach.start && !WalkedPointSnapshot.sortsBefore(before, earlier) {
-                    out += holding(earlier).map { ($0, earlier) }
-                }
+            guard let before, before.id != reachedID else { continue }
+            reachedID = before.id
+            for earlier in try recoveryReach(of: before, at: beforeIndex, in: sequence, context: context) {
+                changed.add(earlier)
             }
         }
-        return out
     }
 
-    /// The nearest fix before (or after, `forward`) the late fix at `index`
-    /// of `sequence` that is not late, looked up past `sequence` when it
-    /// holds none; `nil` when history has none.
-    private static func neighbour(
-        of index: Int,
-        in sequence: [WalkedPointSnapshot],
+    /// The fixes from `recoveryWindowSeconds` before `before` through it:
+    /// `sequence`'s, where `before` is at `index`, or the store's when the
+    /// sequence does not reach back that far.
+    private static func recoveryReach(
+        of before: WalkedPointSnapshot,
+        at index: Int?,
+        in sequence: LateSequence,
+        context: ModelContext
+    ) throws -> [WalkedPointSnapshot] {
+        let start = before.recordedAt.addingTimeInterval(-BlockMatcher.recoveryWindowSeconds)
+        if let index, start >= sequence.around.start {
+            // Backwards from `before` only: a long sequence is not read again for each P.
+            return Array(sequence.fixes[...index].lazy.reversed().prefix { $0.recordedAt >= start })
+        }
+        return try snapshots(in: TimeSpan(start: start, end: before.recordedAt), context: context)
+            .filter { !WalkedPointSnapshot.sortsBefore(before, $0) }
+    }
+
+    /// For every late fix of `sequences` (history order), by id: the nearest
+    /// fix before (or after, `forward`) it that is not late; no entry when
+    /// history has none. One sweep in the direction looked from, so each
+    /// late fix takes the answer of the one next to it.
+    private static func neighbours(
+        in sequences: [LateSequence],
         forward: Bool,
         lateIDs: Set<UUID>,
         context: ModelContext
+    ) throws -> [UUID: WalkedPointSnapshot] {
+        // An inner `nil`: looked up, and history has none.
+        var found: [UUID: WalkedPointSnapshot?] = [:]
+        for sequence in forward ? sequences.reversed() : sequences {
+            let fixes = forward ? sequence.fixes.reversed() : sequence.fixes
+            guard let edge = fixes.first else { continue }
+            var nearest = lateIDs.contains(edge.id)
+                ? try neighbour(
+                    past: edge.recordedAt, forward: forward, lateIDs: lateIDs, found: found, context: context
+                ) : nil
+            for fix in fixes {
+                if lateIDs.contains(fix.id) {
+                    found.updateValue(nearest, forKey: fix.id)
+                } else {
+                    nearest = fix
+                }
+            }
+        }
+        return found.compactMapValues { $0 }
+    }
+
+    /// The nearest fix past the timestamp `edge` that is not late, read a
+    /// whole timestamp at a time. The first late fix met is in a sequence
+    /// already swept, so its answer (`found`) is this one's too.
+    private static func neighbour(
+        past edge: Date,
+        forward: Bool,
+        lateIDs: Set<UUID>,
+        found: [UUID: WalkedPointSnapshot?],
+        context: ModelContext
     ) throws -> WalkedPointSnapshot? {
-        let candidates = forward ? Array(sequence[(index + 1)...]) : Array(sequence[..<index].reversed())
-        if let found = candidates.first(where: { !lateIDs.contains($0.id) }) { return found }
-        // Past the sequence: whole timestamps at a time, nearest first.
-        let fix = sequence[index]
-        var edge = forward ? (sequence.last ?? fix).recordedAt : (sequence.first ?? fix).recordedAt
-        while true {
-            let bound = edge
-            var descriptor = FetchDescriptor<WalkedPoint>(
-                predicate: forward ? #Predicate { $0.recordedAt > bound } : #Predicate { $0.recordedAt < bound },
-                sortBy: [SortDescriptor(\.recordedAt, order: forward ? .forward : .reverse)]
-            )
-            descriptor.fetchLimit = 1
-            guard let time = try context.fetch(descriptor).first?.recordedAt else { return nil }
-            let group = ordered(
-                try context.fetch(FetchDescriptor<WalkedPoint>(predicate: #Predicate { $0.recordedAt == time }))
-            )
-            let ordered = forward ? group : group.reversed()
-            if let found = ordered.first(where: { !lateIDs.contains($0.id) }) { return found }
+        var edge = edge
+        while let time = try forward
+            ? time(ofFixAfter: edge, in: context) : time(ofFix: 1, before: edge, in: context) {
+            let group = try snapshots(in: TimeSpan(start: time, end: time), context: context)
+            for fix in forward ? group : group.reversed() {
+                guard lateIDs.contains(fix.id) else { return fix }
+                if let known = found[fix.id] { return known }
+            }
             edge = time
         }
+        return nil
     }
 }
