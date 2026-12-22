@@ -176,6 +176,7 @@ struct MapBottomCard: View {
             ) {
                 EmptyStateSymbol(state: state)
             }
+            .accessibilityIdentifier("map.emptyStateCard")
         case .recorder(let problem):
             // DS1: 28pt `.secondary` symbol, `.headline` title,
             // `.subheadline` `.primary` body, `.bordered` Open Settings when
@@ -190,6 +191,7 @@ struct MapBottomCard: View {
             ) {
                 Image(systemName: problem.symbolName).foregroundStyle(.secondary)
             }
+            .accessibilityIdentifier("map.recorderCard")
         case .firstAdd(let firstAdd):
             FirstAddCard(hasCat: firstAdd.hasCat, onDone: onAction)
         case .addTip:
@@ -200,7 +202,8 @@ struct MapBottomCard: View {
                 if action.id == AddBodegaTip.addActionID { onAction() }
             }
             .inlineBodegaTipStyle()
-            .modifier(MapBottomCardChrome())
+            .modifier(MapBottomCardChrome(keepsCloseClear: true))
+            .accessibilityIdentifier("map.addTipCard")
         case .recapOffer(let offer):
             RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }
@@ -253,6 +256,15 @@ private extension MapBottomCard.EmptyState {
 /// The DD13 card chrome every slot content shares: 16pt padding, material
 /// rounded rectangle, 480pt max width centered, 16pt side inset, 8pt above
 /// the bottom safe area.
+///
+/// A card whose content cannot all be on screen (accessibility sizes, mostly
+/// in landscape, #291) first leaves out a decorative symbol that has a row to
+/// itself (`SpareCardSymbol`), then scrolls inside its own shape from the
+/// top, title and close first, its action at the end of the scroll as on the
+/// intro sheet, instead of growing past the top of the screen.
+/// `BottomCardRoom` says how high a card may reach first,
+/// `BottomCardFitLayout` what it needs; until then it is laid out as if
+/// there were no other form.
 struct MapBottomCardChrome: ViewModifier {
     /// Clips the content to the card's shape, so something entering from
     /// outside (the first-add cat) is cut at the card's edge (DD11).
@@ -260,9 +272,28 @@ struct MapBottomCardChrome: ViewModifier {
     /// 16pt on every side but the Rewind card's (#220 DS4.5: 16 top, 12
     /// bottom, its ruler edge to edge).
     var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+    /// The card has a close at its top trailing corner, which must not end up
+    /// under the top bar's buttons: it scrolls first. Not Rewind's, whose
+    /// ruler would then be hidden: its tallest form (AX5, a region with
+    /// driving, an iPhone 13 mini in landscape) rises 17 pt further instead,
+    /// under the edge of its close.
+    var keepsCloseClear = false
+
+    @Environment(\.bottomCardRoom) private var room
 
     func body(content: Content) -> some View {
-        clipped(content.padding(insets))
+        ViewThatFits(in: .vertical) {
+            fixed(content)
+            fixed(content).environment(\.omitsCardSymbol, true)
+            ScrollView {
+                content.padding(insets)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // The cut can fall between lines, with an action hidden below it.
+            .scrollIndicatorsFlash(onAppear: true)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .environment(\.omitsCardSymbol, true)
+        }
             // The material and the small card shadow (DESIGN.md Elevation,
             // radius 2 y 1) sit behind the content, so the text casts none
             // and a clipped card still keeps its shadow.
@@ -276,6 +307,13 @@ struct MapBottomCardChrome: ViewModifier {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
+    }
+
+    private func fixed(_ content: Content) -> some View {
+        let allowance = room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)
+        return BottomCardFitLayout(room: room.height, allowance: allowance) {
+            clipped(content.padding(insets))
+        }
     }
 
     @ViewBuilder

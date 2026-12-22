@@ -32,7 +32,7 @@ extension MapScreenView {
 
     var floatingPlacement: MapFloatingButtonsLayout.Placement {
         MapFloatingButtonsLayout.place(
-            size: floatingAreaSize,
+            size: floatingAreaFrame.size,
             slotHeight: bottomSlotHasCard ? bottomSlotHeight : nil,
             attributionClearance: Self.attributionClearance,
             controlsBottom: MapFloatingButtonsLayout.mapKitControlsBottom(
@@ -65,7 +65,7 @@ extension MapScreenView {
             // accessibility and touches: a full-screen element here sat over
             // the placement card for accessibility hit-testing.
             Color.clear
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { floatingAreaSize = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { floatingAreaFrame = $0 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             // Out of the hierarchy while hidden, so no hit target or

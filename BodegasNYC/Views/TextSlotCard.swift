@@ -25,7 +25,7 @@ struct TextSlotCard<Symbol: View>: View {
                 gridLayout
             }
         }
-        .modifier(MapBottomCardChrome())
+        .modifier(MapBottomCardChrome(keepsCloseClear: isDismissible))
     }
 
     /// The DD13 grid: symbol column, text column, trailing close, action
@@ -56,13 +56,15 @@ struct TextSlotCard<Symbol: View>: View {
     /// full-width action, so nothing truncates or overflows the card.
     private var stackedLayout: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                symbolView
-                Spacer(minLength: 0)
-                if isDismissible {
+            if isDismissible {
+                HStack(alignment: .top) {
+                    symbolView
+                    Spacer(minLength: 0)
                     CardCloseButton(action: onDismiss)
                         .accessibilitySortPriority(1)
                 }
+            } else {
+                SpareCardSymbol { symbolView }
             }
             textColumn
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -9,6 +9,11 @@ import Foundation
 /// in a UI test without a permission alert the test runner cannot answer
 /// deterministically. No fix is ever delivered: Locate Me and distances find
 /// nothing under this argument.
+///
+/// `-UITestLocationWhenInUse` (#291) reads as While Using and Precise in the
+/// same places, whatever the device last granted: with
+/// `-streetsWalked.isTrackingEnabled YES` the map shows the "Recording
+/// paused." card. Nothing records, since that needs Always.
 nonisolated extension UITestFixtures {
     static let locationAlwaysArgument = "-UITestLocationAlways"
 
@@ -16,9 +21,17 @@ nonisolated extension UITestFixtures {
         isEnabled && CommandLine.arguments.contains(locationAlwaysArgument)
     }
 
-    /// The status the app reports: Always under the argument, else `status`.
+    static let locationWhenInUseArgument = "-UITestLocationWhenInUse"
+
+    /// The status an argument pins, `nil` without one.
+    static var pinnedLocationStatus: CLAuthorizationStatus? {
+        if grantsLocationAlways { return .authorizedAlways }
+        return isEnabled && CommandLine.arguments.contains(locationWhenInUseArgument) ? .authorizedWhenInUse : nil
+    }
+
+    /// The status the app reports: the pinned one, else `status`.
     static func reportedStatus(_ status: CLAuthorizationStatus) -> CLAuthorizationStatus {
-        grantsLocationAlways ? .authorizedAlways : status
+        pinnedLocationStatus ?? status
     }
 }
 

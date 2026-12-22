@@ -51,6 +51,7 @@ struct PlacementBottomBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(MapBottomCardChrome())
+        .accessibilityIdentifier("map.placementCard")
         .task {
             // Cancelled when the card leaves first: then the tip never shows.
             guard (try? await Task.sleep(for: .seconds(BrowseMotion.BottomSlot.placementTipDelaySeconds))) != nil
