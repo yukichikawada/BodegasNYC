@@ -39,6 +39,7 @@ struct HistoryImportCopyTests {
             (.saving, .value, "Adding your walks"),
             (.savingAnnouncement, .body, "Adding your walks."),
             (.countingAnnouncement, .body, "Counting your blocks."),
+            (.closeAction, .label, "Close"),
             (.done, .body, "Your walks are in."),
             (.showYourWalks, .label, "Show Your Walks"),
             (.recordingOff, .body, "Recording is off on this phone."),

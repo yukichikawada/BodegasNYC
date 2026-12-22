@@ -33,7 +33,8 @@ nonisolated enum HistoryImportPhase: Equatable, Sendable {
     case message(HistoryImportMessage)
     /// "Adding your walks…"; no control, no swipe-down.
     case saving
-    /// "Counting your blocks…"; Done (the count goes on).
+    /// "Your walks are in." over "Counting your blocks…"; Close (the count
+    /// goes on, #306).
     case counting
     /// "Your walks are in." (DS4).
     case done

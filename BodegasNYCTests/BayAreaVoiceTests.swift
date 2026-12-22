@@ -120,9 +120,10 @@ struct BayAreaVoiceTests {
     /// (2026-12-06), whose diff against 8904cb1 changes no existing string literal (it only adds the six Bay
     /// Area names and the Bay Area table). Re-pinned for #279 (2026-12-20), whose only string change is
     /// `directionsHint` dropping "in Apple Maps" now that Directions can open Google Maps (was
-    /// 0xE435_C9FD_4D6D_999E; same count).
-    private static let pinnedCount = 279
-    private static let pinnedDigest: UInt64 = 0x30BF_BC3C_322B_2D64
+    /// 0xE435_C9FD_4D6D_999E; same count). Re-pinned for #306 (2026-12-22), which adds one string, the import
+    /// sheet's "Close", and changes none (was 279, 0x30BF_BC3C_322B_2D64).
+    private static let pinnedCount = 280
+    private static let pinnedDigest: UInt64 = 0x9B9E_E0C3_48EA_729F
 
     /// protects=design DS1 as amended by the owner (2026-12-06), DS1.2: the Bay Area's walked marks take the
     /// `walkedBay` asset (#1D4ED8 light, Los Angeles's blue; #E3E7EC dark, pale iron; #1E3A8A / #FFFFFF under

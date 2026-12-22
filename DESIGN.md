@@ -1210,7 +1210,9 @@ History and Cancel: it closes the dialog and opens the export confirmation, neve
 delete, and is hidden while a transfer is busy. Import History… opens the system picker (single
 selection); a `.mybodegas` file opened from Files, AirDrop or Mail reaches the same sheet. The Import
 History sheet is a `StreetsSheet` case on the Account sheet's pattern: inset-grouped `Form`, inline
-title "Import History", `.medium` and `.large` (`.large` only at accessibility sizes), opaque
+title "Import History", `.medium` and `.large` (`.large` only at accessibility sizes; the preview
+rises to `.large`, so its warning is not under the button at the default text size, and saving returns
+to `.medium`, #306), opaque
 `systemGroupedBackground`, one state enum, 0.25 s opacity swaps. States: Reading ("Reading the
 file…" from 0.5 s; Cancel); Preview (heading "Add walks from this file?" in `.headline`, the file's
 name as a `textMuted` data line that wraps, the dates in `.body` as "Aug 16–Nov 19, 2026", "84 days of
@@ -1226,7 +1228,8 @@ this file." over "Every walk in it is already on this phone.", plus the skipped 
 `.primary` line with Done for no walks, nothing readable, a wrong or newer file, too large, a read
 failure ("The file couldn't be read. Open it again."), "History was cleared, so nothing was added."
 and the count failure; Saving ("Adding your walks…", the form disabled, no Done or Cancel, no
-swipe-down, escape does nothing); Counting ("Counting your blocks…", Done; the count goes on);
+swipe-down, escape does nothing); Counting ("Your walks are in." over "Counting your blocks…",
+with Close, not Done, while the count goes on, #306);
 Done ("Your walks are in.", and with recording off "Recording is off on this phone." and a
 `.bordered` Start Recording that closes the sheet and then runs the Settings menu's path; Show Your Walks
 `.borderedProminent` swaps the sheet to Your Walks; Done; no auto-dismiss, toast, haptic, green or
@@ -1242,8 +1245,8 @@ and a window that did not start it shows only the disabled menu items. After an 
 count is shown as a first count in Your Blocks ("—", "Counting your blocks…") and Your Walks
 ("Finding your walks…"). VoiceOver: focus to the heading on the preview, to a failure line, to the
 terminal line, and back to the Streets Walked item when the sheet closes; one announcement per
-state change ("Reading the file.", "Adding your walks.", "Counting your blocks.", "Another file
-opened."); dates read spelled out ("August 16 to November 19, 2026"). Known limit (eng A11): two
+state change ("Reading the file.", "Adding your walks.", "Your walks are in. Counting your blocks.",
+"Another file opened."); dates read spelled out ("August 16 to November 19, 2026"). Known limit (eng A11): two
 phones that recorded the same walk merge into interleaved fixes, which can inflate that day's
 distance; block masks are unaffected in practice, and the preview's footer says so.
 
@@ -1514,3 +1517,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-06 | #252 PR B palette amended (owner, after real-tile captures on a board): the Bay Area's walked asset becomes `walkedBay`, Los Angeles's Pacific blue in light (#1D4ED8, Increase Contrast #1E3A8A) and pale iron at night (#E3E7EC, Increase Contrast #FFFFFF); driven stays the `driven` gold, the stripes keep their form, the always-dark pictures keep #E3E7EC | The owner saw iron on real light tiles, where the solid walked line at far zoom read like a map road with the street's lettering on it, and chose the Pacific blue for light mode; pale iron tested well on real dark tiles and stays |
 | 2026-12-21 | #280 PR 2 the Milestones record (design DS1, DS4, DS7 to DS9, DS11 to DS13; owner D5, D6): Your Blocks gains a Milestones section after the counts, three latest earned and three nearest next, and See All pushes a list by region; a place's tiers are 9pt dots in its region's walked colour, filled when earned and rings when not, always beside the number now; a freeway's percent says "of main lanes" | The owner chose breadcrumb tiers, and a summary with its own list so the record never buries the block counts the sheet exists for; amends Your Blocks' "no progress bars, no cyan" for these dots only |
 | 2026-12-21 | #280 PR 3 the milestone moment (design DS2, DS3, DS6 to DS9, DS11 to DS13; owner D1): a bottom card under the recorder's for milestones not yet seen; a big one opens a full-screen celebration, lights on for a share of a place, then a spinning medal with coins, rays and a haptic, once and only from a tap; a picture to share with the medal and no map; the record's list reopens it at rest | The owner asked for a loud celebration; it is the one exception to no confetti or badges, the second authored moment and the second haptic, and stays behind a tap so it never interrupts a walk or a drive |
+| 2026-12-22 | #306 Import History: the preview rises to `.large` and saving returns to `.medium`; while the blocks are counted the sheet already says "Your walks are in." over "Counting your blocks…", and its button is Close, becoming Done when the count ends | The owner's own import: at half height the warning that an import can't be taken out sat under Add, and Done beside a spinner read as finished when it wasn't. Close stays because the walks are saved and the count goes on without the sheet |

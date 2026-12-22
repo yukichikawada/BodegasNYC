@@ -579,8 +579,9 @@ final class BodegasNYCUITests: XCTestCase {
     /// shown the Streets Walked intro, the import sheet presents instead of the intro (D8) with the preview's
     /// heading, "1 day of recording" (DS1, never points) and the consequence line (D2); Add Walks saves and counts
     /// and ends on "Your walks are in." with Show Your Walks and, recording being off, Start Recording (DS4); after
-    /// Done, Your Blocks counts the imported block.
-    /// fails_when: the intro covers the file, the preview shows points or lacks the consequence, Add Walks does
+    /// Done, Your Blocks counts the imported block. The preview opens with its last line above Add Walks (#306).
+    /// fails_when: the intro covers the file, the preview shows points or lacks the consequence, Add Walks covers
+    /// the preview's notes, does
     /// not save, the result is silent, or Your Blocks does not count the block.
     /// no_claim: document registration and URL delivery from Files, AirDrop or Mail, warm or cold (eng A12: checked
     /// by hand), the picker, the Saving and Counting rows (too quick here), VoiceOver focus.
@@ -607,10 +608,19 @@ final class BodegasNYCUITests: XCTestCase {
 
         let add = app.buttons["historyImport.add"].firstMatch
         XCTAssertTrue(add.waitUntilExists(timeout: 5), "the preview has no Add Walks")
-        add.tap()
+        let footer = app.staticTexts["Walks recorded on two phones can count distance twice."].firstMatch
+        XCTAssertTrue(
+            waitUntil("the whole preview is above Add Walks", timeout: 5) {
+                footer.exists && footer.frame.maxY <= add.frame.minY
+            },
+            "the preview's last line is under Add Walks (#306)"
+        )
+        add.tapAtRest()
+        // "Your walks are in." shows while the blocks are counted too (#306); the buttons only once they are.
         let done = app.staticTexts["Your walks are in."].firstMatch
-        XCTAssertTrue(done.waitUntilExists(timeout: 30), "the import never reached its result")
-        XCTAssertTrue(app.buttons["Show Your Walks"].firstMatch.exists, "the result has no Show Your Walks")
+        let showWalks = app.buttons["Show Your Walks"].firstMatch
+        XCTAssertTrue(showWalks.waitUntilExists(timeout: 30), "the import never reached its result")
+        XCTAssertTrue(done.exists, "the result does not say the walks are in")
         XCTAssertTrue(app.buttons["Start Recording"].firstMatch.exists, "the result does not offer recording")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(done.waitUntilGone(timeout: 5), "Done left the import sheet up")

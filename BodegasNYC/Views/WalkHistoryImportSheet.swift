@@ -2,10 +2,12 @@ import SwiftUI
 
 /// The Import History sheet (#180 PR 2, design D1 to D6, D9, DS1, DS4,
 /// D14), on the Account sheet's pattern: inset-grouped `Form`, inline
-/// title, `.medium` and `.large` (`.large` only at accessibility sizes), the
+/// title, `.medium` and `.large` (`.large` only at accessibility sizes; the
+/// preview rises to `.large` and saving returns to `.medium`, #306), the
 /// opaque grouped ground, one state enum (`HistoryImportPhase`, on the
 /// shared view model so every window agrees, eng A4) and 0.25 s opacity
-/// swaps. Saving hides every control and blocks swipe-down and escape.
+/// swaps. Saving hides every control and
+/// blocks swipe-down and escape.
 struct WalkHistoryImportSheet: View {
     let viewModel: StreetsWalkedViewModel
     /// The window this sheet is in; the session must be its own.
@@ -19,6 +21,7 @@ struct WalkHistoryImportSheet: View {
     @State var shownPhase = HistoryImportPhase.reading
     @State private var showsReadingRow = false
     @State var barHeight: CGFloat = 0
+    @State var detent = PresentationDetent.medium
 
     typealias Copy = AppCopy.HistoryImport
 
@@ -60,7 +63,10 @@ struct WalkHistoryImportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+            selection: detentSelection
+        )
         .presentationBackground(Color(.systemGroupedBackground))
         .interactiveDismissDisabled(isSaving)
         // Escape is Cancel before saving and nothing while saving (D14).
@@ -87,6 +93,13 @@ struct WalkHistoryImportSheet: View {
             }
         }
         .onDisappear { viewModel.endHistoryImport(owner: owner) }
+    }
+
+    private var detentSelection: Binding<PresentationDetent> {
+        Binding(
+            get: { dynamicTypeSize.isAccessibilitySize ? .large : detent },
+            set: { detent = $0 }
+        )
     }
 
     // MARK: Content
@@ -124,7 +137,11 @@ struct WalkHistoryImportSheet: View {
         case .saving:
             Section { spinnerRow(Copy.saving.copy(in: voice).text + "\u{2026}") }
         case .counting:
-            Section { spinnerRow(AppCopy.YourBlocks.countingStatus.withTrailingEllipsis) }
+            // Saved already, so it says so before the count ends (#306).
+            Section {
+                terminalLine(Copy.done.copy(in: voice).text)
+                spinnerRow(AppCopy.YourBlocks.countingStatus.withTrailingEllipsis)
+            }
         case .done:
             Section {
                 terminalLine(Copy.done.copy(in: voice).text)
@@ -282,7 +299,7 @@ extension WalkHistoryImportSheet {
             }
         } else if !isSaving {
             ToolbarItem(placement: .confirmationAction) {
-                Button(AppCopy.doneAction.copy.text) { dismiss() }
+                Button(phase == .counting ? Copy.closeAction.copy.text : AppCopy.doneAction.copy.text) { dismiss() }
             }
         }
     }
@@ -299,11 +316,16 @@ extension WalkHistoryImportSheet {
                 focus = .reading
             }
         case .preview(_, let saveFailed):
+            // At half height the button hid the warning that an import can't
+            // be taken out again (#306). Dragging down still works.
+            detent = .large
             focus = saveFailed ? .failure : .heading
         case .saving:
+            detent = .medium // one or two lines from here on
             AccessibilityNotification.Announcement(Copy.savingAnnouncement.copy(in: voice).text).post()
         case .counting:
-            AccessibilityNotification.Announcement(Copy.countingAnnouncement.copy.text).post()
+            let saved = Copy.done.copy(in: voice).text
+            AccessibilityNotification.Announcement("\(saved) \(Copy.countingAnnouncement.copy.text)").post()
         case .nothingNew, .message, .done:
             focus = .terminal
         }
