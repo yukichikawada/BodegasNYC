@@ -17,7 +17,7 @@ final class LocationAccessReader: NSObject, CLLocationManagerDelegate {
 
     var access: LocationAccess {
         #if DEBUG
-        if UITestFixtures.grantsLocationAlways { return LocationAccess(status: .authorizedAlways) }
+        if let status = UITestFixtures.pinnedLocationStatus { return LocationAccess(status: status) }
         #endif
         return LocationAccess(
             status: manager.authorizationStatus,

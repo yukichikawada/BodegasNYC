@@ -253,6 +253,12 @@ private extension MapBottomCard.EmptyState {
 /// The DD13 card chrome every slot content shares: 16pt padding, material
 /// rounded rectangle, 480pt max width centered, 16pt side inset, 8pt above
 /// the bottom safe area.
+///
+/// A card taller than the room it is offered (accessibility sizes in compact
+/// height, #291) scrolls inside its own shape from the top, title and close
+/// first, instead of growing past the top of the screen: the intro sheet's
+/// rule, its actions at the end of the scroll. One that fits is laid out as
+/// it always was.
 struct MapBottomCardChrome: ViewModifier {
     /// Clips the content to the card's shape, so something entering from
     /// outside (the first-add cat) is cut at the card's edge (DD11).
@@ -262,7 +268,16 @@ struct MapBottomCardChrome: ViewModifier {
     var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
 
     func body(content: Content) -> some View {
-        clipped(content.padding(insets))
+        ViewThatFits(in: .vertical) {
+            clipped(content.padding(insets))
+            ScrollView {
+                content.padding(insets)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // The cut can fall between lines, with an action hidden below it.
+            .scrollIndicatorsFlash(onAppear: true)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
             // The material and the small card shadow (DESIGN.md Elevation,
             // radius 2 y 1) sit behind the content, so the text casts none
             // and a clipped card still keeps its shadow.
