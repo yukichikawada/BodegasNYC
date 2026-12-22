@@ -13,7 +13,12 @@ other kept block), its freeway route table and its output file. Two regions:
          a census-designated place), rest area 3 "Bay Area";
          BodegasNYC/Resources/bay-area-streets.bin.
 
-Both are written as format 3.
+Both are written as format 3, each with a sidecar beside it
+(`la-county-directions.bin`, `bay-area-directions.bin`; #280 PR 0) saying
+which freeway blocks run which way. The sidecar is made from the built blocks
+and carries the street file's dataset stamp; the street file's own bytes, and
+so its stamp, do not depend on it. How direction is derived, and the sidecar's
+layout: `scripts/freeway_directions.py`.
 
 Usage (from the repo root; Python 3 standard library only):
 
@@ -160,6 +165,9 @@ import struct
 import sys
 import urllib.request
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import freeway_directions  # noqa: E402  (beside this file)
 
 TIGER_YEAR = 2026
 STATE_FIPS = "06"
@@ -1084,6 +1092,13 @@ def cached(url, name):
     return path
 
 
+def directions_path(output):
+    """The sidecar's path for a street file's: `x-streets.bin` has
+    `x-directions.bin` beside it, any other `x.bin` `x-directions.bin`."""
+    stem = os.path.splitext(output)[0]
+    return stem.removesuffix("-streets") + "-directions.bin"
+
+
 def write_details(path, blocks):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("id\tarea\tclass\troute\ttlids\tmtfcc\tnames\tmid_lat\tmid_lon\tvertices\tmeters\n")
@@ -1253,6 +1268,12 @@ def main(argv):
     with open(output, "wb") as handle:
         handle.write(built.data)
     print(f"wrote {output} ({len(built.data)} bytes)")
+    directions = freeway_directions.region_directions(region.region_id, built.blocks)
+    freeway_directions.print_report(directions, {route_id: name for route_id, name, _ in region.routes})
+    sidecar = freeway_directions.encode(region.region_id, built.stamp, directions)
+    with open(directions_path(output), "wb") as handle:
+        handle.write(sidecar)
+    print(f"wrote {directions_path(output)} ({len(sidecar)} bytes)")
     if details:
         write_details(details, built.blocks)
         print(f"wrote {details}")
