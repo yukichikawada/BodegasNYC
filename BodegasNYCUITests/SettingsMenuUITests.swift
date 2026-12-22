@@ -176,7 +176,7 @@ final class SettingsMenuUITests: XCTestCase {
         let button = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the seeded history was never read")
-        button.tap()
+        button.tapAtRest()
 
         let status = app.staticTexts["yourBlocks.status"]
         revealStatus(app, status)
@@ -187,7 +187,7 @@ final class SettingsMenuUITests: XCTestCase {
         start.tap()
         XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
 
-        button.tap()
+        button.tapAtRest()
         revealStatus(app, status)
         XCTAssertTrue(status.waitUntilExists(timeout: 10), "Your Blocks did not reopen")
         XCTAssertTrue(waitForLabel(status, "Recording is on.", timeout: 10), "after Start it reads \"\(status.label)\"")

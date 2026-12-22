@@ -52,7 +52,7 @@ final class FloatingButtonsUITests: XCTestCase {
         let button = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(button.waitUntilExists(timeout: 20), "the Streets Walked button never appeared")
         XCTAssertEqual(button.label, "Streets Walked", "the symbol face is not labelled Streets Walked")
-        button.tap()
+        button.tapAtRest()
         let headline = app.staticTexts["The blocks you walk, drawn in."]
         XCTAssertTrue(headline.waitUntilExists(timeout: 5), "the button did not open the intro")
         let yourBlocksRow = app.descendants(matching: .any)["yourBlocks.row.0"]
@@ -78,7 +78,7 @@ final class FloatingButtonsUITests: XCTestCase {
             "the button reads \"\(button.label)\", \"\(button.value as? String ?? "")\""
         )
         XCTAssertEqual(button.label, "Your Blocks")
-        button.tap()
+        button.tapAtRest()
         let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
         XCTAssertTrue(manhattan.waitUntilExists(timeout: 10), "the button did not open Your Blocks")
         app.buttons["Done"].tap()
@@ -172,7 +172,7 @@ final class FloatingButtonsUITests: XCTestCase {
         }
         let cancel = app.buttons.matching(identifier: "Cancel").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(cancel, "the placement card has no hittable Cancel")
-        cancel?.tap()
+        cancel?.tapAtRest()
         XCTAssertTrue(useThisLocation.waitUntilGone(timeout: 5), "Cancel did not end placement")
         XCTAssertTrue(locateMe.waitUntilExists(timeout: 5), "Locate Me did not come back after Cancel")
         XCTAssertTrue(streets.exists, "the Streets Walked button did not come back after Cancel")

@@ -21,20 +21,6 @@ final class MilestoneMomentUITests: XCTestCase {
         await MainActor.run { XCUIDevice.shared.orientation = .portrait }
     }
 
-    /// Taps a button of the card once the card has stopped sliding in: a tap
-    /// worked out on its way up lands below it.
-    @MainActor
-    private func tapOnCard(_ app: XCUIApplication, _ label: String) {
-        let button = app.buttons[label]
-        var last = CGRect.null
-        XCTAssertTrue(button.waitUntil("to stop moving", timeout: 10) {
-            guard $0.exists else { return false }
-            defer { last = $0.frame }
-            return $0.frame == last && $0.isHittable
-        }, "\(label) never settled")
-        button.tap()
-    }
-
     /// At rest: the date and the buttons are only there once the celebration
     /// is over, or from the start when it does not play.
     @MainActor
@@ -85,7 +71,7 @@ final class MilestoneMomentUITests: XCTestCase {
         let title = app.staticTexts["milestone.title"]
         XCTAssertTrue(staysFalse(for: 1) { title.exists }, "the screen opened by itself")
 
-        tapOnCard(app, "See It")
+        app.buttons["See It"].tapAtRest()
         XCTAssertTrue(title.waitUntilExists(timeout: 5), "See It opened nothing")
         XCTAssertTrue(waitForRest(app, timeout: 15), "the celebration never came to rest")
         XCTAssertEqual(title.label, "Ten percent of Manhattan.")
@@ -122,7 +108,7 @@ final class MilestoneMomentUITests: XCTestCase {
     func testSmallMilestoneOpensTheList() throws {
         let app = launch("small")
         XCTAssertTrue(app.staticTexts["Five percent of Manhattan."].waitUntilExists(timeout: 60), "no card")
-        tapOnCard(app, "See It")
+        app.buttons["See It"].tapAtRest()
         XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
         XCTAssertTrue(
             app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its row is off screen"
@@ -142,7 +128,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(card.waitUntilExists(timeout: 60), "no reveal")
         XCTAssertTrue(app.buttons["See Them"].exists)
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
-        tapOnCard(app, "Dismiss")
+        app.buttons["Dismiss"].tapAtRest()
         XCTAssertTrue(card.waitUntilGone(timeout: 5), "the close left it up")
         XCTAssertTrue(staysFalse(for: 1) { app.navigationBars["Milestones"].exists }, "closing it opened the list")
         XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
@@ -158,7 +144,7 @@ final class MilestoneMomentUITests: XCTestCase {
     func testStartRecordingFromTheCardsList() throws {
         let app = launch("small", ["-UITestLocationAlways"])
         XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
-        tapOnCard(app, "See It")
+        app.buttons["See It"].tapAtRest()
         let list = app.navigationBars["Milestones"]
         XCTAssertTrue(list.waitUntilExists(timeout: 5), "the list did not open")
         list.buttons.firstMatch.tap()
@@ -167,7 +153,7 @@ final class MilestoneMomentUITests: XCTestCase {
         start.tap()
         let status = app.staticTexts["yourBlocks.status"]
         XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
-        app.buttons["map.streetsWalked"].tap()
+        app.buttons["map.streetsWalked"].tapAtRest()
         XCTAssertTrue(scrollSheet(app, to: status), "Your Blocks did not reopen")
         XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "it reads \"\(status.label)\"")
     }
@@ -179,7 +165,7 @@ final class MilestoneMomentUITests: XCTestCase {
     func testLeavingTheHoldKeepsTheCelebration() throws {
         let app = launch("area", ["-UITestMilestoneSlowScene", "4"])
         XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
-        tapOnCard(app, "See It")
+        app.buttons["See It"].tapAtRest()
         let close = app.buttons["milestone.close"]
         XCTAssertTrue(close.waitUntilHittable(timeout: 3), "no way out of the hold")
         XCTAssertEqual(close.label, "Dismiss")
@@ -199,7 +185,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// Manhattan's row of the full list, from the map.
     @MainActor
     private func manhattanRow(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons["map.streetsWalked"].tap()
+        app.buttons["map.streetsWalked"].tapAtRest()
         let seeAll = app.descendants(matching: .any)["yourBlocks.milestones.seeAll"]
         XCTAssertTrue(scrollSheet(app, to: seeAll), "no See All")
         seeAll.tap()
@@ -213,7 +199,7 @@ final class MilestoneMomentUITests: XCTestCase {
     func testLeavingRestartsTheCelebration() throws {
         let app = launch("area")
         XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
-        tapOnCard(app, "See It")
+        app.buttons["See It"].tapAtRest()
         XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "See It opened nothing")
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5), "the app never left")
@@ -247,7 +233,7 @@ final class MilestoneMomentUITests: XCTestCase {
             let card = app.descendants(matching: .any)["map.milestoneCard"].frame
             if !card.insetBy(dx: 0, dy: 8).contains(seeIt.frame) { title.swipeUp() }
             XCTAssertTrue(seeIt.waitUntilAtRest(timeout: 5), "the card never stopped scrolling")
-            seeIt.tap()
+            seeIt.tapAtRest()
 
             XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
             let done = app.buttons["milestone.done"]

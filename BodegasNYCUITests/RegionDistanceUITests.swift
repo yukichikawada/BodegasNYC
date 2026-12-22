@@ -57,7 +57,7 @@ final class RegionDistanceUITests: XCTestCase {
     private func allowLocation(_ app: XCUIApplication) {
         let locateMe = app.buttons["map.locateMe"]
         XCTAssertTrue(locateMe.waitUntilExists(timeout: 20), "no floating Locate Me")
-        locateMe.tap()
+        locateMe.tapAtRest()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         if allow.waitUntilExists(timeout: 5) {
             XCTAssertTrue(

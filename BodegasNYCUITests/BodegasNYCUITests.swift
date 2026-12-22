@@ -78,7 +78,7 @@ final class BodegasNYCUITests: XCTestCase {
 
         let button = app.buttons["map.streetsWalked"]
         XCTAssertTrue(button.waitUntilExists(timeout: 10), "the floating Streets Walked button never appeared")
-        button.tap()
+        button.tapAtRest()
         XCTAssertTrue(headline.waitUntilExists(timeout: 5), "the floating button did not reopen the intro")
 
         // A drag from the sheet's title bar to the bottom of the screen (a
@@ -631,7 +631,7 @@ final class BodegasNYCUITests: XCTestCase {
         let button = app.buttons["map.streetsWalked"]
         XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the button reads \"\(button.label)\"")
-        button.tap()
+        button.tapAtRest()
     }
 
     /// Cancels a confirmation dialog: its Cancel button, or, where iOS 26 shows it as a popover from the toolbar

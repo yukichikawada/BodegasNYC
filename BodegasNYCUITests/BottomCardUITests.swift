@@ -73,7 +73,7 @@ final class BottomCardUITests: XCTestCase {
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)))
         XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss did not come back")
-        dismiss.tap()
+        dismiss.tapAtRest()
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
     }
 
@@ -142,7 +142,7 @@ final class BottomCardUITests: XCTestCase {
     private func rewindShowsItsRulerAndChevrons(_ app: XCUIApplication) {
         let rewind = app.buttons["map.rewind"]
         XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "no Rewind button in landscape")
-        rewind.tap()
+        rewind.tapAtRest()
         let day = app.descendants(matching: .any)["rewind.day"]
         XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
         XCTAssertTrue(day.waitUntilAtRest(timeout: 5), "the Rewind card never came to rest")

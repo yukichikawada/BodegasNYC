@@ -56,7 +56,7 @@ final class RewindUITests: XCTestCase {
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "the fixture pin never appeared")
         let rewind = app.buttons["map.rewind"]
         XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "no Rewind button with the five walk days")
-        rewind.tap()
+        rewind.tapAtRest()
 
         let day = app.descendants(matching: .any)["rewind.day"]
         XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
