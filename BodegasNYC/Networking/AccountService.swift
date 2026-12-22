@@ -27,7 +27,7 @@ nonisolated struct AccountService: Sendable {
         case notSignedIn
         /// The auth server refused to refresh the session, so the function
         /// was never called, but the SDK kept the session (#287): a banned
-        /// user, a malformed refresh token, or a body it read no code from.
+        /// user, a malformed refresh token, or an OAuth `invalid_grant` body.
         /// Retrying can't help; signing in again is the way forward. Keeps
         /// the error for `Telemetry`'s code.
         case refreshRefused(AuthError)
@@ -37,10 +37,9 @@ nonisolated struct AccountService: Sendable {
         case server(status: Int, code: String?, message: String?)
         /// The request never got an HTTP answer (or the session refresh
         /// failed on the way without being refused). The error is the one
-        /// caught, as thrown
-        /// (URLSession's `URLError`, or the refresh's), so `Telemetry` can
-        /// drop an offline phone and report the code (#276); `nil` when an
-        /// answer came back that was not HTTP.
+        /// caught, as thrown (URLSession's `URLError`, or the refresh's), so
+        /// `Telemetry` can drop an offline phone and report the code (#276);
+        /// `nil` when an answer came back that was not HTTP.
         case transport((any Swift.Error)?)
 
         /// Two transport failures are equal when their errors have the same
@@ -132,15 +131,16 @@ nonisolated struct AccountService: Sendable {
     }
 
     /// Whether the auth server judged the session and refused to refresh it,
-    /// as opposed to failing to answer (#287). It refuses with a 400,
-    /// whatever the body's shape. A 401 or 403 counts only with an Auth code
-    /// in the body: without one it came from something in front of the
-    /// server (a gateway, a captive portal). A rate limit (429), too many
-    /// refreshes at once (409) and a 5xx say nothing about the session.
+    /// as opposed to failing to answer (#287). It refuses with a 400 and a
+    /// body the SDK can decode; an undecodable one (`unexpectedFailure`, a
+    /// proxy's HTML) came from something in front of the server. A 401 or
+    /// 403 also needs an Auth code, since a gateway answers those in JSON
+    /// without one (`unknown`). A rate limit (429), too many refreshes at
+    /// once (409) and a 5xx say nothing about the session.
     private static func isRefusal(_ error: AuthError) -> Bool {
         guard case .api(_, let errorCode, _, let response) = error else { return false }
         switch response.statusCode {
-        case 400: return true
+        case 400: return errorCode != .unexpectedFailure
         case 401, 403: return errorCode != .unknown && errorCode != .unexpectedFailure
         default: return false
         }
