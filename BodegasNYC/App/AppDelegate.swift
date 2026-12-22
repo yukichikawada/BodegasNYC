@@ -94,7 +94,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             recorder: walkRecorder,
             motion: Self.makeMotionProvider(),
             telemetry: telemetry,
-            historyTransfer: walkHistoryTransfer
+            historyTransfer: walkHistoryTransfer,
+            milestones: .live(besideStoreOf: streetsWalkedContainer, telemetry: telemetry)
         )
         streetsWalkedViewModel = viewModel
         return viewModel

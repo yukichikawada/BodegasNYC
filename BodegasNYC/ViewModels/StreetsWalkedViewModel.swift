@@ -139,6 +139,7 @@ final class StreetsWalkedViewModel {
     ///   - announce: posts VoiceOver announcements (design DS7).
     ///   - historyTransfer: the app's one (`AppDelegate`); by default one
     ///     over `modelContainer`.
+    ///   - milestones: for the default `matcher` (#280); `nil` finds none.
     init(
         locationPermissionClient: LocationPermissionClient,
         modelContainer: ModelContainer,
@@ -149,7 +150,8 @@ final class StreetsWalkedViewModel {
         firstCountRetryDelay: Duration = .milliseconds(500),
         announce: @escaping @MainActor (String) -> Void = StreetsWalkedViewModel.postAnnouncement,
         telemetry: Telemetry = Telemetry(sinks: []),
-        historyTransfer: WalkHistoryTransfer? = nil
+        historyTransfer: WalkHistoryTransfer? = nil,
+        milestones: MilestoneEngine? = nil
     ) {
         self.announce = announce
         self.telemetry = telemetry
@@ -160,7 +162,9 @@ final class StreetsWalkedViewModel {
         self.userDefaults = userDefaults
         self.recorder = recorder
         self.motion = motion
-        let matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
+        let matcher = matcher ?? BlockMatchingActor(
+            container: modelContainer, activityProvider: motion, milestones: milestones
+        )
         self.matcher = matcher
         regionSelection = RegionSelection(
             inputs: ActiveRegion.Inputs(
@@ -242,15 +246,18 @@ final class StreetsWalkedViewModel {
         if current != motionAuthorization { motionAuthorization = current }
     }
 
-    /// Clear History (PRD §5.1, eng R9): deletes every fix up to `tapTime`
-    /// (the confirm tap) at once, makes passes in flight drop their work
-    /// (never waiting on one), then clears the block cache after them: zero
-    /// walked, real totals (#113). Fixes after the tap survive.
+    /// Clear History (PRD §5.1, eng R9): empties the milestones (#280 D3),
+    /// deletes every fix up to `tapTime` (the confirm tap), makes passes in
+    /// flight drop their work (never waiting on one), then clears the block
+    /// cache after them: zero walked, real totals (#113). Fixes after the
+    /// tap survive.
     func clearHistory(at tapTime: Date = Date()) async throws {
         isClearingHistory = true // Export waits (#180 design D7)
         defer { isClearingHistory = false }
-        try modelContext.delete(model: WalkedPoint.self, where: #Predicate { $0.recordedAt <= tapTime })
-        try modelContext.save()
+        try await clearingMilestones {
+            try modelContext.delete(model: WalkedPoint.self, where: #Predicate { $0.recordedAt <= tapTime })
+            try modelContext.save()
+        }
         matcher.invalidate()
         let outcome = await matcher.clearCache()
         for id in regionCounts.keys { regionCounts[id]?.clearWalked() } // every region (#249)
