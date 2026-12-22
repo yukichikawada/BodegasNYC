@@ -15,10 +15,10 @@ other kept block), its freeway route table and its output file. Two regions:
 
 Both are written as format 3, each with a sidecar beside it
 (`la-county-directions.bin`, `bay-area-directions.bin`; #280 PR 0) saying
-which freeway blocks run which way. The sidecar is made from the built blocks
-and carries the street file's dataset stamp; the street file's own bytes, and
-so its stamp, do not depend on it. How direction is derived, and the sidecar's
-layout: `scripts/freeway_directions.py`.
+which freeway blocks run which way and which are side roadways. The sidecar
+is made from the built blocks and carries the street file's dataset stamp;
+the street file's own bytes, and so its stamp, do not depend on it. The rules
+and the sidecar's layout: `scripts/freeway_directions.py`.
 
 Usage (from the repo root; Python 3 standard library only):
 

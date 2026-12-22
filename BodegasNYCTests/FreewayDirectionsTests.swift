@@ -41,7 +41,8 @@ struct FreewayDirectionsTests {
 
     private static func sidecar(
         magic: String = "MBRD", version: UInt16 = 1, stamp: UInt32 = 77, region: UInt16 = 2,
-        routes: [(id: UInt16, directions: [(code: UInt8, blocks: [UInt32])])] = [(5, [(1, [1, 2]), (3, [3, 4])])]
+        routes: [(id: UInt16, directions: [(code: UInt8, blocks: [UInt32])])] = [(5, [(1, [1, 2]), (3, [3, 4])])],
+        auxiliary: [UInt32] = [2]
     ) -> Data {
         var data = Data(magic.utf8)
         func append(_ value: some FixedWidthInteger) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
@@ -57,6 +58,8 @@ struct FreewayDirectionsTests {
                 append(UInt32(direction.blocks.count))
                 direction.blocks.forEach { append($0) }
             }
+            append(UInt32(auxiliary.count))
+            auxiliary.forEach { append($0) }
         }
         return data
     }
@@ -104,7 +107,10 @@ struct FreewayDirectionsTests {
             (Self.sidecar(routes: [(5, [(1, [1]), (4, [3])])]), .badDirections(route: 5)),
             (Self.sidecar(routes: [(5, [(1, [1]), (3, [])])]), .badDirections(route: 5)),
             (Self.sidecar(routes: [(5, [(1, [1, 2]), (3, [2, 3])])]), .badBlock(route: 5, block: 2)),
-            (Self.sidecar(routes: [(5, [(1, [1, 6]), (3, [3])])]), .badBlock(route: 5, block: 6))
+            (Self.sidecar(routes: [(5, [(1, [1, 6]), (3, [3])])]), .badBlock(route: 5, block: 6)),
+            (Self.sidecar(auxiliary: [6]), .badBlock(route: 5, block: 6)),
+            (Self.sidecar(auxiliary: [2, 2]), .badBlock(route: 5, block: 2)),
+            (Self.sidecar(routes: []), .badRoute(5))
         ]
         for (data, error) in cases {
             #expect(throws: error) { try FreewayDirections(data: data, grid: grid) }
@@ -125,7 +131,54 @@ struct FreewayDirectionsTests {
         #expect(FreewayDirections.resourceName(streetFile: "la-county-streets") == "la-county-directions")
     }
 
+    /// protects=#280 D6: a route's main lanes are its blocks less the auxiliary ones, with their length and driven
+    /// share, the same whether or not the route has directions; fails_when=a route without directions is refused or
+    /// loses its auxiliary set, an auxiliary block counts, or an undirected block (5) does not; no_claim=made-up
+    /// roads; which blocks are side roadways is the script's.
+    @Test(arguments: [true, false])
+    func mainLanesLeaveOutAuxiliaryBlocks(_ directed: Bool) throws {
+        let grid = Self.smallGrid()
+        let data = directed ? Self.sidecar() : Self.sidecar(routes: [(5, [])])
+        let directions = try FreewayDirections(data: data, grid: grid)
+        let route = try #require(directions.route(id: 5))
+        #expect(route.directions.count == (directed ? 2 : 0) && route.undirectedIDs == (directed ? [5] : [1, 2, 3, 4, 5]))
+        #expect(route.auxiliaryIDs == [2] && route.mainLaneIDs == [1, 3, 4, 5])
+        #expect(abs(route.mainLaneMeters - 2_000) < 4, "\(route.mainLaneMeters)")
+        let progress = directions.mainLaneProgress(driven: [1: 0x3FF, 2: 0x3FF, 5: 0b1_1111, 6: 0x3FF], grid: grid)
+        #expect(progress.map(\.routeID) == [5] && abs(progress[0].share - 0.375) < 0.001, "\(progress)")
+    }
+
     // MARK: The bundled sidecars
+
+    /// protects=#280 D6 on the shipped files: every route of each region, the six without directions included, has
+    /// main lanes and an auxiliary set that are disjoint and together its blocks; the routes with auxiliary blocks are
+    /// the eight known ones; every main lane driven reads as the whole denominator; and the I-10's main lanes alone are
+    /// under 95% of its whole length (the busway is why D6 exists); fails_when=a route is missing, a block is in both
+    /// sets or neither, or the busway counts again; no_claim=that each side roadway is one on the ground.
+    @Test(arguments: [
+        (Region.lancaster, [UInt16(5), 10]),
+        (Region.bayArea, [24, 80, 85, 87, 101, 580])
+    ])
+    func bundledMainLanesAndAuxiliaryBlocksMakeUpEachRoute(_ region: Region, _ withAuxiliary: [UInt16]) throws {
+        let grid = try StreetGridLoader.shared.grid(for: region.id)
+        let directions = try #require(FreewayDirections.load(region, grid: grid))
+        #expect(directions.routes.map(\.id) == grid.routes.map(\.id).sorted())
+        #expect(directions.routes.filter { !$0.auxiliaryIDs.isEmpty }.map(\.id) == withAuxiliary)
+        var driven: [UInt32: UInt16] = [:]
+        for route in directions.routes {
+            let whole = try #require(grid.routes.first { $0.id == route.id })
+            #expect(Set(route.mainLaneIDs).isDisjoint(with: route.auxiliaryIDs), "\(route.name)")
+            #expect((route.mainLaneIDs + route.auxiliaryIDs).sorted() == whole.physicalIDs.sorted(), "\(route.name)")
+            for block in route.mainLaneIDs { driven[block] = 0x3FF }
+            if region == .lancaster, route.id == 10 {
+                let total = whole.physicalIDs.reduce(0.0) { $0 + grid.length(of: grid.index(ofPhysicalID: $1)!) }
+                #expect(route.mainLaneMeters < total * 0.95, "\(route.mainLaneMeters) of \(total)")
+            }
+        }
+        for progress in directions.mainLaneProgress(driven: driven, grid: grid) {
+            #expect(abs(progress.share - 1) < 1e-9, "\(progress)")
+        }
+    }
 
     /// protects=the shipped sidecars: each loads against its bundled street file (the stamps match), every
     /// directed block is a freeway block of exactly one direction of one route, both directions and the untold
@@ -141,9 +194,9 @@ struct FreewayDirectionsTests {
     func bundledDirectionsCoverTheirRoutes(_ region: Region, _ without: [UInt16]) throws {
         let grid = try StreetGridLoader.shared.grid(for: region.id)
         let directions = try #require(FreewayDirections.load(region, grid: grid))
-        #expect(grid.routes.map(\.id).filter { directions.route(id: $0) == nil }.sorted() == without)
+        #expect(directions.routes.filter(\.directions.isEmpty).map(\.id) == without)
         var seen: Set<UInt32> = []
-        for route in directions.routes {
+        for route in directions.routes where !route.directions.isEmpty {
             let whole = try #require(grid.routes.first { $0.id == route.id })
             let blocks = route.directions.flatMap(\.physicalIDs)
             #expect(blocks.allSatisfy { seen.insert($0).inserted }, "\(route.name): a block twice")

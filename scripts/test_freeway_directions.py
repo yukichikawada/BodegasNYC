@@ -36,8 +36,8 @@ def block(block_id, points, name="I- 9", route=9):
     )
 
 
-def run(blocks, first=fd.EAST, bearing=90.0, stated=None):
-    return fd.route_directions(9, blocks, first, bearing, stated)
+def run(blocks, first=fd.EAST, bearing=90.0, stated=None, stated_side=None):
+    return fd.route_directions(9, blocks, first, bearing, stated, stated_side)
 
 
 def divided(start, end, y=0.0, first_id=1, apart=30.0):
@@ -108,12 +108,38 @@ class DerivationTests(unittest.TestCase):
             run(divided(0, 3000), stated={99: fd.EAST})
 
     def test_uneven_directions_are_not_written(self):
-        # protects=the spec's 10% line: a route whose two sides differ by more is left out of the file, one under it is in; fails_when=the line is dropped or measured wrong; no_claim=made-up lengths
+        # protects=the spec's 10% line: a route whose two sides differ by more is in the file without directions, one under it has them; fails_when=the line is dropped or measured wrong; no_claim=made-up lengths
         def sides(shorter):
             return run([block(1, [(0, 0), (3000, 0)]), block(2, [(0, 30), (shorter, 30)])])
         self.assertTrue(sides(2750).is_written)
         self.assertFalse(sides(2650).is_written)
-        self.assertEqual(fd.encode(2, 7, [sides(2650)]), b"MBRD" + struct.pack("<HIHH", 1, 7, 2, 0))
+        self.assertEqual(fd.encode(2, 7, [sides(2650)]), b"MBRD" + struct.pack("<HIHHHBI", 1, 7, 2, 1, 9, 0, 0))
+
+    def test_side_roadways(self):
+        # protects=#280 D6's rule: beside a long carriageway, a busway in the median and an outer truck roadway are side roadways and the carriageways are not; of two roadways of like length the outer is; fails_when=main lanes are left out, the inner of a like pair is, or a side roadway counts; no_claim=made-up lines; the hand-set chains are Caltrans's
+        main = divided(0, 20000, apart=60.0)
+        busway = [block(3, [(5000, 20), (7000, 20)]), block(4, [(5000, 40), (7000, 40)])]
+        truck = [block(5, [(12000, -25), (14000, -25)])]
+        self.assertEqual(run(main + busway + truck).side, [3, 4, 5])
+        pairs = divided(0, 3000) + [block(3, [(0, -20), (2500, -20)]), block(4, [(0, 50), (2500, 50)])]
+        self.assertEqual(run(pairs).side, [3, 4])
+        self.assertEqual(run(divided(0, 3000)).side, [])
+
+    def test_a_single_line_is_a_side_roadway_only_beside_the_main_lanes(self):
+        # protects=a carpool line, and a stated two-way line beside the carriageways, are side roadways, while an undivided stretch with nothing beside it is main lanes; fails_when=an undivided bridge is left out of a freeway's length, or a two-way busway counts; no_claim=made-up lines
+        sides = divided(0, 3000)
+        self.assertEqual(run(sides + [block(3, [(0, 15), (3000, 15)], name="I-9 Hov")]).side, [3])
+        self.assertEqual(run(sides + [block(3, [(500, -40), (2500, -40)])], stated={3: None}).side, [3])
+        meet = [block(3, [(3000, 0), (3100, 15)]), block(4, [(3000, 30), (3100, 15)]), block(5, [(3100, 15), (6000, 15)])]
+        undivided = run([block(1, [(0, 0), (3000, 0)]), block(2, [(0, 30), (3000, 30)])] + meet)
+        self.assertEqual((undivided.unassigned, undivided.side), ([5], []))
+
+    def test_stated_sides_win_and_must_exist(self):
+        # protects=STATED_SIDE: it turns the rule round both ways, and a block not in the route fails the build; fails_when=ignored or stale silently; no_claim=that it is right
+        pair = divided(0, 3000) + [block(3, [(0, -20), (2500, -20)]), block(4, [(0, 50), (2500, 50)])]
+        self.assertEqual(run(pair, stated_side={3: False, 1: True}).side, [1, 4])
+        with self.assertRaises(ValueError):
+            run(pair, stated_side={99: True})
 
     def test_the_result_does_not_depend_on_input_order(self):
         # protects=a reproducible sidecar; fails_when=block order changes the bytes; no_claim=one reversal

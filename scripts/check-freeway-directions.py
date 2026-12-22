@@ -133,6 +133,7 @@ def read_sidecar(data):
             code, blocks = struct.unpack_from("<BI", data, offset)
             routes[route].update(dict.fromkeys(struct.unpack_from(f"<{blocks}I", data, offset + 5), code))
             offset += 5 + blocks * 4
+        offset += 4 + struct.unpack_from("<I", data, offset)[0] * 4  # its side roadways
     return stamp, routes
 
 
@@ -148,7 +149,7 @@ def main():
         print(f"{region} (agree, disagree, not comparable):")
         totals = [0, 0]
         for route, name, members in routes:
-            if route not in directions:
+            if not directions[route]:
                 continue
             here = [p for p in points if p["Route"] == route and p["County"] in counties]
             agree, disagree, skipped, per_block = compare(here, members, blocks, directions[route])

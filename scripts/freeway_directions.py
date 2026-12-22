@@ -1,5 +1,5 @@
-"""Which way each freeway block's traffic runs, and the sidecar that says so
-(#280 PR 0). Used by `scripts/build-region-streets.py`, which writes a
+"""Which way each freeway block's traffic runs, which blocks are side roadways,
+and the sidecar that says so (#280 PR 0). Used by `scripts/build-region-streets.py`, which writes a
 region's street file and its sidecar in one run.
 
 A street file (format 3) has no direction: TIGER/Line has no one-way field,
@@ -35,19 +35,29 @@ at a time:
    is driven the same way), else by its own displacement when that is at
    least `STRAIGHT_SHARE` of its length. Chains left over are tried again
    as long as others get names, then are in no direction.
-6. A route is written only when at least `MINIMUM_ASSIGNED` of its length is
+6. Side roadways (#280 D6): a route's main lanes are its blocks less these. A
+   chain is one when, for at least `SIDE_SHARE` of its samples, another
+   chain of its direction runs beside it (within `BESIDE_METERS`) that is at
+   least `MAIN_RATIO` times as long (a busway beside the whole carriageway),
+   or that is on its left and not that much shorter (truck and local lanes
+   run outside the main ones). A chain in no direction is one when directed
+   lines run beside it; one with nothing beside it (an undivided stretch, a
+   double-deck bridge) is main lanes. Carpool lines are always side
+   roadways. `STATED_SIDE` corrects the rule by hand.
+7. Every route is in the file. Its directions are written only when at least `MINIMUM_ASSIGNED` of its length is
    in a direction and its two directions' lengths are within
-   `MAXIMUM_DIFFERENCE` of each other (of the longer). A route left out has
-   no direction data in the app.
+   `MAXIMUM_DIFFERENCE` of each other (of the longer); without them it has
+   its side roadways only.
 
 Sidecar layout, little-endian:
     header:    b"MBRD", UInt16 format version (1), UInt32 dataset stamp of
                the street file it was made with, UInt16 region id, UInt16
                route count
-    per route, by id: UInt16 route id, UInt8 direction count (2), then per
+    per route, by id: UInt16 route id, UInt8 direction count (2 or 0), per
                direction, by compass code: UInt8 compass code (0 north,
                1 east, 2 south, 3 west), UInt32 block count, that many UInt32
-               block ids (ascending)
+               block ids (ascending); then the side roadways: UInt32 block
+               count (may be 0), that many UInt32 block ids (ascending)
 The street file is not touched, so its dataset stamp does not move.
 """
 
@@ -70,6 +80,9 @@ VOTING_SHARE = 0.25
 MAJORITY = 0.9
 NEAR_METERS = 400.0
 STRAIGHT_SHARE = 0.4
+BESIDE_METERS = 150.0
+MAIN_RATIO = 7.0
+SIDE_SHARE = 0.5
 MINIMUM_ASSIGNED = 0.98
 MAXIMUM_DIFFERENCE = 0.10
 HOV_NAME = "Hov"
@@ -101,7 +114,21 @@ COMPASS = {
 # west end of the I-10's busway (longitude -118.24 to -118.17) runs beside the
 # freeway, not in its middle, first with its two sides swapped and then as one
 # line. The directions are Caltrans's postmiles' (above).
-STATED = {2: {10: {241132652: EAST, 141622834: WEST, 142734072: None}}}
+# The I-80's chain is westbound, past an interchange, with everything on its
+# right.
+STATED = {
+    2: {10: {241132652: EAST, 141622834: WEST, 142734072: None}},
+    3: {80: {124995126: WEST}},
+}
+
+# Per region id, per route id: a block of a chain and whether that chain is a
+# side roadway, where the rule above disagrees with Caltrans. The postmiles of
+# the I-5's truck lanes are a supplemental route (`RteSuffix` S); the other
+# two pairs have postmiles on the main one only.
+STATED_SIDE = {
+    2: {5: {142045563: True}},
+    3: {85: {638147641: False, 638148281: True}, 580: {124989263: False, 124989265: True}},
+}
 
 
 def heading(p, q):
@@ -175,12 +202,11 @@ class Edges:
         return [(line, index) for _, index, line in found]
 
 
-def lines_across(edges, line, point, unit):
-    """How many of the route's other lines cross the perpendicular at `point`
-    within ACROSS_METERS, on the left and on the right. One line crossing
-    twice on a side counts once."""
+def lines_across(edges, line, point, unit, reach):
+    """The ids of the route's other lines crossing the perpendicular at
+    `point` within `reach` metres, on the left and on the right."""
     left, right = set(), set()
-    for other, index in edges.near(point, ACROSS_METERS):
+    for other, index in edges.near(point, reach):
         if other is line:
             continue
         p, q = other.points[index], other.points[index + 1]
@@ -194,9 +220,9 @@ def lines_across(edges, line, point, unit):
         x = p[0] + (q[0] - p[0]) * t - point[0]
         y = p[1] + (q[1] - p[1]) * t - point[1]
         offset = unit[0] * y - unit[1] * x
-        if 0 < abs(offset) <= ACROSS_METERS:
+        if 0 < abs(offset) <= reach:
             (left if offset > 0 else right).add(other.id)
-    return len(left), len(right)
+    return left, right
 
 
 class Chain:
@@ -214,6 +240,16 @@ class Chain:
         line, sign = self.members[-1 if last else 0]
         end = int((sign > 0) == last)
         return line.nodes[end], line.leaving(end)
+
+    def state(self, compass, first, bearing):
+        """Takes a stated `compass`, and the way it is driven from where the
+        chain leads."""
+        self.compass = compass
+        if compass is not None:
+            self.way = 1
+            x, y = self.displacement()
+            along = x * math.sin(math.radians(bearing)) + y * math.cos(math.radians(bearing))
+            self.way = 1 if (along > 0) == (compass == first) else -1
 
     def displacement(self):
         """First to last point, in the way traffic runs."""
@@ -269,7 +305,7 @@ def vote(chain, edges):
     for line, sign in chain.members:
         for point, unit in line.samples():
             samples += 1
-            left, right = lines_across(edges, line, point, unit)
+            left, right = map(len, lines_across(edges, line, point, unit, ACROSS_METERS))
             if left != right:
                 if (left > right) == (sign > 0):
                     forward += 1
@@ -395,15 +431,53 @@ def nearest_edge(edges, point):
     return (best[1], best[0][2]) if best else None
 
 
+def side_chains(chains, lines):
+    """The chains that are side roadways (step 6). `chains` have their `way`
+    and `compass`, or `compass` None; `lines` are all of theirs."""
+    edges = Edges(lines, BESIDE_METERS)
+    of = {line.id: chain for chain in chains for line, _ in chain.members}
+    side = []
+    for chain in chains:
+        yields = samples = 0
+        for line, sign in chain.members:
+            for point, unit in line.samples():
+                samples += 1
+                left, right = lines_across(edges, line, point, unit, BESIDE_METERS)
+                if sign * chain.way < 0:
+                    left, right = right, left
+                yields += side_here(chain, {id(of[i]): of[i] for i in left}, {id(of[i]): of[i] for i in right})
+        if yields >= SIDE_SHARE * samples:
+            side.append(chain)
+    return side
+
+
+def side_here(chain, left, right):
+    """Whether `chain` is a side roadway where `left` and `right` (chains by
+    identity) are beside it."""
+    if chain.compass is None:
+        return any(other.compass is not None for other in [*left.values(), *right.values()])
+    for others, is_left in ((left, True), (right, False)):
+        for other in others.values():
+            if other is chain or other.compass != chain.compass:
+                continue
+            if other.length >= MAIN_RATIO * chain.length:
+                return True
+            if is_left and chain.length < MAIN_RATIO * other.length:
+                return True
+    return False
+
+
 class RouteDirections:
     """One route's result: block ids per compass code, and lengths."""
 
-    def __init__(self, route_id, compass, blocks, first):
+    def __init__(self, route_id, compass, blocks, first, side=()):
         self.route_id = route_id
         self.members = {code: [] for code in sorted((first, (first + 2) % 4))}
         self.meters = dict.fromkeys(self.members, 0.0)
         self.total = sum(block.length for block in blocks)
         self.unassigned = []
+        self.side = sorted(side)
+        self.side_meters = sum(block.length for block in blocks if block.id in side)
         for block in sorted(blocks, key=lambda b: b.id):
             code = compass.get(block.id)
             if code is None:
@@ -427,13 +501,13 @@ class RouteDirections:
         return self.assigned_share >= MINIMUM_ASSIGNED and self.difference <= MAXIMUM_DIFFERENCE
 
 
-def route_directions(route_id, blocks, first, bearing, stated=None):
-    """The directions of one route's `blocks` (steps 1 to 5). A `stated`
-    block that is not in the route raises ValueError."""
-    stated = stated or {}
-    missing = set(stated) - {block.id for block in blocks}
+def route_directions(route_id, blocks, first, bearing, stated=None, stated_side=None):
+    """The directions of one route's `blocks` (steps 1 to 6). A `stated`
+    or `stated_side` block that is not in the route raises ValueError."""
+    stated, stated_side = stated or {}, stated_side or {}
+    missing = (set(stated) | set(stated_side)) - {block.id for block in blocks}
     if missing:
-        raise ValueError(f"route {route_id} has no block {sorted(missing)} to state a direction for")
+        raise ValueError(f"route {route_id} has no block {sorted(missing)} that is stated")
     latitudes = [lat for block in blocks for _, lat in block.vertices]
     middle = (min(latitudes) + max(latitudes)) / 2
     scale_x = math.cos(math.radians(middle)) * 111_320.0
@@ -448,13 +522,21 @@ def route_directions(route_id, blocks, first, bearing, stated=None):
         said = [stated[line.id] for line, _ in chain.members if line.id in stated]
         if said:
             compass.update((line.id, said[0]) for line, _ in chain.members)
+            chain.state(said[0], first, bearing)
         else:
             vote(chain, edges)
             derived.append(chain)
     follow_agreement(derived, node_legs(derived))
     name_chains(derived, first, bearing)
     compass.update((line.id, chain.compass) for chain in derived for line, _ in chain.members)
-    return RouteDirections(route_id, compass, blocks, first)
+    found = {id(chain) for chain in side_chains(chains, [line for chain in chains for line, _ in chain.members])}
+    side = set()
+    for chain in chains:
+        said = [stated_side[line.id] for line, _ in chain.members if line.id in stated_side]
+        if said[0] if said else id(chain) in found:
+            side.update(line.id for line, _ in chain.members)
+    side |= {block.id for block in blocks} - {line.id for line in lines}
+    return RouteDirections(route_id, compass, blocks, first, side)
 
 
 def region_directions(region_id, blocks):
@@ -468,25 +550,27 @@ def region_directions(region_id, blocks):
         route_directions(
             route_id, routes[route_id], *COMPASS[region_id][route_id],
             stated=STATED.get(region_id, {}).get(route_id),
+            stated_side=STATED_SIDE.get(region_id, {}).get(route_id),
         )
         for route_id in sorted(routes)
     ]
 
 
 def encode(region_id, stamp, results):
-    """The sidecar's bytes: the routes that pass step 6."""
-    written = [result for result in results if result.is_written]
+    """The sidecar's bytes (step 7)."""
     data = bytearray(MAGIC)
-    data += struct.pack("<HIHH", FORMAT_VERSION, stamp, region_id, len(written))
-    for result in written:
-        data += struct.pack("<HB", result.route_id, len(result.members))
-        for code, ids in result.members.items():
+    data += struct.pack("<HIHH", FORMAT_VERSION, stamp, region_id, len(results))
+    for result in results:
+        members = result.members if result.is_written else {}
+        data += struct.pack("<HB", result.route_id, len(members))
+        for code, ids in members.items():
             data += struct.pack(f"<BI{len(ids)}I", code, len(ids), *ids)
+        data += struct.pack(f"<I{len(result.side)}I", len(result.side), *result.side)
     return bytes(data)
 
 
 def print_report(results, names):
-    print("freeway directions (route, km each way, unassigned, difference, written):")
+    print("freeway directions (route, km each way, unassigned, difference, directions written; side roadways):")
     total = unassigned = 0.0
     for result in results:
         lengths = ", ".join(f"{COMPASS_NAMES[code]} {meters / 1000:.3f}" for code, meters in result.meters.items())
@@ -495,9 +579,12 @@ def print_report(results, names):
         unassigned += missing
         print(f"  {names[result.route_id]}: {lengths} km; unassigned {len(result.unassigned)} blocks, "
               f"{missing / 1000:.3f} km ({100 * missing / result.total:.2f}%); "
-              f"difference {100 * result.difference:.2f}%; {'written' if result.is_written else 'NOT WRITTEN'}")
+              f"difference {100 * result.difference:.2f}%; {'written' if result.is_written else 'NOT WRITTEN'}; "
+              f"side {len(result.side)} blocks, {result.side_meters / 1000:.3f} km "
+              f"({100 * result.side_meters / result.total:.2f}%)")
     blocks = sum(len(ids) for result in results for ids in result.members.values())
     missing_blocks = sum(len(result.unassigned) for result in results)
     print(f"  all routes: unassigned {missing_blocks} of {blocks + missing_blocks} blocks, "
           f"{unassigned / 1000:.3f} of {total / 1000:.3f} km ({100 * unassigned / total:.2f}%); "
-          f"{sum(result.is_written for result in results)} of {len(results)} routes written")
+          f"{sum(result.is_written for result in results)} of {len(results)} routes' directions written; "
+          f"side {sum(result.side_meters for result in results) / 1000:.3f} km")
