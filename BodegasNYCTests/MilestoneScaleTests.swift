@@ -152,14 +152,15 @@ final class MilestoneScaleTests: XCTestCase {
 
         // One Los Angeles County milestone to find again, its day rows not in memory.
         var record = try bench.saved()
-        record.entries.removeAll { $0.id == "coverage.2.all.1" }
+        let again = try XCTUnwrap(record.earned().last { $0.milestone.subject.regionID == 2 }).id
+        record.entries.removeAll { $0.id == again }
         try bench.write(record)
         let second = Self.actor(container, nil)
         _ = await second.catchUp(showing: 1)
         let crossing = Self.actor(container, bench.engine())
         _ = await PeakFootprint.settle()
         let cold = await measure(crossing)
-        XCTAssertNotNil(try bench.entries()["coverage.2.all.1"])
+        XCTAssertNotNil(try bench.entries()[again])
         let settled = await PeakFootprint.settle()
 
         let rows = try ModelContext(container).fetchCount(FetchDescriptor<RegionDayBlock>())

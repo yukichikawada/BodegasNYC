@@ -6,7 +6,6 @@
 //  through the view model that runs it, and the ledger's own rules.
 //
 
-import CoreLocation
 import Foundation
 import SwiftData
 import Synchronization
@@ -20,38 +19,15 @@ struct MilestoneClearTests {
     private typealias F = StreetFixtures
     private typealias M = MilestoneFixtures
 
-    private func makeViewModel(
-        _ container: ModelContainer,
-        _ engine: MilestoneEngine,
-        willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
-    ) throws -> StreetsWalkedViewModel {
-        let defaults = try #require(UserDefaults(suiteName: "MilestoneClearTests.\(UUID().uuidString)"))
-        return StreetsWalkedViewModel(
-            locationPermissionClient: LocationPermissionClient(),
-            modelContainer: container,
-            recorder: WalkRecorder(
-                modelContainer: container,
-                userDefaults: defaults,
-                access: { AuthorizationBox(.authorizedAlways).access },
-                backend: FakeWalkBackend(),
-                now: { Date() }
-            ),
-            userDefaults: defaults,
-            motion: FakeMotionProvider(),
-            matcher: M.actor(container, engine, willCommit: willCommit),
-            firstCountRetryDelay: .zero
-        )
-    }
-
-    /// Whether the ledger's file was there each time a context saved.
+    /// How many milestones the ledger's file held each time a context saved.
     private final class SaveWatch: Sendable {
-        private let seen = Mutex<[Bool]>([])
-        var ledgerWasThere: [Bool] { seen.withLock { $0 } }
-        func note(_ isThere: Bool) { seen.withLock { $0.append(isThere) } }
+        private let seen = Mutex<[Int?]>([])
+        var entryCounts: [Int?] { seen.withLock { $0 } }
+        func note(_ count: Int?) { seen.withLock { $0.append(count) } }
     }
 
-    /// protects=D3's order and AC 5: the ledger file is gone before the
-    /// save that deletes the fixes, no ledger is left after, "next up" is
+    /// protects=D3's order and AC 5: the ledger is empty before the save
+    /// that deletes the fixes, and has no entry and no reveal after, "next up" is
     /// back at zero, and a walk after the clear is earned again as new with
     /// no reveal; fails_when=a crash between the two could leave milestones
     /// without the walks behind them, the reveal survives, or nothing can be
@@ -60,18 +36,21 @@ struct MilestoneClearTests {
         let container = try makeInMemoryModelContainer()
         try F.seed(M.walk100(1), in: container.mainContext)
         let bench = MilestoneBench(now: M.noon(4))
-        let viewModel = try makeViewModel(container, bench.engine())
+        let viewModel = try M.viewModel(container, bench.engine())
         await viewModel.refreshWalkedBlocks()
         #expect(try bench.saved().reveal == .pending)
 
         let watch = SaveWatch()
         let token = NotificationCenter.default.addObserver(
             forName: ModelContext.willSave, object: container.mainContext, queue: nil
-        ) { _ in watch.note(bench.fileExists) }
+        ) { _ in watch.note(try? bench.saved().entries.count) }
         try await viewModel.clearHistory(at: M.noon(4))
         NotificationCenter.default.removeObserver(token)
-        #expect(watch.ledgerWasThere == [false])
-        #expect(!bench.fileExists)
+        #expect(watch.entryCounts == [0])
+        var cleared = MilestoneRecord(firstRanAt: M.noon(4))
+        #expect(try bench.saved() == cleared)
+        cleared.isClearing = true
+        #expect(try bench.saved() != cleared)
         let next = await viewModel.matcher.nextMilestones(regionID: 1)
         #expect(next.first?.id == "coverage.1.all.1" && next.allSatisfy { $0.current == 0 })
 
@@ -95,7 +74,7 @@ struct MilestoneClearTests {
         try F.seed(M.walk100(4) + M.walk300(5), in: container.mainContext)
         let bench = MilestoneBench(now: M.noon(4))
         let park = PassPark(at: .milestones)
-        let viewModel = try makeViewModel(container, bench.engine()) { park.hook($0) }
+        let viewModel = try M.viewModel(container, bench.engine()) { park.hook($0) }
         let refresh = Task { await viewModel.refreshWalkedBlocks() }
         while !park.isParked { await Task.yield() }
 
@@ -103,7 +82,7 @@ struct MilestoneClearTests {
         let clear = Task { try await viewModel.clearHistory(at: M.noon(5).addingTimeInterval(-3_600)) }
         while viewModel.matcher.generation == generation { await Task.yield() }
         #expect(park.isParked)
-        #expect(!bench.fileExists)
+        #expect(try bench.saved().entries.isEmpty)
         park.release()
         try await clear.value
         await refresh.value
@@ -137,20 +116,19 @@ struct MilestoneClearTests {
         _ = await ledger.open(regionsWithMasks: [], isCurrent: { true })
         try await ledger.beginClear()
         try await ledger.beginClear()
-        #expect(await ledger.open(regionsWithMasks: [], isCurrent: { true }) == nil)
         #expect(await !ledger.commit(changes, isCurrent: { true }))
-        await ledger.finishClear()
-        #expect(await ledger.open(regionsWithMasks: [], isCurrent: { true }) == nil)
-        #expect(!bench.fileExists)
-        await ledger.finishClear()
-        #expect(await ledger.open(regionsWithMasks: [], isCurrent: { true }) != nil)
+        #expect(await !ledger.needsCacheClear)
+        await ledger.finishClear(cacheIsClear: true)
+        #expect(await !ledger.commit(changes, isCurrent: { true }))
+        #expect(try bench.saved().entries.isEmpty)
+        await ledger.finishClear(cacheIsClear: true)
         #expect(await ledger.commit(changes, isCurrent: { true }))
         #expect(try bench.saved().entries.map(\.id) == ["first.walked"])
         #expect(bench.told == ["first.walked"])
     }
 
-    /// protects=a ledger that cannot be removed stops the clear: the call
-    /// throws, the fixes and the milestones are both still there, and later
+    /// protects=a ledger that cannot be emptied stops the clear: the call
+    /// throws, one error is reported and no event, the fixes and the milestones are both still there, and later
     /// passes still write; fails_when=history is deleted under milestones
     /// that stay, or the ledger is left closed; no_claim=what the screen
     /// says then.
@@ -158,12 +136,14 @@ struct MilestoneClearTests {
         let container = try makeInMemoryModelContainer()
         try F.seed(M.walk100(1), in: container.mainContext)
         let bench = MilestoneBench(now: M.noon(1))
-        let viewModel = try makeViewModel(container, bench.engine())
+        let (telemetry, sink) = makeRecordingTelemetry()
+        let viewModel = try M.viewModel(container, bench.engine(), telemetry: telemetry)
         await viewModel.refreshWalkedBlocks()
         let folder = bench.url.deletingLastPathComponent().path
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
         await #expect(throws: (any Error).self) { try await viewModel.clearHistory(at: M.noon(4)) }
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        #expect(sink.reports.map(\.context) == ["streets_walked.clear_history"] && sink.events.isEmpty)
         #expect(try container.mainContext.fetchCount(FetchDescriptor<WalkedPoint>()) == M.walk100(1).count)
         #expect(Set(try bench.entries().keys) == M.oneBlock)
         try F.seed(M.walk300(2), in: container.mainContext)

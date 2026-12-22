@@ -7,6 +7,7 @@
 //  fixture grid, and walks and saved rows placed on numbered days.
 //
 
+import CoreLocation
 import Foundation
 import SwiftData
 import Synchronization
@@ -49,8 +50,6 @@ final class MilestoneBench: Sendable {
     var unreadableCount: Int {
         notices.withLock { $0 }.count { if case .unreadable = $0 { true } else { false } }
     }
-
-    var fileExists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     /// The file as a later launch reads it.
     func saved() throws -> MilestoneRecord {
@@ -111,6 +110,33 @@ enum MilestoneFixtures {
         )
     }
 
+    /// The app's view model over `actor(_:_:)`.
+    @MainActor
+    static func viewModel(
+        _ container: ModelContainer,
+        _ engine: MilestoneEngine,
+        telemetry: Telemetry = Telemetry(sinks: []),
+        willCommit: @escaping @Sendable (BlockMatchingActor.CommitPoint) throws -> Void = { _ in }
+    ) throws -> StreetsWalkedViewModel {
+        let defaults = try #require(UserDefaults(suiteName: "MilestoneTests.\(UUID().uuidString)"))
+        return StreetsWalkedViewModel(
+            locationPermissionClient: LocationPermissionClient(),
+            modelContainer: container,
+            recorder: WalkRecorder(
+                modelContainer: container,
+                userDefaults: defaults,
+                access: { AuthorizationBox(.authorizedAlways).access },
+                backend: FakeWalkBackend(),
+                now: { Date() }
+            ),
+            userDefaults: defaults,
+            motion: FakeMotionProvider(),
+            matcher: actor(container, engine, willCommit: willCommit),
+            firstCountRetryDelay: .zero,
+            telemetry: telemetry
+        )
+    }
+
     // MARK: Numbers without a store
 
     static let full: UInt16 = 0x3FF
@@ -129,7 +155,7 @@ enum MilestoneFixtures {
         meters: Double = 0,
         grid: StreetGrid,
         region: Region,
-        directions: FreewayDirections = .none
+        directions: FreewayDirections? = nil
     ) -> MilestoneMeasures {
         MilestoneMeasures(
             summary: WalkedSummary(masks: walked, driven: driven, grid: grid, region: region),
@@ -164,8 +190,36 @@ enum MilestoneFixtures {
         routes: [StreetGrid.Route(id: 405, name: "I-405", physicalIDs: Array(1_000 ..< 1_020))]
     )
 
-    static let twoWays = FreewayDirections(routes: [405: [
-        .init(key: "north", physicalIDs: Array(1_000 ..< 1_010)),
-        .init(key: "south", physicalIDs: Array(1_010 ..< 1_020))
-    ]])
+    /// The county's 405, one way and the other, with no side roadways.
+    static let twoWays = directions(
+        of: county, [(.north, Array(1_000 ..< 1_010)), (.south, Array(1_010 ..< 1_020))]
+    )
+
+    /// Direction data for `grid`'s one route, through the sidecar's parser.
+    static func directions(
+        of grid: StreetGrid, _ ways: [(CompassDirection, [UInt32])], auxiliary: [UInt32] = []
+    ) -> FreewayDirections {
+        var data = Data("MBRD".utf8)
+        func append(_ value: some FixedWidthInteger) {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+        append(UInt16(1))
+        append(grid.datasetStamp)
+        append(UInt16(grid.regionID))
+        append(UInt16(1))
+        append(grid.routes[0].id)
+        append(UInt8(ways.count))
+        for (compass, blocks) in ways {
+            append(compass.rawValue)
+            append(UInt32(blocks.count))
+            blocks.forEach { append($0) }
+        }
+        append(UInt32(auxiliary.count))
+        auxiliary.forEach { append($0) }
+        do {
+            return try FreewayDirections(data: data, grid: grid)
+        } catch {
+            fatalError("a fixture sidecar was refused: \(error)")
+        }
+    }
 }

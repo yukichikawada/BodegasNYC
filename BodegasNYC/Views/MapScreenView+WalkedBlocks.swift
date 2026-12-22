@@ -164,7 +164,7 @@ extension MapScreenView {
             try await streetsWalkedViewModel.clearHistory(at: tapTime)
             AccessibilityNotification.Announcement(AppCopy.historyClearedAnnouncement.copy.text).post()
         } catch {
-            return
+            return // Logged and reported by the view model.
         }
     }
 

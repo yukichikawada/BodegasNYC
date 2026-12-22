@@ -14,8 +14,7 @@ nonisolated enum MilestoneTiers {
     static let blocks = [100, 500, 1_000, 5_000, 10_000]
     /// Street miles walked in a region that reads distance in miles.
     static let miles = [10, 50, 100, 250, 500, 1_000]
-    /// Percent of a freeway's (or one direction's) length driven that counts
-    /// as all of it.
+    /// Percent of a freeway's main lanes, each way, that counts as all of it.
     static let freewayPercent = 95
 
     /// Where a milestone starts to be a big one (design DS2).
@@ -71,7 +70,7 @@ nonisolated enum MilestoneGoal: Sendable, Hashable {
     case blocks(Int)
     /// This many street miles walked.
     case miles(Int)
-    /// `MilestoneTiers.freewayPercent` of the subject's length driven.
+    /// `MilestoneTiers.freewayPercent` of the subject's main lanes driven.
     case freeway
     /// One block by the number the subject's row shows.
     case firstCounted
@@ -137,21 +136,16 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
     }
 }
 
-/// Which way each freeway block runs, for the routes where that is known
-/// (#280 PR 0 supplies it; `none` until then). A route listed here gains a
-/// milestone per direction, and its whole-freeway milestone, whose id stays
-/// the same, then asks for each direction instead of the route as one.
-nonisolated struct FreewayDirections: Sendable, Equatable {
-    nonisolated struct Direction: Sendable, Equatable {
-        /// Part of the milestone's id, so it never changes: "north".
-        let key: String
-        let physicalIDs: [UInt32]
+nonisolated extension CompassDirection {
+    /// Part of a direction milestone's id, so it never changes.
+    var milestoneKey: String {
+        switch self {
+        case .north: "north"
+        case .east: "east"
+        case .south: "south"
+        case .west: "west"
+        }
     }
-
-    /// By route id.
-    var routes: [UInt16: [Direction]] = [:]
-
-    static let none = FreewayDirections()
 }
 
 /// Every milestone, derived from the regions and their street files (#280).
@@ -161,16 +155,19 @@ nonisolated enum MilestoneCatalog {
         Milestone(subject: .anywhere, goal: $0)
     }
 
-    /// `region`'s milestones. `routes` are its street file's.
+    /// `region`'s milestones. `routes` are its street file's. With
+    /// `directions`, each route that has them gains one per direction and
+    /// every other id stays: v1 passes none (#280 D5).
     static func milestones(
         in region: Region,
         routes: [StreetGrid.Route],
-        directions: FreewayDirections = .none
+        directions: FreewayDirections? = nil
     ) -> [Milestone] {
         fixed(in: region) + routes.flatMap { route in
-            (directions.routes[route.id] ?? []).map {
+            (directions?.route(id: route.id)?.directions ?? []).map {
                 Milestone(
-                    subject: .routeDirection(region: region.id, id: route.id, direction: $0.key), goal: .freeway
+                    subject: .routeDirection(region: region.id, id: route.id, direction: $0.compass.milestoneKey),
+                    goal: .freeway
                 )
             } + [Milestone(subject: .route(region: region.id, id: route.id), goal: .freeway)]
         }

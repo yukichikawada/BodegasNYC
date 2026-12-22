@@ -1,23 +1,33 @@
 import Foundation
+import os
 import SwiftData
 
 // Milestones (#280) at the app's edge: where the ledger lives, what it tells
 // telemetry, and its place in Clear History.
 extension StreetsWalkedViewModel {
-    /// Runs `deleteHistory` with the milestones already removed and closed to
+    /// Runs `deleteHistory` with the milestones already emptied and closed to
     /// writes (owner D3): a crash in between leaves history with no
-    /// milestones, never the reverse. `clearCache()` opens them again; if the
-    /// delete fails the history stays, so they open at once and the next
-    /// pass finds them again, as old. The removal is the ledger's own, not
-    /// queued behind a pass, because Clear History never waits on one (#113);
-    /// `clearCache()` removes them again in the queue.
+    /// milestones, never the reverse. `clearCache()` opens them again. The
+    /// emptying is the ledger's own, not queued behind a pass, because Clear
+    /// History never waits on one (#113).
+    ///
+    /// If the delete fails, the next pass clears the cache and rebuilds from
+    /// the fixes there still are (`finishInterruptedClear`), and finds their
+    /// milestones again. Either failure is logged and reported once here; the
+    /// screen says nothing.
     func clearingMilestones(_ deleteHistory: () throws -> Void) async throws {
         let ledger = matcher.milestones?.ledger
-        try await ledger?.beginClear()
         do {
-            try deleteHistory()
+            try await ledger?.beginClear()
+            do {
+                try deleteHistory()
+            } catch {
+                await ledger?.finishClear(cacheIsClear: false)
+                throw error
+            }
         } catch {
-            await ledger?.finishClear()
+            WalkRecorder.logger.error("clear history: \(error.localizedDescription, privacy: .public)")
+            telemetry.record(error, context: "streets_walked.clear_history")
             throw error
         }
     }

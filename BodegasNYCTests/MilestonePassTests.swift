@@ -237,15 +237,49 @@ struct MilestonePassTests {
         #expect(entries.count == M.oneBlock.count && entries.values.allSatisfy { $0.day == M.key(2) })
     }
 
+    /// protects=street miles follow every pass of one process: a second walk
+    /// on the same block, which moves no block count, adds its metres, and a
+    /// late walk on a day already counted, whose rebuild of that day replaces
+    /// its metres, adds only its own; fails_when=the metres held in memory
+    /// are not kept with `didSave` (they stay at the first read), or a
+    /// rebuilt day is added to what it had; no_claim=the metres themselves
+    /// (#192).
+    @Test func milesFollowThePassesOfOneProcess() async throws {
+        let container = try makeInMemoryModelContainer()
+        try F.seed(M.walk100(2), in: container.mainContext)
+        _ = await M.actor(container, nil).catchUp()
+        // A new process: the first match, a rebuild, would hold the day rows themselves.
+        let actor = M.actor(container, MilestoneBench(now: M.noon(1)).engine())
+        func check(_ laps: Double) async throws {
+            let saved = try RegionFixtures.rows(container, region: 1).days.mapValues { Int(($0 * 1_000).rounded()) }
+            let held = await actor.milestoneMeasures(regionID: 1)?.walkedMillimeters
+            #expect(held == saved.values.reduce(0, +))
+            #expect(abs(Double(held ?? 0) / 1_000 - laps * 100) < 5, "\(held ?? 0)")
+        }
+        _ = await actor.catchUp()
+        try await check(1)
+        try F.seed(M.walk100(4), in: container.mainContext)
+        _ = await actor.catchUp()
+        try await check(2)
+        let earlier = M.noon(2).timeIntervalSince(F.baseDate) - 7_200
+        try F.seed(F.walk(from: (0, 0), to: (100, 0), startTime: earlier), in: container.mainContext)
+        _ = await actor.catchUp()
+        #expect(await actor.scopedRebuilds(regionID: 1).contains([M.key(2)]))
+        try await check(3)
+    }
+
     // MARK: Driving, directions and next up
 
-    /// protects=the whole path in a driving region: a freeway driven over two
-    /// days earns each direction, the first drive and the first freeway on
-    /// their days from the rows a pass wrote, through the engine's direction
-    /// data, and "next up" follows without another fetch; fails_when=driven
-    /// rows, the route table or the direction data are not read;
-    /// no_claim=PR 0's directions; matching itself.
-    @Test func freewaysAreEarnedFromAPassInADrivingRegion() async throws {
+    /// protects=the whole path in a driving region: a freeway driven one way
+    /// on day 1 and the other on day 3 is earned on day 3, its side roadway
+    /// undriven, from the rows a pass wrote; v1 lists no direction (#280 D5)
+    /// and turning them on adds one each and moves nothing; "next up" follows
+    /// without another fetch; fails_when=driven rows, the route table or the
+    /// direction data are not read, direction data alone lists directions, or
+    /// the side roadway is asked for; no_claim=the shipped sidecars
+    /// (`MilestoneFreewayTests`); matching itself.
+    @Test(arguments: [false, true])
+    func freewaysAreEarnedFromAPassInADrivingRegion(listsDirections: Bool) async throws {
         func freeway(_ id: UInt32, _ y: Double) -> StreetGrid.Segment {
             var segment = F.segment(id, [(-150, y), (200, y)], area: D.bothModes)
             segment.roadClass = StreetGrid.freewayClass
@@ -253,17 +287,22 @@ struct MilestonePassTests {
         }
         let north = StreetGrid(
             datasetStamp: 2, regionID: 2,
-            segments: [F.segment(20, [(0, 80), (100, 80)], area: D.bothModes), freeway(30, 160), freeway(31, 240)],
-            routes: [StreetGrid.Route(id: 14, name: "SR-14", physicalIDs: [30, 31])]
+            segments: [
+                F.segment(20, [(0, 80), (100, 80)], area: D.bothModes),
+                freeway(30, 160), freeway(31, 240), freeway(32, 290)
+            ],
+            routes: [StreetGrid.Route(id: 14, name: "SR-14", physicalIDs: [30, 31, 32])]
         )
         let container = try makeInMemoryModelContainer()
         let bench = MilestoneBench(now: M.noon(0))
         let ledger = bench.ledger()
-        let engine = MilestoneEngine(ledger: ledger) { _ in
-            FreewayDirections(routes: [14: [
-                .init(key: "north", physicalIDs: [30]), .init(key: "south", physicalIDs: [31])
-            ]])
-        }
+        let engine = MilestoneEngine(
+            ledger: ledger,
+            directions: { region, grid in
+                region.id == 2 ? M.directions(of: grid, [(.north, [30]), (.south, [31, 32])], auxiliary: [32]) : nil
+            },
+            hasDirectionMilestones: listsDirections
+        )
         let actor = BlockMatchingActor(
             container: container, catalog: D.catalog, activityProvider: FakeMotionProvider(),
             loadGrid: { $0.id == 1 ? RegionFixtures.southGrid() : north }, onGridLoadFailure: { _ in },
@@ -283,10 +322,12 @@ struct MilestonePassTests {
         try F.seed(F.walk(from: (0, 200), to: (5, 200), startTime: later), in: container.mainContext)
         _ = await actor.catchUp()
         let days = try bench.entries().mapValues(\.day)
-        #expect(days == [
-            "first.driven": M.key(1), "first.freeway": M.key(1),
-            "freeway.2.14.north": M.key(1), "freeway.2.14.south": M.key(3), "freeway.2.14": M.key(3)
-        ])
+        var expected = ["first.driven": M.key(1), "first.freeway": M.key(1), "freeway.2.14": M.key(3)]
+        if listsDirections {
+            expected["freeway.2.14.north"] = M.key(1)
+            expected["freeway.2.14.south"] = M.key(3)
+        }
+        #expect(days == expected)
         let next = await actor.nextMilestones(regionID: 2)
         #expect(next.map(\.id) == ["coverage.2.all.1", "miles.2.10"])
         #expect(await actor.nextMilestones(regionID: 9).isEmpty)

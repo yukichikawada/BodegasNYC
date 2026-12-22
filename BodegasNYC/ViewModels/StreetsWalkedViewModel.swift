@@ -246,7 +246,7 @@ final class StreetsWalkedViewModel {
         if current != motionAuthorization { motionAuthorization = current }
     }
 
-    /// Clear History (PRD §5.1, eng R9): removes the milestones (#280 D3),
+    /// Clear History (PRD §5.1, eng R9): empties the milestones (#280 D3),
     /// deletes every fix up to `tapTime` (the confirm tap), makes passes in
     /// flight drop their work (never waiting on one), then clears the block
     /// cache after them: zero walked, real totals (#113). Fixes after the

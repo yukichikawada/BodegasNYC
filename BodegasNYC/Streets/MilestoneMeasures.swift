@@ -121,13 +121,27 @@ nonisolated struct FreewayStretch: Sendable, Equatable {
         total = blocks.reduce(0) { $0 + $1.millimeters * 10 }
     }
 
-    /// Every route of `grid`, and every known direction.
-    static func all(of grid: StreetGrid, directions: FreewayDirections) -> [FreewayStretch] {
-        grid.routes.flatMap { route in
-            [FreewayStretch(route: route.id, direction: nil, physicalIDs: route.physicalIDs, grid: grid)]
-                + (directions.routes[route.id] ?? []).map {
-                    FreewayStretch(route: route.id, direction: $0.key, physicalIDs: $0.physicalIDs, grid: grid)
-                }
+    /// Every route of `grid`, and each direction of those that have them, by
+    /// main lanes only (#280 D6): a direction's blocks still hold its side
+    /// roadways. Without direction data a route counts all its blocks.
+    ///
+    /// The directions are here for the whole route's milestone, which asks
+    /// for each of them (`MilestoneMeasures.share(of:)`); whether they have
+    /// milestones of their own is the catalog's to say.
+    static func all(of grid: StreetGrid, directions: FreewayDirections?) -> [FreewayStretch] {
+        grid.routes.flatMap { route -> [FreewayStretch] in
+            let data = directions?.route(id: route.id)
+            let mainLanes = data?.mainLaneIDs ?? route.physicalIDs
+            let whole = FreewayStretch(route: route.id, direction: nil, physicalIDs: mainLanes, grid: grid)
+            let isMain = Set(mainLanes)
+            let ways = (data?.directions ?? []).map {
+                FreewayStretch(
+                    route: route.id, direction: $0.compass.milestoneKey,
+                    physicalIDs: $0.physicalIDs.filter(isMain.contains), grid: grid
+                )
+            }
+            // A direction of side roadways alone could never be driven.
+            return ways.allSatisfy { $0.total > 0 } ? [whole] + ways : [whole]
         }
     }
 

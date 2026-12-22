@@ -49,6 +49,14 @@ nonisolated struct MilestoneRecord: Codable, Sendable, Equatable {
     var evaluatedRegions: Set<Int> = []
     var reveal = Reveal.none
     var entries: [MilestoneEntry] = []
+    /// Clear History began and its cache clear has not finished: masks of
+    /// deleted walks may be left, so nothing is found until they are gone.
+    /// Absent once it has.
+    private var clearing: Bool?
+    var isClearing: Bool {
+        get { clearing == true }
+        set { clearing = newValue ? true : nil }
+    }
 
     init(firstRanAt: Date, regionsWithMasksAtFirstRun: Set<Int> = []) {
         self.firstRanAt = firstRanAt
@@ -124,12 +132,16 @@ nonisolated enum MilestoneNotice: Sendable {
 /// after the first unlock, and in the device's backup. This actor is its
 /// only reader and writer.
 ///
-/// Nothing but Clear History removes an entry. `beginClear()` removes the
-/// file before any fix is deleted (owner D3) and refuses every write until
-/// `finishClear()`, which `BlockMatchingActor.clearCache()` calls in its
-/// queue; a detection's write also asks, here, right before it writes,
-/// whether the pass's generation still stands. A clear that comes a moment
-/// later waits for that write, then removes it.
+/// Nothing but Clear History removes an entry. `beginClear()` puts an empty
+/// record in the file's place before any fix is deleted (owner D3) and
+/// refuses every write until `finishClear(cacheIsClear:)`, which
+/// `BlockMatchingActor.clearCache()` calls in its queue; a detection's write
+/// also asks, here, right before it writes, whether the pass's generation
+/// still stands. A clear that comes a moment later waits for that write,
+/// then replaces it.
+///
+/// The empty record is a first run dated at the clear, not at the next
+/// pass: a walk between the two is new.
 actor MilestoneLedger {
     nonisolated let url: URL
     nonisolated let now: @Sendable () -> Date
@@ -152,8 +164,7 @@ actor MilestoneLedger {
         self.notify = notify
     }
 
-    /// What is saved, or `nil` before Milestones has run (or after Clear
-    /// History, until the next pass). A file that is not a ledger counts as
+    /// What is saved, or `nil` before Milestones has run. A file that is not a ledger counts as
     /// none, and the next first run replaces it (eng E3). One the system
     /// will not hand over (before the first unlock) is not known to be bad:
     /// it is asked for again next time, and nothing is written over it.
@@ -190,7 +201,7 @@ actor MilestoneLedger {
     /// overtook it or the write failed: the next pass finds it all again.
     @discardableResult
     func commit(_ changes: MilestoneChanges, isCurrent: @Sendable () -> Bool) -> Bool {
-        guard var next = record() else { return false }
+        guard var next = record(), !next.isClearing else { return false }
         let known = Set(next.entries.map(\.id))
         let found = changes.found.filter { !known.contains($0.milestone.id) }
         for index in next.entries.indices {
@@ -234,30 +245,40 @@ actor MilestoneLedger {
 
     // MARK: Clear History
 
-    /// Removes the ledger, before any fix is deleted, and refuses writes
-    /// until `finishClear()`. Throws, still open, when the file cannot be
-    /// removed, so the history is not deleted under milestones that stay.
+    /// Empties the ledger, before any fix is deleted, and refuses writes
+    /// until `finishClear`. Throws, still open and as it was, when the file
+    /// can be neither replaced nor removed, so the history is not deleted
+    /// under milestones that stay.
     func beginClear() throws {
-        try remove()
+        var empty = MilestoneRecord(firstRanAt: now())
+        empty.isClearing = true
+        do {
+            try save(empty)
+        } catch {
+            // No room to write, perhaps; gone is as good while this process
+            // lives, and `finishClear` writes it again.
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {}
+            loaded = empty
+            hasLoaded = true
+        }
         clears += 1
     }
 
-    /// The history and its cache are gone (or were kept after all): the next
-    /// pass starts a new ledger.
-    func finishClear() {
-        try? remove()
+    /// One Clear History is over. If its cache clear failed, or its delete
+    /// did, the record stays marked and `needsCacheClear` says so.
+    func finishClear(cacheIsClear: Bool) {
         clears = max(0, clears - 1)
+        if cacheIsClear { cacheDidClear() }
     }
 
-    private func remove() throws {
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            // Nothing saved yet.
-        }
-        loaded = nil
-        hasLoaded = true
-    }
+    /// Whether an earlier Clear History, of this process or one that was
+    /// killed, left its cache clear undone; never while one is under way.
+    var needsCacheClear: Bool { clears == 0 && record()?.isClearing == true }
+
+    /// The masks are gone: what is found from here on is found again.
+    func cacheDidClear() { update { $0.isClearing = false } }
 
     // MARK: The file
 
@@ -279,19 +300,22 @@ actor MilestoneLedger {
         guard hasLoaded, clears == 0, isCurrent() else { return false }
         guard next != loaded else { return true }
         do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            let data = try encoder.encode(next)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try save(next)
         } catch {
             WalkRecorder.logger.error("milestones: \(error.localizedDescription, privacy: .public)")
             return false
         }
-        loaded = next
-        writeCount += 1
         return true
+    }
+
+    private func save(_ next: MilestoneRecord) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = try encoder.encode(next)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        loaded = next
+        hasLoaded = true
+        writeCount += 1
     }
 }

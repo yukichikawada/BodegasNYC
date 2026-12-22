@@ -3,12 +3,17 @@ import os
 import SwiftData
 
 /// What a matching actor needs to find milestones (#280): where they are
-/// kept, and which way each freeway block runs, where that is known.
+/// kept, and which freeway blocks are main lanes and which way they run.
 nonisolated struct MilestoneEngine: Sendable {
     let ledger: MilestoneLedger
-    /// Read once per region, when its grid is first evaluated (#280 PR 0
-    /// fills it in; a file that does not match the grid gives `none`, E5).
-    var directions: @Sendable (StreetGrid) -> FreewayDirections = { _ in .none }
+    /// Read once per region, when its grid is first evaluated; `nil` when
+    /// there is no matching sidecar (E5), and a freeway's whole length counts.
+    var directions: @Sendable (Region, StreetGrid) -> FreewayDirections? = {
+        FreewayDirections.load($0, grid: $1)
+    }
+    /// Whether each direction of a freeway has a milestone of its own. Off in
+    /// v1 (#280 D5): turning it on adds ids and changes none.
+    var hasDirectionMilestones = false
 }
 
 /// What the actor keeps in memory between passes for milestones.
@@ -39,6 +44,7 @@ extension BlockMatchingActor {
     func runPassFindingMilestones() async -> Outcome {
         let startGeneration = generation
         let isCurrent: @Sendable () -> Bool = { self.generation == startGeneration }
+        await finishInterruptedClear()
         await openLedger(isCurrent: isCurrent)
         let outcome = await runPass()
         WalkedPassProfile.mark("pass")
@@ -66,12 +72,12 @@ extension BlockMatchingActor {
         return MilestoneStep.next(among: state.milestones, measures: measures, earned: earned)
     }
 
-    /// Clear History's part, in the queue (owner D3): the ledger goes again,
-    /// after any pass queued before it, and may be written from here on;
-    /// then the cache clear, and the numbers "next up" reads, at nothing.
+    /// Clear History's part, in the queue (owner D3): the cache clear, after
+    /// any pass queued before it; once it is done the ledger may be written
+    /// again, and the numbers "next up" reads are at nothing.
     func runClearWithMilestones() async -> Outcome {
-        await milestones?.ledger.finishClear()
         let outcome = runClear()
+        await milestones?.ledger.finishClear(cacheIsClear: outcome.isSuccess)
         if milestones != nil {
             for store in stores.values { _ = try? refreshedMilestones(of: store) }
         }
@@ -79,6 +85,19 @@ extension BlockMatchingActor {
     }
 
     // MARK: Finding
+
+    /// A Clear History whose cache clear failed, or that the app was killed
+    /// before, leaves masks and day rows of walks that are gone. They would
+    /// pass for walks: found again, and as new and unseen when they share the
+    /// ledger's first day. So the ledger stays marked, and finds nothing,
+    /// until this has cleared the cache, before the next pass. That pass then
+    /// rebuilds from the fixes there are: the ones after the tap, or all of
+    /// them if the kill came before the delete.
+    private func finishInterruptedClear() async {
+        guard let ledger = milestones?.ledger, await ledger.needsCacheClear else { return }
+        guard runClear().isSuccess else { return }
+        await ledger.cacheDidClear()
+    }
 
     private func openLedger(isCurrent: @Sendable () -> Bool) async {
         guard let milestones, await milestones.ledger.record() == nil else { return }
@@ -95,7 +114,7 @@ extension BlockMatchingActor {
     /// failure (a read, the seam, the write) leaves the ledger as it was,
     /// and the next pass finds the same again.
     private func findMilestones(isCurrent: @escaping @Sendable () -> Bool) async {
-        guard let milestones, let record = await milestones.ledger.record() else { return }
+        guard let milestones, let record = await milestones.ledger.record(), !record.isClearing else { return }
         var changes = MilestoneChanges()
         var derived: [Int: Int] = [:]
         do {
@@ -162,10 +181,11 @@ extension BlockMatchingActor {
     private func refreshedMilestones(of store: WalkedBlockStore) throws -> MilestoneCache.RegionState {
         let id = store.region.id
         var state = milestoneCache.regions[id] ?? {
-            let directions = milestones?.directions(store.grid) ?? .none
+            let directions = milestones?.directions(store.region, store.grid)
+            let listed = milestones?.hasDirectionMilestones == true ? directions : nil
             return MilestoneCache.RegionState(
                 milestones: MilestoneCatalog.milestones(
-                    in: store.region, routes: store.grid.routes, directions: directions
+                    in: store.region, routes: store.grid.routes, directions: listed
                 ),
                 freeways: FreewayStretch.all(of: store.grid, directions: directions)
             )
@@ -187,6 +207,10 @@ extension BlockMatchingActor {
         milestoneCache.regions[id] = state
         return state
     }
+}
+
+nonisolated private extension BlockMatchingActor.Outcome {
+    var isSuccess: Bool { if case .failed = self { false } else { true } }
 }
 
 nonisolated extension MilestoneChanges {

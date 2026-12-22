@@ -104,10 +104,10 @@ struct MilestoneCatalogTests {
         #expect(Milestone(subject: .routeDirection(region: 2, id: 5, direction: "north"), goal: .freeway).size == .big)
     }
 
-    /// protects=PR 0 can add directions later: a route with directions gains
+    /// protects=direction milestones can be switched on later (#280 D5): a route with directions gains
     /// one milestone each and every id that existed without them is still
     /// there; fails_when=direction data renames or drops a milestone;
-    /// no_claim=the direction data itself (PR 0).
+    /// no_claim=v1, which has none (`MilestoneFreewayTests`).
     @Test func directionsOnlyAddMilestones() {
         let without = MilestoneCatalog.milestones(in: .lancaster, routes: M.county.routes)
         let with = MilestoneCatalog.milestones(in: .lancaster, routes: M.county.routes, directions: M.twoWays)
@@ -205,7 +205,8 @@ struct MilestoneCatalogTests {
     /// its own length, and the whole freeway only when both are: 95 percent
     /// of the route as one, all missing from one side, is not enough;
     /// fails_when=one direction's drive counts for the other, or the whole
-    /// keeps the no-direction rule; no_claim=PR 0's directions.
+    /// keeps the no-direction rule; no_claim=side roadways and real routes
+    /// (`MilestoneFreewayTests`).
     @Test func aFreewayWithDirectionsNeedsEachOfThem() {
         func reached(_ driven: [UInt32: UInt16]) -> [Bool] {
             let measures = M.measures(driven: driven, grid: M.county, region: .lancaster, directions: M.twoWays)

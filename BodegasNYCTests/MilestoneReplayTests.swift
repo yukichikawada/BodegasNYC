@@ -24,7 +24,7 @@ struct MilestoneReplayTests {
         meters: [Int: Double] = [:],
         grid: StreetGrid = M.county,
         region: Region = .lancaster,
-        directions: FreewayDirections = .none
+        directions: FreewayDirections? = nil
     ) -> [String: Int] {
         func byDay<Value>(_ values: [Int: Value]) -> [WalkedDayKey: Value] {
             Dictionary(uniqueKeysWithValues: values.map { (day($0.key), $0.value) })
