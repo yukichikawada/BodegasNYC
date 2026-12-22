@@ -35,6 +35,17 @@ nonisolated struct AreaProgress: Sendable, Equatable, Identifiable {
         if perMille < 100 { return .tenths(perMille) }
         return .whole(perMille / 10)
     }
+
+    /// The counts `region`'s rows show: walked over street blocks, or with
+    /// driving blocks walked or driven, counted once (#251 DS3.2, DS3.3), as
+    /// `AreaProgress` so the percent rules stay one. Milestones (#280) are
+    /// judged on the same numbers.
+    static func counted(
+        _ progress: [AreaProgress], modeCounts: [AreaModeCounts], in region: Region
+    ) -> [AreaProgress] {
+        guard region.hasDriving, modeCounts.count == progress.count else { return progress }
+        return modeCounts.map { AreaProgress(area: $0.area, walked: $0.either, total: $0.total) }
+    }
 }
 
 /// One area's street blocks by mode (#251 PR B item 9): walked, driven, and

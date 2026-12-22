@@ -74,12 +74,9 @@ struct RegionCount {
         progress.contains { $0.walked > 0 } || modeCounts.contains { $0.either > 0 }
     }
 
-    /// The counts the region's screens read: walked over street blocks, or
-    /// with driving blocks walked or driven, counted once (#251 DS3.2,
-    /// DS3.3), as `AreaProgress` so the percent rules stay one.
+    /// The counts the region's screens read (`AreaProgress.counted`).
     func countedProgress(in region: Region) -> [AreaProgress] {
-        guard region.hasDriving, modeCounts.count == progress.count else { return progress }
-        return modeCounts.map { AreaProgress(area: $0.area, walked: $0.either, total: $0.total) }
+        AreaProgress.counted(progress, modeCounts: modeCounts, in: region)
     }
 }
 

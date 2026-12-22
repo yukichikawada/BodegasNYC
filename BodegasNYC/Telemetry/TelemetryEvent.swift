@@ -20,8 +20,8 @@ nonisolated enum TelemetryValue: Equatable, Sendable {
 /// The app's only named events (16 after design DS3, 18 with #150's two, 20 with #177's
 /// `walk_shared` and `shared_walk_opened`, 21 with #180's `walk_history_exported`, one fewer since
 /// #213 dropped `browse_tab_switched` with the List tab, 22 with #220's `rewind_opened`, 23 with #221's
-/// `recap_played`, 24 with its `recap_video_shared`, 25 with #279's `directions_fallback`). The SDK
-/// adds its own lifecycle events and default properties; nothing else leaves the app.
+/// `recap_played`, 24 with its `recap_video_shared`, 25 with #279's `directions_fallback`, 26 with #280's
+/// `milestone_earned`). The SDK adds its own lifecycle events and default properties; nothing else leaves the app.
 /// `bodega_id` (the public row UUID) appears on `bodega_opened` only: the
 /// authorship events carry no id, so no vendor can tie an account to what
 /// it added (eng E4).
@@ -128,6 +128,10 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
     /// its completion handler only when `completed` is true. No properties:
     /// no month, count, block or destination.
     case recapVideoShared
+    /// A new milestone was recorded (#280), one event each; the ones earned
+    /// before Milestones first ran send nothing. Only its kind and whether
+    /// it is a big one: no place, tier, route, count or date.
+    case milestoneEarned(family: MilestoneFamily, size: MilestoneSize)
 
     var name: String {
         switch self {
@@ -156,6 +160,7 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
         case .rewindOpened: "rewind_opened"
         case .recapPlayed: "recap_played"
         case .recapVideoShared: "recap_video_shared"
+        case .milestoneEarned: "milestone_earned"
         }
     }
 
@@ -183,6 +188,8 @@ nonisolated enum TelemetryEvent: Equatable, Sendable {
             ["result": .string(result.rawValue)]
         case .recapPlayed(let fromCard):
             ["from_card": .bool(fromCard)]
+        case .milestoneEarned(let family, let size):
+            ["family": .string(family.rawValue), "size": .string(size.rawValue)]
         case .locateMeTapped, .duplicateChosen, .reviewAdded, .walkStarted, .walkStopped,
              .signedIn, .signedOut, .accountDeleted, .directionsOpened, .walkShared, .walkHistoryExported,
              .walkHistoryImported, .rewindOpened, .recapVideoShared:
