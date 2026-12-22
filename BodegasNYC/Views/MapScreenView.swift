@@ -92,7 +92,7 @@ struct MapScreenView: View {
     /// The user moved the map off the launch camera (#249 eng A1).
     @State var hasLeftFallbackCamera = false
     @State var bottomSlotHeight: CGFloat = 0
-    @State var floatingAreaSize: CGSize = .zero
+    @State var floatingAreaFrame: CGRect = .zero // global: its top is the safe area's (#291)
     @State var floatingRailFrame: CGRect?
     @State var floatingRailOpacity: Double = 1 // Reduce Motion's fade on a move
     @AccessibilityFocusState var isStreetsWalkedButtonFocused: Bool
@@ -374,6 +374,7 @@ extension MapScreenView {
                 EmptyView()
             }
         }
+        .environment(\.bottomCardRoom, BottomCardRoom(safeArea: floatingAreaFrame))
         .padding(.bottom, Self.attributionClearance)
         // The floating buttons rise above a card under their column (DS8).
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomSlotHeight = $0 }

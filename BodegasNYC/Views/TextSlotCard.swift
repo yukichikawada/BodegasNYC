@@ -25,7 +25,7 @@ struct TextSlotCard<Symbol: View>: View {
                 gridLayout
             }
         }
-        .modifier(MapBottomCardChrome())
+        .modifier(MapBottomCardChrome(keepsCloseClear: isDismissible))
     }
 
     /// The DD13 grid: symbol column, text column, trailing close, action

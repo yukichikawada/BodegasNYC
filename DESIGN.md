@@ -454,10 +454,13 @@ the safe area, max 480pt. Grid: 28pt symbol column
 (`.title2`; `.catPin` for cat, `.secondary` otherwise), title `.headline`, body `.subheadline`
 `.primary` (#95 D11; `.lineLimit(4)`, `.minimumScaleFactor(0.85)`), trailing `xmark.circle.fill` close with
 a 44pt target, `.bordered` action row below the text. Stacks vertically at `.accessibility1` and
-up. A card taller than the room under the top bar (accessibility sizes, mostly in landscape) scrolls inside
-its own shape from the top, title and close first and the action at the end, its scroll indicator
-flashing once; one that fits never scrolls (#291). This is the shared chrome's rule, so the Rewind,
-placement, first-add, add tip and recap cards follow it too. Reading order title, body, action, close. Every content change moves from the bottom edge
+up. A card keeps its layout while its content can all be on
+screen, which includes the margin behind the top bar unless the bar's buttons would cover the card's
+close; past that (accessibility sizes, mostly in landscape) it scrolls inside its own shape under the
+top bar, title and close first and the action at the end, its scroll indicator flashing once (#291).
+The rule is the shared chrome's. The placement card, whose buttons are the task, and the Rewind card,
+whose reserved second lines give way when room is short, fit without scrolling on every supported phone
+at AX5 landscape. Reading order title, body, action, close. Every content change moves from the bottom edge
 with opacity over 0.25s ease-in-out (opacity only under Reduce Motion, #23). States: emptyState (noBodegas cat/catPin with bounded
 breathe; noneNearby `mappin.slash`; noneOnBlock `mappin.slash`, the nearby empty card at block zoom,
 "Nothing on this block yet." / "Pinch out and look around. Or add the one on your corner." with

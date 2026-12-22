@@ -200,7 +200,7 @@ struct MapBottomCard: View {
                 if action.id == AddBodegaTip.addActionID { onAction() }
             }
             .inlineBodegaTipStyle()
-            .modifier(MapBottomCardChrome())
+            .modifier(MapBottomCardChrome(keepsCloseClear: true))
         case .recapOffer(let offer):
             RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }
@@ -254,11 +254,12 @@ private extension MapBottomCard.EmptyState {
 /// rounded rectangle, 480pt max width centered, 16pt side inset, 8pt above
 /// the bottom safe area.
 ///
-/// A card taller than the room it is offered (accessibility sizes in compact
-/// height, #291) scrolls inside its own shape from the top, title and close
-/// first, instead of growing past the top of the screen: the intro sheet's
-/// rule, its actions at the end of the scroll. One that fits is laid out as
-/// it always was.
+/// A card whose content cannot all be on screen (accessibility sizes, mostly
+/// in landscape, #291) scrolls inside its own shape from the top, title and
+/// close first, its action at the end of the scroll as on the intro sheet,
+/// instead of growing past the top of the screen. `BottomCardRoom` says how
+/// high a card may reach first, `BottomCardFitLayout` what it needs; until
+/// then it is laid out as if there were no scrolling form.
 struct MapBottomCardChrome: ViewModifier {
     /// Clips the content to the card's shape, so something entering from
     /// outside (the first-add cat) is cut at the card's edge (DD11).
@@ -266,10 +267,20 @@ struct MapBottomCardChrome: ViewModifier {
     /// 16pt on every side but the Rewind card's (#220 DS4.5: 16 top, 12
     /// bottom, its ruler edge to edge).
     var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+    /// The card has a close at its top trailing corner, which must not end up
+    /// under the top bar's buttons: it scrolls first. Not Rewind's, whose
+    /// ruler would then be hidden: its tallest form (AX5, a region with
+    /// driving, an iPhone 13 mini in landscape) rises 17 pt further instead,
+    /// under the edge of its close.
+    var keepsCloseClear = false
+
+    @Environment(\.bottomCardRoom) private var room
 
     func body(content: Content) -> some View {
         ViewThatFits(in: .vertical) {
-            clipped(content.padding(insets))
+            BottomCardFitLayout(allowance: room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)) {
+                clipped(content.padding(insets))
+            }
             ScrollView {
                 content.padding(insets)
             }
