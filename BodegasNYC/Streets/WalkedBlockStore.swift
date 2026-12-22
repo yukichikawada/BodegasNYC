@@ -60,6 +60,8 @@ nonisolated final class WalkedBlockStore {
     /// `history(mode:)` and kept current from each saved pass's day delta
     /// from then on (eng A3); `nil` until then.
     var days: [TravelMode: WalkedDayRows]?
+    /// Each walk day's metres, for milestones (`walkedDayMeters`, #280).
+    var dayMeters: [WalkedDayKey: Double]?
     /// Whether the saved day rows are at `dayIndexVersion`; `nil` until read.
     var isDayIndexCurrent: Bool?
     /// The history of each mode's `days`, until they change.
@@ -355,7 +357,7 @@ nonisolated final class WalkedBlockStore {
     /// The saved masks of every mode this store writes. A region with no
     /// match state reads as empty (#251 eng A7): rows without a state are
     /// what an interrupted chunked rebuild leaves, never a result to show.
-    private func loadMasks() throws -> [TravelMode: [UInt32: UInt16]] {
+    func loadMasks() throws -> [TravelMode: [UInt32: UInt16]] {
         if let masks { return masks }
         try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)

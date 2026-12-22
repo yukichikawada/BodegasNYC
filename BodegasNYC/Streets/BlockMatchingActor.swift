@@ -47,7 +47,7 @@ actor BlockMatchingActor {
     private let loadGrid: @Sendable (Region) throws -> StreetGrid
     private let onGridLoadFailure: @Sendable (Error) -> Void
     private let activityProvider: any MotionActivityProviding
-    private let willCommit: @Sendable (CommitPoint) throws -> Void
+    let willCommit: @Sendable (CommitPoint) throws -> Void
     /// Inserts per save of a chunked rebuild, for every store (tests).
     private let rebuildChunkSize: Int
     /// Fixes per page of a history pass, for every store (tests).
@@ -73,6 +73,10 @@ actor BlockMatchingActor {
     private(set) var historyScans = 0
     /// When this process last queued a change log trim (#274).
     var historyTrimmedAt: Date?
+    /// Finds milestones after each pass (#280, `+Milestones.swift`); `nil`
+    /// finds none.
+    nonisolated let milestones: MilestoneEngine?
+    var milestoneCache = MilestoneCache()
 
     /// - Parameters:
     ///   - catalog: the regions to match; `region` is its first.
@@ -89,7 +93,8 @@ actor BlockMatchingActor {
         },
         willCommit: @escaping @Sendable (CommitPoint) throws -> Void = { _ in },
         rebuildChunkSize: Int = WalkedBlockStore.rebuildChunkSize,
-        historyPageSize: Int = WalkedBlockStore.pageSize
+        historyPageSize: Int = WalkedBlockStore.pageSize,
+        milestones: MilestoneEngine? = nil
     ) {
         precondition(!catalog.regions.isEmpty, "a catalog with no region")
         precondition(
@@ -101,6 +106,7 @@ actor BlockMatchingActor {
         self.catalog = catalog
         region = catalog.firstRun
         self.willCommit = willCommit
+        self.milestones = milestones
         self.container = container
         self.activityProvider = activityProvider
         self.loadGrid = loadGrid
@@ -151,12 +157,13 @@ actor BlockMatchingActor {
     /// Matches whatever history is unmatched, in every region with work,
     /// and returns `region`'s saved state.
     func catchUp() async -> Outcome {
-        await enqueue { await $0.runPass() }
+        await enqueue { await $0.runPassFindingMilestones() }
     }
 
-    /// Deletes the masks and the stamp, after any pass already queued.
+    /// Deletes the masks, the stamp and the milestones (#280), after any
+    /// pass already queued.
     func clearCache() async -> Outcome {
-        await enqueue { await $0.runClear() }
+        await enqueue { await $0.runClearWithMilestones() }
     }
 
     /// The walk days, after any pass already queued (#170 spec rule 6). The
@@ -187,21 +194,6 @@ actor BlockMatchingActor {
             } catch {
                 return .failed(error.localizedDescription)
             }
-        }
-    }
-
-    /// Whether Streets Walked counts blocks at `coordinate` (#249 A7): a
-    /// region's bounds hold it and its cell, or one of the 8 around it,
-    /// holds one of that region's streets (`AreaCellMask.hasStreet(near:)`).
-    /// Loads that region's street file the first time (spec PR 2 item 6:
-    /// the current location is a reason to load it). Not on any screen yet.
-    func isAvailable(at coordinate: Coordinate) async -> Bool {
-        await enqueue { actor in
-            guard let region = actor.catalog.region(containing: coordinate),
-                  actor.prepareStore(regionID: region.id) != nil,
-                  let mask = actor.areaMasks[region.id]
-            else { return false }
-            return mask.hasStreet(near: coordinate)
         }
     }
 
@@ -345,7 +337,7 @@ actor BlockMatchingActor {
         return (stores, withheld)
     }
 
-    private func runClear() async -> Outcome {
+    func runClear() -> Outcome {
         do {
             try willCommit(.clear)
             if let display = stores[region.id] {

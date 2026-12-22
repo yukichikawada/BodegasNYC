@@ -26,6 +26,8 @@ extension BlockMatchingActor {
         case beforeCheck
         /// A pass passed its check; its `save()` comes next.
         case beforeSave
+        /// A saved pass has found milestones and is about to write them (#280).
+        case milestones
         /// A cache clear is about to delete masks and the stamp.
         case clear
     }

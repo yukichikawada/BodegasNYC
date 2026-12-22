@@ -218,6 +218,7 @@ nonisolated extension WalkedBlockStore {
     /// backfill replaces them (and the estimate); an incremental pass
     /// merges its delta. `historyVersion` advances when anything changed.
     func didSave(_ writes: [TravelMode: DayWrite], estimatedThroughDay: WalkedDayKey?) {
+        mirrorDayMeters(writes[.walking])
         var changed = false
         for (mode, write) in writes.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             switch write {
@@ -247,6 +248,7 @@ nonisolated extension WalkedBlockStore {
     /// empty store has nothing to backfill).
     func clearDays() {
         days = Dictionary(uniqueKeysWithValues: modes.map { ($0, WalkedDayRows()) })
+        dayMeters = [:]
         isDayIndexCurrent = true
         historyVersion += 1
         cachedHistory = [:]
@@ -285,7 +287,7 @@ nonisolated extension WalkedBlockStore {
     }
 
     /// Every mode's saved day rows.
-    private func loadDays() throws -> [TravelMode: WalkedDayRows]? {
+    func loadDays() throws -> [TravelMode: WalkedDayRows]? {
         try copyLegacyRowsIfNeeded()
         let context = Self.makeContext(container)
         guard let state = try fetchState(context) else {

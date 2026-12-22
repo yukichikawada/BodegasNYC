@@ -19,7 +19,7 @@ extension BlockMatchingActor {
     /// Then queues the change log trim when one is due (#274).
     func catchUp(showing regionID: Int) async -> RegionOutcomes {
         let outcomes = await enqueue { actor in
-            let pass = await actor.runPass()
+            let pass = await actor.runPassFindingMilestones()
             var outcomes: RegionOutcomes = [actor.region.id: pass]
             if case .cancelled = pass { return outcomes.merging(actor.otherIDs(regionID)) { old, _ in old } }
             if case .failed = pass { return outcomes.merging(actor.otherIDs(regionID, pass)) { old, _ in old } }
@@ -35,6 +35,21 @@ extension BlockMatchingActor {
     /// The map button's scope lookup for the region `regionID` (#213 eng
     /// R6); `nil` until its grid loads.
     func areaMask(regionID: Int) -> AreaCellMask? { areaMasks[regionID] }
+
+    /// Whether Streets Walked counts blocks at `coordinate` (#249 A7): a
+    /// region's bounds hold it and its cell, or one of the 8 around it,
+    /// holds one of that region's streets (`AreaCellMask.hasStreet(near:)`).
+    /// Loads that region's street file the first time (spec PR 2 item 6:
+    /// the current location is a reason to load it). Not on any screen yet.
+    func isAvailable(at coordinate: Coordinate) async -> Bool {
+        await enqueue { actor in
+            guard let region = actor.catalog.region(containing: coordinate),
+                  actor.prepareStore(regionID: region.id) != nil,
+                  let mask = actor.areaMasks[region.id]
+            else { return false }
+            return mask.hasStreet(near: coordinate)
+        }
+    }
 
     /// The walk days of `regionID` and of every other region already loaded
     /// (#249 design DS2: Your Walks is one calendar for every region), after
