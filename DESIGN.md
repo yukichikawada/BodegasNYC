@@ -1014,7 +1014,10 @@ date panel's rows keep the grouped row's own 16pt inside it): the
 picture itself as the preview (4:5, 12pt radius, on `secondarySystemBackground`; DS4: what is
 shown is what is sent), an inset-grouped section of compact From and To date rows (New York walk
 days, the first walked day through today; From past To drags To along; label over picker at
-accessibility sizes) with "Blocks count once across these days. Miles count walking on streets, repeats included." and, when
+accessibility sizes, where the system date button is as wide as its date and cannot wrap, so both
+buttons take one text size, the largest whose widest date in the reader's locale fits the row, whatever
+dates are picked; the row's trailing inset gives up points first, 16 to 8 to 4pt, #292: in English the
+largest size on a 402pt phone, one step under it at 375pt, two at 320pt) with "Blocks count once across these days. Miles count walking on streets, repeats included." and, when
 a day in range is an estimate, "Some of this is an estimate. Rides may be counted." in `.footnote`
 `textMuted` under it, then the three consequence lines in `.subheadline` `.primary` (PR 2: "This
 sends a picture and a link with the blocks you walked on these days, the dates, counts and
