@@ -182,7 +182,8 @@ final class Telemetry {
 
     /// A machine code only: PostgREST's SQLSTATE, Auth's error code, a
     /// `URLError` code, or the delete-account function's code or status
-    /// (or, for its transport failure, the kept error's code, #276).
+    /// (or, for its transport failure or a refused session refresh, the kept
+    /// error's code, #276 and #287).
     /// Never a message, for any error type.
     static func code(of error: any Error) -> String? {
         switch error {
@@ -193,6 +194,7 @@ final class Telemetry {
             switch error {
             case .server(let status, let code, _): code ?? String(status)
             case .transport(let underlying): underlying.flatMap(code(of:))
+            case .refreshRefused(let refusal): code(of: refusal)
             case .notSignedIn: nil
             }
         default: nil
