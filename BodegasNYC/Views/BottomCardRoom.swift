@@ -12,10 +12,19 @@ nonisolated struct BottomCardRoom: Equatable, Sendable {
     var topBarCoversClose = true
 
     /// Your Walks, Settings and Add reach this far in from the safe area's
-    /// trailing edge (measured 2026-12-21, iOS 27.2 landscape: 154 pt on the
-    /// iPhone 17 Pro, 199 pt from the edge of an iPhone SE, which has no
-    /// side inset).
-    static let topBarTrailingReach: CGFloat = 150
+    /// trailing edge (measured 2026-12-21 on the iPhone 17 Pro in landscape,
+    /// iOS 27.2). On a phone with no side inset they reach further, 199 pt on
+    /// the iPhone SE, where the card's close is under them either way.
+    static let topBarTrailingReach: CGFloat = 154
+    /// How much of the close the bar may overlap: under half its least width
+    /// of 44 pt, so its centre stays clear, and at the largest text size,
+    /// where it is 62 pt wide, 44 pt do. The 17 Pro's overlap is 3 pt.
+    static let closeOverlap: CGFloat = 18
+    /// A card's frame starts a little above what the eye sees of it: a line
+    /// of text has its ascender gap, the close and the symbols their own
+    /// margins. The add tip at the largest size on a 17 Pro starts 1 pt above
+    /// the window with its title and close whole.
+    static let invisibleEdge: CGFloat = 4
 
     init(topMargin: CGFloat = 0, topBarCoversClose: Bool = true) {
         self.topMargin = topMargin
@@ -26,21 +35,36 @@ nonisolated struct BottomCardRoom: Equatable, Sendable {
     init(safeArea: CGRect) {
         topMargin = max(0, safeArea.minY)
         let beside = (safeArea.width - MapFloatingButtonsLayout.cardMaxWidth) / 2
-        topBarCoversClose = beside + MapFloatingButtonsLayout.cardSideInset < Self.topBarTrailingReach
+        let closeTrailing = beside + MapFloatingButtonsLayout.cardSideInset
+        topBarCoversClose = Self.topBarTrailingReach - closeTrailing > Self.closeOverlap
     }
 
     /// The height past the offered room a card may use without scrolling.
-    /// Its top padding may leave the screen, its content may not; a close
-    /// under the top bar's buttons could not be tapped, so there the content
-    /// stops at the safe area.
+    /// Its top padding may leave the screen, what shows inside it may not; a
+    /// close under the top bar's buttons could not be tapped, so there the
+    /// content stops at the safe area.
     func allowance(topPadding: CGFloat, keepsCloseClear: Bool) -> CGFloat {
-        topPadding + (keepsCloseClear && topBarCoversClose ? 0 : topMargin)
+        topPadding + Self.invisibleEdge + (keepsCloseClear && topBarCoversClose ? 0 : topMargin)
     }
 }
 
 extension EnvironmentValues {
     /// Set by `MapScreenView` on the bottom slot.
     @Entry var bottomCardRoom = BottomCardRoom()
+    /// The card is in a form that leaves its decorative symbol out.
+    @Entry var omitsCardSymbol = false
+}
+
+/// A stacked card's decorative symbol on a row of its own, left out before
+/// anything has to scroll (#291): decoration never pushes a control below
+/// the fold. A symbol beside the close stays, since its row is the close's.
+struct SpareCardSymbol<Symbol: View>: View {
+    @ViewBuilder let symbol: Symbol
+    @Environment(\.omitsCardSymbol) private var isOmitted
+
+    var body: some View {
+        if !isOmitted { symbol }
+    }
 }
 
 /// A card as `ViewThatFits` should judge it. That container asks each

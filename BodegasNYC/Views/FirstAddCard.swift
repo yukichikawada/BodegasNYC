@@ -26,7 +26,7 @@ struct FirstAddCard: View {
         Group {
             if MapBottomCard.usesStackedLayout(for: dynamicTypeSize) {
                 VStack(alignment: .leading, spacing: 12) {
-                    symbol
+                    SpareCardSymbol { symbol }
                     textColumn
                         .frame(maxWidth: .infinity, alignment: .leading)
                     doneButton(fullWidth: true)

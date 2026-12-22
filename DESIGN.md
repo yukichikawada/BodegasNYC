@@ -454,10 +454,12 @@ the safe area, max 480pt. Grid: 28pt symbol column
 (`.title2`; `.catPin` for cat, `.secondary` otherwise), title `.headline`, body `.subheadline`
 `.primary` (#95 D11; `.lineLimit(4)`, `.minimumScaleFactor(0.85)`), trailing `xmark.circle.fill` close with
 a 44pt target, `.bordered` action row below the text. Stacks vertically at `.accessibility1` and
-up. A card keeps its layout while its content can all be on
-screen, which includes the margin behind the top bar unless the bar's buttons would cover the card's
-close; past that (accessibility sizes, mostly in landscape) it scrolls inside its own shape under the
-top bar, title and close first and the action at the end, its scroll indicator flashing once (#291).
+up. A card keeps its layout while everything the eye sees of it
+can be on screen, which includes the margin behind the top bar unless the bar's buttons would cover the
+card's close. Past that (accessibility sizes, mostly in landscape) decoration goes first: a leading symbol
+on a row of its own is left out, so it never pushes a control below the fold (a symbol beside the close
+stays; its row is the close's). Only a card still too tall scrolls, inside its own shape under the top
+bar, title and close first and the action at the end, its scroll indicator flashing once (#291).
 The rule is the shared chrome's. The placement card, whose buttons are the task, and the Rewind card,
 whose reserved second lines give way when room is short, fit without scrolling on every supported phone
 at AX5 landscape. Reading order title, body, action, close. Every content change moves from the bottom edge

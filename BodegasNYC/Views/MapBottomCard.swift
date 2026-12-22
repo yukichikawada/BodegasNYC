@@ -190,6 +190,7 @@ struct MapBottomCard: View {
             ) {
                 Image(systemName: problem.symbolName).foregroundStyle(.secondary)
             }
+            .accessibilityIdentifier("map.recorderCard")
         case .firstAdd(let firstAdd):
             FirstAddCard(hasCat: firstAdd.hasCat, onDone: onAction)
         case .addTip:
@@ -201,6 +202,7 @@ struct MapBottomCard: View {
             }
             .inlineBodegaTipStyle()
             .modifier(MapBottomCardChrome(keepsCloseClear: true))
+            .accessibilityIdentifier("map.addTipCard")
         case .recapOffer(let offer):
             RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }
@@ -255,11 +257,13 @@ private extension MapBottomCard.EmptyState {
 /// the bottom safe area.
 ///
 /// A card whose content cannot all be on screen (accessibility sizes, mostly
-/// in landscape, #291) scrolls inside its own shape from the top, title and
-/// close first, its action at the end of the scroll as on the intro sheet,
-/// instead of growing past the top of the screen. `BottomCardRoom` says how
-/// high a card may reach first, `BottomCardFitLayout` what it needs; until
-/// then it is laid out as if there were no scrolling form.
+/// in landscape, #291) first leaves out a decorative symbol that has a row to
+/// itself (`SpareCardSymbol`), then scrolls inside its own shape from the
+/// top, title and close first, its action at the end of the scroll as on the
+/// intro sheet, instead of growing past the top of the screen.
+/// `BottomCardRoom` says how high a card may reach first,
+/// `BottomCardFitLayout` what it needs; until then it is laid out as if
+/// there were no other form.
 struct MapBottomCardChrome: ViewModifier {
     /// Clips the content to the card's shape, so something entering from
     /// outside (the first-add cat) is cut at the card's edge (DD11).
@@ -278,9 +282,8 @@ struct MapBottomCardChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         ViewThatFits(in: .vertical) {
-            BottomCardFitLayout(allowance: room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)) {
-                clipped(content.padding(insets))
-            }
+            fixed(content)
+            fixed(content).environment(\.omitsCardSymbol, true)
             ScrollView {
                 content.padding(insets)
             }
@@ -288,6 +291,7 @@ struct MapBottomCardChrome: ViewModifier {
             // The cut can fall between lines, with an action hidden below it.
             .scrollIndicatorsFlash(onAppear: true)
             .clipShape(RoundedRectangle(cornerRadius: 16))
+            .environment(\.omitsCardSymbol, true)
         }
             // The material and the small card shadow (DESIGN.md Elevation,
             // radius 2 y 1) sit behind the content, so the text casts none
@@ -302,6 +306,12 @@ struct MapBottomCardChrome: ViewModifier {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
+    }
+
+    private func fixed(_ content: Content) -> some View {
+        BottomCardFitLayout(allowance: room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)) {
+            clipped(content.padding(insets))
+        }
     }
 
     @ViewBuilder

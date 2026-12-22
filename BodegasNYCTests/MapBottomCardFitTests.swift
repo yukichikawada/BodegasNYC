@@ -27,11 +27,12 @@ struct MapBottomCardFitTests {
         var room: BottomCardRoom { BottomCardRoom(safeArea: safeArea) }
     }
 
-    /// Measured on iOS 27.2 for the SE and the 17 Pro; the 13 mini and the
-    /// Pro Max from their screen sizes and the same 78 pt top.
+    /// Measured on iOS 27.2 for the SE and the 17 Pro; the 13 mini, the 16
+    /// and the Pro Max from their screen sizes and the same 78 pt top.
     private static let phones = [
         Phone(name: "SE landscape", safeArea: CGRect(x: 0, y: 78, width: 667, height: 297)),
         Phone(name: "13 mini landscape", safeArea: CGRect(x: 50, y: 78, width: 712, height: 276)),
+        Phone(name: "16 landscape", safeArea: CGRect(x: 59, y: 78, width: 734, height: 294)),
         Phone(name: "17 Pro landscape", safeArea: CGRect(x: 62, y: 78, width: 750, height: 304)),
         Phone(name: "Pro Max landscape", safeArea: CGRect(x: 62, y: 78, width: 832, height: 342)),
         Phone(name: "SE portrait", safeArea: CGRect(x: 0, y: 74, width: 375, height: 593)),
@@ -85,8 +86,10 @@ struct MapBottomCardFitTests {
 
     /// The card's height as the slot measures it; `scrolls: false` gives it
     /// room without end above the offer, so it is never swapped.
-    private func height(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true) -> CGFloat {
-        host(card, on: phone, size: size, scrolls: scrolls).sizeThatFits(in: phone.offer).height
+    private func height(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true,
+                        omitsSymbol: Bool = false) -> CGFloat {
+        host(card, on: phone, size: size, scrolls: scrolls, omitsSymbol: omitsSymbol)
+            .sizeThatFits(in: phone.offer).height
     }
 
     /// Whether the card is laid out in its scrolling form: a scroll view is in the hosted card (none of the cards
@@ -103,38 +106,76 @@ struct MapBottomCardFitTests {
     }
 
     private func host(
-        _ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool
+        _ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool, omitsSymbol: Bool = false
     ) -> UIHostingController<some View> {
         let room = scrolls ? phone.room : BottomCardRoom(topMargin: 10_000, topBarCoversClose: false)
         let compact = phone.offer.width > phone.offer.height
         let host = UIHostingController(rootView: card.view
             .environment(\.dynamicTypeSize, size)
             .environment(\.verticalSizeClass, compact ? .compact : .regular)
-            .environment(\.bottomCardRoom, room))
+            .environment(\.bottomCardRoom, room)
+            .environment(\.omitsCardSymbol, omitsSymbol))
         host.safeAreaRegions = []
         return host
     }
 
-    /// protects=#291: at every text size on every phone shape, a card whose content is all on screen (and its close
-    /// clear of the top bar) takes exactly the height it took before cards could scroll, and any other card stays
-    /// under the top bar; fails_when=a card scrolls though it fits (`ViewThatFits` judging the ideal height), or
-    /// grows past the screen's top; no_claim=what a scrolled card shows first (`BottomCardUITests`), the add tip.
+    private enum Form: Equatable { case full, noSymbol, scrolls }
+
+    private func form(_ card: Card, on phone: Phone, size: DynamicTypeSize) -> Form {
+        if isScrolling(card, on: phone, size: size) { return .scrolls }
+        let full = height(card, on: phone, size: size, scrolls: false)
+        return height(card, on: phone, size: size) == full ? .full : .noSymbol
+    }
+
+    /// protects=the chrome applies its rule at every text size on every phone shape: a card that fits takes exactly
+    /// the height it took before #291, one that fits without its decorative symbol takes that height, and any other
+    /// scrolls under the top bar; fails_when=a card takes a later form than it needs, or grows past the screen's
+    /// top; no_claim=that the rule is right (`theLargestSizeInLandscape`), the add tip (`BottomCardUITests`).
     @Test(arguments: DynamicTypeSize.allCases)
-    func aCardScrollsOnlyWhenItsContentCannotBeOnScreen(size: DynamicTypeSize) throws {
+    func aCardTakesTheFirstFormThatFits(size: DynamicTypeSize) throws {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: false), Self.rewind(walksOnly: true)]
         for phone in Self.phones {
             for card in cards {
                 let full = height(card, on: phone, size: size, scrolls: false)
+                let bare = height(card, on: phone, size: size, scrolls: false, omitsSymbol: true)
                 let shown = height(card, on: phone, size: size)
                 let most = phone.offer.height + phone.room.allowance(topPadding: 16, keepsCloseClear: card.keepsCloseClear)
-                #expect(isScrolling(card, on: phone, size: size) == (full > most), "\(card.name) on \(phone.name)")
+                #expect(isScrolling(card, on: phone, size: size) == (bare > most), "\(card.name) on \(phone.name)")
                 if full <= most {
                     #expect(shown == full, "\(card.name) on \(phone.name) fits at \(full) pt, is \(shown)")
+                } else if bare <= most {
+                    #expect(shown == bare, "\(card.name) on \(phone.name) fits at \(bare) pt, is \(shown)")
                 } else {
                     #expect(shown <= phone.offer.height, "\(card.name) on \(phone.name) is \(shown) pt")
                 }
             }
         }
+    }
+
+    /// protects=#291 QA: at the largest text size in landscape, known cards take the form that keeps their controls in
+    /// view: "Couldn't reach the map." without its symbol on the SE and the 17 Pro, placement and Rewind whole, the
+    /// recorder's paused card scrolling; fails_when=the rule or a card's height changes so that one takes another
+    /// form; no_claim=the add tip (`BottomCardUITests`). The forms and heights are written down here from the
+    /// measured cards and the screens' sizes, not computed from the app's rule.
+    @Test func theLargestSizeInLandscape() throws {
+        let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)]
+        let failed = "\(MapBottomCard.Content.emptyState(.loadFailed))"
+        let paused = "\(MapBottomCard.Content.recorder(.needsAlways))"
+        let expected: [(phone: String, card: String, form: Form)] = [
+            ("SE landscape", failed, .noSymbol), ("17 Pro landscape", failed, .noSymbol),
+            ("SE landscape", "placement", .full), ("17 Pro landscape", "placement", .full),
+            ("SE landscape", "Rewind, walks only true", .full), ("17 Pro landscape", "Rewind, walks only true", .full),
+            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls)
+        ]
+        for row in expected {
+            let phone = try #require(Self.phones.first { $0.name == row.phone })
+            let card = try #require(cards.first { $0.name == row.card })
+            #expect(form(card, on: phone, size: .accessibility5) == row.form, "\(row.card) on \(row.phone)")
+        }
+        // The SE's window is 375 pt high and the card ends 32 above its bottom, so 317 pt leave it whole, Retry last.
+        let se = try #require(Self.phones.first)
+        let card = try #require(cards.first { $0.name == failed })
+        #expect(abs(height(card, on: se, size: .accessibility5) - 317) < 2)
     }
 
     /// protects=#291 QA: the placement card and Rewind, whose controls sit at their bottom edge, never take the
@@ -169,7 +210,7 @@ struct MapBottomCardFitTests {
         let covered = Self.phones.filter(\.room.topBarCoversClose).map(\.name)
         #expect(covered == ["SE landscape", "13 mini landscape", "SE portrait", "17 Pro portrait"])
         let phone = Self.phones[0].room
-        #expect(phone.allowance(topPadding: 16, keepsCloseClear: true) == 16)
-        #expect(phone.allowance(topPadding: 16, keepsCloseClear: false) == 94)
+        #expect(phone.allowance(topPadding: 16, keepsCloseClear: true) == 20)
+        #expect(phone.allowance(topPadding: 16, keepsCloseClear: false) == 98)
     }
 }

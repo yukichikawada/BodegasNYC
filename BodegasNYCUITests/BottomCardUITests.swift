@@ -64,7 +64,7 @@ final class BottomCardUITests: XCTestCase {
         title.swipeUp()
         let openSettings = app.buttons["Open Settings"].firstMatch
         XCTAssertTrue(openSettings.waitUntilAtRest(timeout: 5), "the card never stopped scrolling")
-        XCTAssertTrue(window.contains(openSettings.frame), "Open Settings \(openSettings.frame) is cut off")
+        assertOnTheCard(openSettings, "Open Settings", card: "map.recorderCard", app)
         XCTAssertTrue(openSettings.isHittable, "Open Settings is not hittable")
         capture("paused-card-ax5-landscape-scrolled")
 
@@ -75,6 +75,31 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss did not come back")
         dismiss.tap()
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
+    }
+
+    /// protects=#291 QA: on an iPhone 17 Pro the add tip, which just fits, keeps the frames it had before cards could
+    /// scroll (measured on main c8919cd: Dismiss at y -1, Add a Bodega from 257 to 334), so its action is not below
+    /// a fold; fails_when=the card scrolls or moves; no_claim=other phones (`TipView` renders nothing in a unit
+    /// host). The numbers are main's, not the app's rule; another pinned device needs its own.
+    @MainActor
+    func testTheAddTipKeepsItsPlaceInLandscapeAtTheLargestTextSize() throws {
+        // `-ResetTips`: a tip closed or an add made in an earlier run would keep this one away.
+        let app = launch(recording: false, ["-ResetTips", "-firstRun.hasAddedFirstBodega", "NO"])
+        defer { _ = rotate(app, to: .portrait) }
+        let pin = app.buttons["Fixture Deli"].firstMatch
+        XCTAssertTrue(pin.waitUntilExists(timeout: 30), "the fixture pin never appeared")
+        pin.tap()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.waitUntilExists(timeout: 10), "the detail did not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        let add = app.buttons["Add a Bodega"].firstMatch
+        XCTAssertTrue(add.waitUntilExists(timeout: 10), "no add tip after a detail was opened")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
+        capture("add-tip-ax5-landscape")
+        assertOnTheCard(add, "Add a Bodega", card: "map.addTipCard", app)
+        XCTAssertEqual(add.frame.minY, 257, accuracy: 2)
+        XCTAssertEqual(add.frame.maxY, 334, accuracy: 2)
+        XCTAssertEqual(app.buttons["Dismiss"].firstMatch.frame.minY, -1, accuracy: 2)
     }
 
     /// One launch (#236) for the two cards that fit without scrolling; placement, which closes Rewind, goes last.
@@ -103,7 +128,7 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
         XCTAssertTrue(day.waitUntilAtRest(timeout: 5), "the Rewind card never came to rest")
         capture("rewind-ax5-landscape")
-        assertOnTheCard(day, "the ruler row", app)
+        assertOnTheCard(day, "the ruler row", card: "rewind.card", app)
 
         let height = day.frame.height
         let origin = day.coordinate(withNormalizedOffset: .zero)
@@ -132,7 +157,7 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(use.waitUntilAtRest(timeout: 5), "the placement card never came to rest")
         capture("placement-ax5-landscape")
         for name in ["Near Me", "Cancel", "Use This Location"] {
-            assertOnTheCard(app.buttons[name].firstMatch, name, app)
+            assertOnTheCard(app.buttons[name].firstMatch, name, card: "map.placementCard", app)
         }
     }
 
@@ -141,13 +166,14 @@ final class BottomCardUITests: XCTestCase {
         ((try? day.snapshot())?.value as? String)?.hasPrefix(prefix) == true
     }
 
-    /// Inside the window, and above the 32 pt the card keeps from the safe area's bottom: a card's bottom edge
-    /// never moves, so content past it is cut by the card though it may still be inside the window.
+    /// Wholly inside its card's own frame and the window: `isHittable` passes for a control cut to a sliver.
     @MainActor
-    private func assertOnTheCard(_ element: XCUIElement, _ name: String, _ app: XCUIApplication, line: UInt = #line) {
-        let window = app.windows.firstMatch.frame
-        let frame = element.frame
-        XCTAssertTrue(window.contains(frame), "\(name) \(frame) is outside the window \(window)", line: line)
-        XCTAssertLessThanOrEqual(frame.maxY, window.maxY - 32, "\(name) \(frame) is cut by the card", line: line)
+    private func assertOnTheCard(
+        _ element: XCUIElement, _ name: String, card id: String, _ app: XCUIApplication, line: UInt = #line
+    ) {
+        let card = app.descendants(matching: .any)[id]
+        XCTAssertTrue(card.exists, "no \(id)", line: line)
+        let shown = card.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: -0.5, dy: -0.5)
+        XCTAssertTrue(shown.contains(element.frame), "\(name) \(element.frame) is cut by \(id) \(shown)", line: line)
     }
 }
