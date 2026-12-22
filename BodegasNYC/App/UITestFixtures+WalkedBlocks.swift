@@ -42,6 +42,7 @@ nonisolated extension UITestFixtures {
         } else {
             [] // -UITestImportFixture or -UITestEmptyWalks alone: an empty store
         }
+        fixes += milestoneWalksFixture(grid: grid, now: now) // -UITestMilestones (#280 PR 2)
         fixes += lancasterWalkFixture(now: now) // -UITestLancasterWalk (#249)
         fixes += losAngelesFixture(now: now) // -UITestLosAngeles (#251 PR C)
         fixes += bayAreaWalkFixture(now: now) // -UITestBayAreaWalk (#252 PR B)
@@ -106,10 +107,10 @@ nonisolated extension UITestFixtures {
         return fixes
     }
 
-    /// The first `count` Manhattan segments between 80 and 200 m long.
-    private static func fixtureBlocks(grid: StreetGrid, count: Int) -> [Int] {
+    /// The first `count` segments of `area` between 80 and 200 m long.
+    static func fixtureBlocks(grid: StreetGrid, area: Area = .manhattan, count: Int) -> [Int] {
         Array((0 ..< grid.segmentCount).lazy.filter {
-            grid.areaCode(for: $0) == Area.manhattan.code && (80 ... 200).contains(grid.length(of: $0))
+            grid.areaCode(for: $0) == area.code && (80 ... 200).contains(grid.length(of: $0))
         }.prefix(count))
     }
 

@@ -19,7 +19,7 @@ extension BlockMatchingActor {
     /// Then queues the change log trim when one is due (#274).
     func catchUp(showing regionID: Int) async -> RegionOutcomes {
         let outcomes = await enqueue { actor in
-            let pass = await actor.runPassFindingMilestones()
+            let pass = await actor.runPassFindingMilestones(showing: regionID)
             var outcomes: RegionOutcomes = [actor.region.id: pass]
             if case .cancelled = pass { return outcomes.merging(actor.otherIDs(regionID)) { old, _ in old } }
             if case .failed = pass { return outcomes.merging(actor.otherIDs(regionID, pass)) { old, _ in old } }

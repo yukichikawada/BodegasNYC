@@ -41,14 +41,22 @@ extension BlockMatchingActor {
     /// first run knows which regions had masks before this pass (owner D1).
     /// A Clear History from here on moves the generation, and nothing this
     /// pass finds is written (D3).
-    func runPassFindingMilestones() async -> Outcome {
+    ///
+    /// `shown` is the region on screen, which loads with this pass even with
+    /// nothing to match: loaded before the milestones are found, so it is
+    /// judged in the pass that first shows it and has its "next up" (#280
+    /// PR 2).
+    func runPassFindingMilestones(showing shown: Int? = nil) async -> Outcome {
         let startGeneration = generation
         let isCurrent: @Sendable () -> Bool = { self.generation == startGeneration }
         await finishInterruptedClear()
         await openLedger(isCurrent: isCurrent)
         let outcome = await runPass()
         WalkedPassProfile.mark("pass")
-        if case .updated = outcome { await findMilestones(isCurrent: isCurrent) }
+        if case .updated = outcome {
+            if milestones != nil, let shown { _ = prepareStore(regionID: shown) }
+            await findMilestones(isCurrent: isCurrent)
+        }
         WalkedPassProfile.mark("milestones")
         return outcome
     }
@@ -66,10 +74,33 @@ extension BlockMatchingActor {
     /// `regionID`, in the catalog's order; empty until a pass has evaluated
     /// it.
     func nextMilestones(regionID: Int) async -> [MilestoneStep] {
-        guard let milestones, let state = milestoneCache.regions[regionID],
-              let measures = milestoneMeasures(regionID: regionID) else { return [] }
+        guard let milestones else { return [] }
         let earned = Set(await milestones.ledger.record()?.entries.map(\.id) ?? [])
+        return nextMilestones(regionID: regionID, earned: earned)
+    }
+
+    private func nextMilestones(regionID: Int, earned: Set<String>) -> [MilestoneStep] {
+        guard let state = milestoneCache.regions[regionID],
+              let measures = milestoneMeasures(regionID: regionID) else { return [] }
         return MilestoneStep.next(among: state.milestones, measures: measures, earned: earned)
+    }
+
+    /// What the record shows (#280 PR 2): the ledger's milestones and each
+    /// evaluated region's last numbers, both from one read of the ledger, so
+    /// a milestone is never both earned and next. Not queued and with no
+    /// fetch, as `milestoneMeasures(regionID:)`; `nil` without an engine.
+    func milestoneSnapshot() async -> MilestoneSnapshot? {
+        guard let milestones else { return nil }
+        let record = await milestones.ledger.record()
+        let earned = Set(record?.entries.map(\.id) ?? [])
+        var snapshot = MilestoneSnapshot(earned: record?.earned(in: catalog) ?? [])
+        for id in milestoneCache.regions.keys {
+            guard let measures = milestoneMeasures(regionID: id) else { continue }
+            snapshot.regions[id] = MilestoneSnapshot.Numbers(
+                measures: measures, next: nextMilestones(regionID: id, earned: earned)
+            )
+        }
+        return snapshot
     }
 
     /// Clear History's part, in the queue (owner D3): the cache clear, after
