@@ -176,7 +176,7 @@ struct ShareWalkSheet: View {
 
     /// A compact date row in the region's walk days, at the grouped row's own
     /// 16 pt inset and 44 pt height; label over picker at accessibility
-    /// sizes.
+    /// sizes, the picker at the largest text size whose button fits the row.
     @ViewBuilder
     private func dateRow(
         _ label: AppCopy.ShareWalk,
@@ -200,7 +200,14 @@ struct ShareWalkSheet: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label.copy.text)
-                    picker.labelsHidden()
+                    // UIKit fixes the button's width for its text size (333 pt
+                    // at the largest) and it never wraps, so it widened the
+                    // whole form past a 375 pt phone (#292).
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Self.pickerSizes(upTo: dynamicTypeSize), id: \.self) { size in
+                            picker.labelsHidden().dynamicTypeSize(size)
+                        }
+                    }
                 }
             } else {
                 picker
@@ -209,6 +216,12 @@ struct ShareWalkSheet: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, Self.pageInset)
         .padding(.vertical, 6)
+    }
+
+    /// The text sizes to try for a date button, largest first: the reader's
+    /// own, then each smaller accessibility size.
+    private static func pickerSizes(upTo size: DynamicTypeSize) -> [DynamicTypeSize] {
+        DynamicTypeSize.allCases.filter { $0.isAccessibilitySize && $0 <= size }.reversed()
     }
 
     /// The reason line directly above a disabled Share (in the focus order
