@@ -67,7 +67,7 @@ final class RecapCardUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
 
-        app.buttons["Play Recap"].tap()
+        app.buttons["Play Recap"].tapAtRest()
         let month = app.staticTexts["recap.month"]
         XCTAssertTrue(month.waitUntilExists(timeout: 20), "Play Recap did not open the Recap tab")
         XCTAssertEqual(month.label, "October 2026")

@@ -54,7 +54,7 @@ final class RegionUITests: XCTestCase {
     private func openYourBlocks(_ app: XCUIApplication, value: String) {
         let button = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(button.waitUntil(value: value, timeout: 30), "the button reads \"\(button.value as? String ?? "")\"")
-        button.tap()
+        button.tapAtRest()
     }
 
     // MARK: New York history, the map on Lancaster at zero
@@ -282,7 +282,7 @@ final class RegionUITests: XCTestCase {
                       "the button reads \"\(button.value as? String ?? "")\"")
         let rewind = app.buttons["map.rewind"]
         XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "no Rewind button with the five walk days")
-        rewind.tap()
+        rewind.tapAtRest()
         let day = app.descendants(matching: .any)["rewind.day"]
         XCTAssertTrue(day.waitUntilExists(timeout: 5), "the Rewind card did not open")
         // The card slides in (the slot's SwiftUI transition still runs under

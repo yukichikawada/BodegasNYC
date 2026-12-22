@@ -86,7 +86,7 @@ final class LocateMeUITests: XCTestCase {
         // MapKit shows the dot as soon as location is allowed, at the launch
         // camera, seconds before the delayed fix flies the camera: the
         // flight is the dot leaving the spot where it first showed.
-        locateMe.tap()
+        locateMe.tapAtRest()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         // A tap the moment the button exists can land before the alert takes
         // touches (the alert stayed up): retry until it is gone.

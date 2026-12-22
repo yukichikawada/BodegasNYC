@@ -139,6 +139,38 @@ extension XCUIElement {
         }
     }
 
+    /// Taps once the element is hittable and its frame has stayed the same from
+    /// one check to the next, `interval` apart; fails if that never happens.
+    /// For the map's floating buttons and its cards' buttons (#300). When a
+    /// card arrives (the add tip does so on its own, after launch) the card
+    /// slides in and the floating buttons climb above it, 0.25 s in SwiftUI,
+    /// which `-UITestNoAnimations` does not turn off. A tap on a button that
+    /// still overlaps the card's place does nothing, though the button exists
+    /// and reads hittable: 10 of 10 plain taps sent as the add tip arrived were
+    /// lost. XCUITest does not fail such a tap, so the test fails later, on
+    /// whatever the tap should have opened.
+    @MainActor
+    func tapAtRest(
+        timeout: TimeInterval = 10, interval: TimeInterval = 0.15,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        var last = CGRect.null
+        let settled = XCTContext.runActivity(
+            named: "Waiting \(timeout)s for \(description) to be hittable at rest"
+        ) { _ in
+            pollUntil(timeout: timeout, interval: interval) {
+                guard let frame = try? snapshot().frame else {
+                    last = .null
+                    return false
+                }
+                defer { last = frame }
+                return frame == last && isHittable
+            }
+        }
+        XCTAssertTrue(settled, "\(description) never came to rest where a tap reaches it", file: file, line: line)
+        tap()
+    }
+
     /// Polls `condition` on this element, in an activity named like
     /// XCUITest's own waits ("Waiting 5.0s for ... to ...") so the result
     /// bundle's timeline and `scripts/ui-test-profile.py` count it as a wait.

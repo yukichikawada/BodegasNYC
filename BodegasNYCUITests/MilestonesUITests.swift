@@ -34,7 +34,7 @@ final class MilestonesUITests: XCTestCase {
             },
             "the button never showed a count"
         )
-        button.tap()
+        button.tapAtRest()
         return app
     }
 

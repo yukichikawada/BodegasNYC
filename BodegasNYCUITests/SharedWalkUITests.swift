@@ -106,7 +106,7 @@ final class SharedWalkUITests: XCTestCase {
             yourBlocks.waitUntil(label: "Your Blocks", timeout: 10),
             "with history the button does not open Your Blocks: \"\(yourBlocks.label)\""
         )
-        yourBlocks.tap()
+        yourBlocks.tapAtRest()
         let row = app.descendants(matching: .any)["yourBlocks.row.0"]
         XCTAssertTrue(row.waitUntilExists(timeout: 10), "Your Blocks never opened")
         XCTAssertLessThan(Date().timeIntervalSince(launched), 12, "Your Blocks opened after the link landed")

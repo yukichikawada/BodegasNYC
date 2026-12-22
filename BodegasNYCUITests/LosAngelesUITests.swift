@@ -76,7 +76,7 @@ final class LosAngelesUITests: XCTestCase {
     /// large sizes (AX5 screenshots).
     @MainActor
     private func yourBlocksInLosAngeles(_ app: XCUIApplication) {
-        app.buttons[Self.streetsWalkedID].tap()
+        app.buttons[Self.streetsWalkedID].tapAtRest()
         let total = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.1"]
         XCTAssertTrue(total.waitUntil("to count", timeout: 20) { $0.label.contains(" driven.") }, total.label)
@@ -139,9 +139,9 @@ final class LosAngelesUITests: XCTestCase {
     private func rewindSaysWalksOnly(_ app: XCUIApplication) {
         let rewind = app.buttons["map.rewind"]
         XCTAssertTrue(rewind.waitUntilExists(timeout: 20), "no Rewind button")
-        rewind.tap()
+        rewind.tapAtRest()
         XCTAssertTrue(app.staticTexts["Walks only for now."].waitUntilExists(timeout: 5))
-        app.buttons["Close Rewind"].tap()
+        app.buttons["Close Rewind"].tapAtRest()
     }
 
     /// protects=DS3.7 and DS3.3: inside region 2's rectangle over the ocean, Your Blocks opens with "Blocks
@@ -159,7 +159,7 @@ final class LosAngelesUITests: XCTestCase {
             },
             "the button reads \"\(button.value as? String ?? "")\""
         )
-        button.tap()
+        button.tapAtRest()
         let line = app.staticTexts["yourBlocks.offStreet"]
         XCTAssertTrue(line.waitUntilExists(timeout: 20))
         XCTAssertEqual(line.label, "Blocks aren't counted here yet. Your history is still saved.")

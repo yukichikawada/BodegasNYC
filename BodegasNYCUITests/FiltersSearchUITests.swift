@@ -182,7 +182,7 @@ final class FiltersSearchUITests: XCTestCase {
         )
         let clearFilters = app.buttons["Clear Filters"]
         XCTAssertTrue(staysFalse(for: 1) { clearFilters.exists }, "the search-miss card offers Clear Filters")
-        clearSearch.tap()
+        clearSearch.tapAtRest()
 
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 5), "Clear Search did not bring the pin back")
         XCTAssertTrue(clearSearch.waitUntilGone(timeout: 5), "Clear Search left the card up")
@@ -204,7 +204,7 @@ final class FiltersSearchUITests: XCTestCase {
 
         let retry = app.buttons["Retry"].firstMatch
         XCTAssertTrue(retry.exists, "the load-failed card has no Retry")
-        retry.tap()
+        retry.tapAtRest()
         XCTAssertTrue(pin(app).waitUntilExists(timeout: 10), "Retry did not load the pin")
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Retry left the load-failed card up")
     }
@@ -228,7 +228,7 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitUntilGone(timeout: 5), "the row left the Filters sheet up")
         XCTAssertEqual(app.buttons["Filters"].firstMatch.value as? String, "None active", "the row kept the search")
         waitForHittable(pin(app), "the pin is not hittable after the row's flight")
-        pin(app).tap()
+        pin(app).tapAtRest()
 
         XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
         // `BodegaDetailMapPreview.accessibilityID`.
@@ -252,10 +252,10 @@ final class FiltersSearchUITests: XCTestCase {
         // The identifiers are MapKit's own (`ModeButton2D` / `ModeButton3D`, labels "2D mode" / "3D mode").
         let toTwoD = app.buttons["ModeButton2D"]
         XCTAssertTrue(toTwoD.waitUntilExists(timeout: 5), "no pitch toggle offering 2D after the pitched landing")
-        toTwoD.tap()
+        toTwoD.tapAtRest()
         XCTAssertTrue(app.buttons["ModeButton3D"].waitUntilExists(timeout: 5), "the pitch toggle did not level the map")
         waitForHittable(pin(app), "the levelled pin is not hittable")
-        pin(app).tap()
+        pin(app).tapAtRest()
         XCTAssertTrue(
             app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10),
             "the spotlit pin did not open its detail after levelling"
