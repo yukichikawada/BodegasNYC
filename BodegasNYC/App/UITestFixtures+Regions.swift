@@ -34,7 +34,7 @@ nonisolated extension UITestFixtures {
 
     /// Either region argument asks for the in-memory store.
     static var seedsRegionStore: Bool {
-        seedsLancasterWalk || seedsLosAngeles || seedsBayArea || seedsBayAreaWalk
+        seedsMilestones || seedsLancasterWalk || seedsLosAngeles || seedsBayArea || seedsBayAreaWalk
             || (isEnabled && CommandLine.arguments.contains(emptyWalksArgument))
     }
 

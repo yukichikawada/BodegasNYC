@@ -108,6 +108,7 @@ final class StreetsWalkedViewModel {
     var regionDrivenHistories: [Int: WalkedHistory] = [:]
     var walksHistoryFailed = false
     var isYourWalksOpen = false
+    var milestoneRecord = MilestoneRecordState() // Your Blocks' Milestones (#280, `+Milestones.swift`)
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
     var recapOffer = RecapOfferState() // month-end card (#221 PR 3, `+RecapOffer.swift`)
     /// Walk history files (#180, `StreetsWalkedViewModel+WalkHistoryFile.swift`):
@@ -273,6 +274,7 @@ final class StreetsWalkedViewModel {
             regionCounts[first, default: RegionCount()].failIfUncounted()
         }
         hasHistory = storedPointCount() > 0
+        await milestonesDidClear()
         await historyDidClear() // closes Rewind (#220 eng E3)
         if hasHistory { scheduleRefresh() }
     }
@@ -356,12 +358,14 @@ final class StreetsWalkedViewModel {
             if matcher.generation == generation { outcomes = await matcher.catchUp(showing: shown) }
         }
         await collectAreaMasks()
+        let milestones = await milestonesAfterPass()
         // A Clear History that landed meanwhile owns the state now.
         guard matcher.generation == generation else {
             regionCounts[shown]?.passDropped()
             return
         }
         for (id, outcome) in outcomes { land(outcome, on: id) }
+        if let milestones { milestoneRecord.snapshot = milestones }
         if outcomes[shown] == nil { regionCounts[shown]?.passDropped() }
         // The region changed during the pass and its count is not in it.
         if outcomes[region.id] == nil { refreshQueued = true }

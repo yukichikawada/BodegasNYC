@@ -258,8 +258,9 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
   detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
-  and its per-day bars, Rewind's ruler dots and its selected day's new-block line, and nothing else
-  (#154, superseding #108 D1; widened by #170 D2, #188 and #220): the
+  and its per-day bars, Rewind's ruler dots and its selected day's new-block line, the Milestones
+  record's tier dots, and nothing else
+  (#154, superseding #108 D1; widened by #170 D2, #188, #220 and #280): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
   In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
   (#251 DS1): the trail, the calendar's dots, Rewind's ruler and new-block line, the Progress line and
@@ -812,7 +813,8 @@ owner decision 2026-11-30, shared with the floating button): 0 walked "0%"; a no
 0.1% "<0.1%"; under 10% one decimal rounded down ("3.2%"); from 10% a whole number rounded down
 ("10%"); computed in integers and printed with a fixed ".". Rows stack at accessibility sizes and otherwise use
 `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display register, no cyan (the sheet
-is numbers, not the overlay). A status section comes last, below the counts (and the Motion row,
+is numbers, not the overlay), with one exception: the tier dots of the Milestones section and its list
+(#280 DS4, below). A status section comes last, below the counts (and the Motion row,
 when it shows) and in every count state, failures included (#213 PR 3; first until the owner moved it
 the same day, since the counts are what the sheet is opened for): one `.body` `.primary` line, "Recording is on.", "Recording is
 off. Your blocks stay." or "Recording is paused. Your blocks stay.", with a plain tint action row
@@ -831,6 +833,31 @@ while paused).
 Someone already recording whose Motion & Fitness was never asked gets an Allow Motion Access row;
 after a denial it is Open Settings. VoiceOver: each row is one element, "Manhattan, 412 of 9,300
 blocks, 4.4 percent."; "<0.1%" reads "less than 0.1 percent", "—" reads "counting".
+
+**Milestones record** (`MilestonesContent`, `MilestoneRowView`, `MilestonesList`, #280 PR 2, DS1, DS4, DS7
+to DS9, DS11 to DS13): a "Milestones" section in Your Blocks, after every region's areas and freeways and
+before the Motion row and status, and the full list its last row, See All, pushes in the same sheet (same
+ground and detents, Back and Done). The section holds the three latest earned, newest first, each
+titled as an event ("Reached ten percent of Manhattan."), then up to three others under way, nearest
+their next tier first; one row per place, so a place's newer tier replaces its older one. At most one of
+the latest is a first, the newest, so a day of firsts leaves the other slots to tiers (or empty); it stands
+for the place it names, which is then not under next, and gives way when that place has a tier. The list has
+one section per region in Your Blocks' order (total, areas, "Blocks walked" or "Miles walked", then
+freeways started or finished, by number) and Firsts last, newest first. Row: the name in `.body`; its
+tiers as the trail's dots, 9pt at every text size, 8pt apart, in the region's walked colour (Increase
+Contrast by the asset's slots), a filled dot earned and a 1.5pt ring not, so shape carries it and not
+tint; then "3.2% now · 5% next" in `.subheadline` `textMuted` with the latest tier's date trailing ("Oct 30,
+2026"; "October 2026" when no day is known), monospaced digits. A first has no dots and its date on the title's
+line. A freeway has no dots: its state is text, "48% of main lanes · 95% each way next", then "Earned · 97% of
+main lanes"; the words say what the percent is of, because the Freeways row above counts the whole length
+(#280 D6). A freeway with no direction data says "95% next". The number is always the one now, so
+a count that dropped reads as it is beside the tiers kept. A line with a date stacks when it does not fit and at the
+accessibility sizes. States: a first count shows "—" (as each number does if the ledger already has rows);
+nothing earned is "Nothing yet. One percent of Manhattan is 93 blocks." in `.primary` over the nearest three,
+and heads the list over every place at no tiers; a region with no count shows its earned rows without a
+number; when the counts fail the section hides with them. Showing either surface marks nothing seen.
+VoiceOver: each row is one element, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next, October 30,
+2026."; Back returns focus to See All.
 
 **Your Walks sheet** (`YourWalksSheet`, `WalkCalendarView`, `WalkDayView`, `WalkProgressChart`, #170
 PR 1 and PR 2, DS1 to DS8): opened in one tap by the top bar's Your Walks button, `calendar`,
@@ -1417,3 +1444,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-06 | #251 PR D texts driving makes untrue (design DS2, DS3.8; spec PR D): in Los Angeles County the recorder card says "Your Streets needs location set to Always.", Import "Your Streets isn't available right now." and walks and drives from its menu hint to its last line, the calendar's footer "Miles count walking and driving on streets and freeways", its estimates "Rides may count as walks.", the failure lines "Your history is still saved.", the loading line "Finding walks and drives…", the day map "Map of this day.", and the calendar and Export hints walks and drives; the outside-every-region line, "This isn't a walk history file." and the walks-only surfaces keep their words; the purpose strings become one text true for both regions (Always "Fills in the streets you walk, and in some places drive, ...", full accuracy "Blocks only count with full accuracy location.", Motion "Tells walks, drives and bike rides apart, ..."); from 1.4.0 the privacy policy describes drives, freeways, Your Streets, the 15 m / 45 m spacing and Motion's three answers (held on `release-1-4-0-privacy-policy`, merged on release day; until then only two corrections true for 1.3.0 land: the export exception and Clear History under Settings); the stripes keep MapKit's drawn dashes, about four to five times the line's width, not the review's twice | Design review DS2 and DS3.8: change only what driving makes untrue, New York by no character; a purpose string is one per app, so it is written for both. Owner, 2026-12-06: the Los Angeles copy table and the three purpose strings taken as written, the stripes kept as built, the policy held for the 1.4.0 release |
 | 2026-12-06 | #252 PR B the Bay Area as region 3 (design DS1 to DS3, DS1.1 to DS1.4, DS2.1, DS2.2, DS3.1; eng E3): the Bay Area's palette is Iron and Gold, after San Francisco City FC: walks in a new `walkedIron` asset (#1F2933 / #E3E7EC; Increase Contrast #000000 / #FFFFFF, no track), drives in the existing `driven` gold, a block walked and driven as stripes (the gold line with iron over it in dashes), a Bay Area walk drawn in #E3E7EC on the always-dark pictures; the region is "The Bay" (its total row, the share form's place, Clear History's list), the map button BAY, SF or CV; Your Blocks lists the total and two city rows, San Francisco then Castro Valley; freeways are bare numbers ("280", "101", "880"); the empty state "Walk or drive somewhere. Hella blocks to go."; the freeways footer stays "Each direction counts." (DS2.1); every other string is Los Angeles's | The owner asked for the club as the inspiration and picked Iron and Gold from a board of club palettes; gold means driven in every region, so only the walked colour is the Bay Area's own. Iron sits near the map's ink, so the walked mark's form carries it on the map and the real-tile captures beside street names go to the owner |
 | 2026-12-06 | #252 PR B palette amended (owner, after real-tile captures on a board): the Bay Area's walked asset becomes `walkedBay`, Los Angeles's Pacific blue in light (#1D4ED8, Increase Contrast #1E3A8A) and pale iron at night (#E3E7EC, Increase Contrast #FFFFFF); driven stays the `driven` gold, the stripes keep their form, the always-dark pictures keep #E3E7EC | The owner saw iron on real light tiles, where the solid walked line at far zoom read like a map road with the street's lettering on it, and chose the Pacific blue for light mode; pale iron tested well on real dark tiles and stays |
+| 2026-12-21 | #280 PR 2 the Milestones record (design DS1, DS4, DS7 to DS9, DS11 to DS13; owner D5, D6): Your Blocks gains a Milestones section after the counts, three latest earned and three nearest next, and See All pushes a list by region; a place's tiers are 9pt dots in its region's walked colour, filled when earned and rings when not, always beside the number now; a freeway's percent says "of main lanes" | The owner chose breadcrumb tiers, and a summary with its own list so the record never buries the block counts the sheet exists for; amends Your Blocks' "no progress bars, no cyan" for these dots only |

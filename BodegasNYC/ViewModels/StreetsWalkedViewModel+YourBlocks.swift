@@ -49,7 +49,10 @@ extension StreetsWalkedViewModel {
     func yourBlocksDidOpen() {
         refreshMotionAuthorization()
         scheduleRefresh(evenWithoutHistory: true)
+        yourBlocksOpenedForMilestones()
     }
+
+    func yourBlocksDidClose() { milestoneRecord.isOpen = false }
 
     /// What the Your Blocks sheet shows (design D7, D8, D6): the active
     /// region first, then every other region with walked blocks in catalog

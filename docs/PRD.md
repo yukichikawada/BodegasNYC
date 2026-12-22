@@ -32,7 +32,7 @@ This project has a second, equally real goal: it's a portfolio piece. It needs t
 - No monetization (ads, subscriptions, sponsored listings).
 - iOS only — no Android, no web app.
 - No city-selection UI. (The "NYC only, no multi-region data model" non-goal was reversed by #249: Streets Walked now counts blocks per region; see 5.1.)
-- No real-time chat, gamification, or contributor leaderboards (see [Reach Goals](#6-out-of-scope--reach-goals)).
+- No real-time chat, streaks, points, or leaderboards (see [Reach Goals](#6-out-of-scope--reach-goals)). Milestones are the one exception to the original "no gamification" (#280): a private, on-device record of what you have walked and driven.
 
 ## 3. Target Users
 
@@ -104,7 +104,7 @@ Full backlog with effort/dependency notes lives in [`REACH_GOALS.md`](./REACH_GO
 
 - **Ephemeral per-bodega chat rooms** — a live chat tied to each bodega, messages expire (TTL) and are never persisted to storage, sidestepping moderation/retention concerns by design. Sketched at a concept level only; not built or fully speced for MVP.
 - **Additional POI categories** — food carts/trucks, park chess players, street/park performers (e.g. Washington Square jazz), dog parks. Framed as a future generalized "POI type" abstraction the bodega data model could grow into, not a v1 concern.
-- **Gamification** — contributor badges, leaderboards, streaks.
+- **Gamification beyond milestones** — contributor badges, points, leaderboards, streaks. Milestones for streets walked and driven are in scope since #280.
 - **Manual moderation dashboard** — only becomes necessary if community flagging proves insufficient at scale.
 
 ## 7. Technical Architecture (Directional)

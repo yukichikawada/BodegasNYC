@@ -12,7 +12,9 @@ import UIKit
 /// (`.subheadline` `textMuted`) with the percent trailing, monospaced
 /// digits; it stacks at the accessibility sizes and otherwise uses
 /// `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display
-/// register. Opaque (`systemGroupedBackground`) at both detents, since the
+/// register; the Milestones section (#280, `+Milestones.swift`) after the
+/// counts has the only colour, its tiers' dots, and pushes the full list.
+/// Opaque (`systemGroupedBackground`) at both detents, since the
 /// counts are `textMuted`.
 ///
 /// States (D8), failure > counting > zero: the street data failing, or a
@@ -37,12 +39,17 @@ struct YourBlocksSheet: View {
     @Environment(\.openURL) private var openURL
     /// "Counting your blocks…" waits 0.5s, so a quick count never flashes it.
     @State private var showsCountingStatus = false
+    @State private var path: [Page] = []
+    /// Coming back from the full list returns VoiceOver to the row that
+    /// opened it (#280 design DS11).
+    @AccessibilityFocusState var isSeeAllFocused: Bool
 
     static let countingStatusDelay: Duration = .milliseconds(500)
 
     var body: some View {
         let content = viewModel.yourBlocks
-        NavigationStack {
+        let milestones = viewModel.milestones
+        NavigationStack(path: $path) {
             List {
                 if content.isOutside {
                     // Design DS3: in the failure line's place, no symbol, no action.
@@ -66,6 +73,7 @@ struct YourBlocksSheet: View {
                 ForEach(content.regions) { section in
                     regionSections(section, content: content, isLast: section.id == content.regions.last?.id)
                 }
+                milestonesSection(milestones)
                 motionSection(content.motionRow, drivesNote: content.showsDrivesNeedMotion)
                 statusSection(content.status)
             }
@@ -76,6 +84,9 @@ struct YourBlocksSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(AppCopy.doneAction.copy.text) { dismiss() }
                 }
+            }
+            .navigationDestination(for: Page.self) { _ in
+                MilestonesList(viewModel: viewModel) { dismiss() }
             }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
@@ -92,6 +103,12 @@ struct YourBlocksSheet: View {
             if !Task.isCancelled { showsCountingStatus = true }
         }
         .onAppear { viewModel.yourBlocksDidOpen() }
+        .onDisappear { viewModel.yourBlocksDidClose() }
+        .onChange(of: path) { _, new in if new.isEmpty { isSeeAllFocused = true } }
+        .onChange(of: milestones.state) { _, state in
+            // The counts failed under the open list: it hides with them.
+            if state == .hidden || state == .loading { path = [] }
+        }
     }
 
     /// The one line that replaces both sections when counts can't show.

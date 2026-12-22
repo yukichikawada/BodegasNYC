@@ -88,6 +88,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func streetsWalkedViewModel(locationPermissionClient: LocationPermissionClient) -> StreetsWalkedViewModel? {
         if let streetsWalkedViewModel { return streetsWalkedViewModel }
         guard let streetsWalkedContainer, let walkRecorder else { return nil }
+        let milestones = MilestoneEngine.live(besideStoreOf: streetsWalkedContainer, telemetry: telemetry)
+        #if DEBUG
+        UITestFixtures.seedMilestones(at: milestones.ledger.url)
+        #endif
         let viewModel = StreetsWalkedViewModel(
             locationPermissionClient: locationPermissionClient,
             modelContainer: streetsWalkedContainer,
@@ -95,7 +99,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             motion: Self.makeMotionProvider(),
             telemetry: telemetry,
             historyTransfer: walkHistoryTransfer,
-            milestones: .live(besideStoreOf: streetsWalkedContainer, telemetry: telemetry)
+            milestones: milestones
         )
         streetsWalkedViewModel = viewModel
         return viewModel

@@ -42,7 +42,8 @@ final class SettingsMenuUITests: XCTestCase {
 
     /// The status section is the sheet's last, below the `.medium` detent's
     /// fold, and a `List` builds its rows lazily: wait for the sheet, then tap
-    /// its grabber to raise it to `.large`, where the whole sheet fits. Not
+    /// its grabber to raise it to `.large`, and scroll past the Milestones
+    /// section (#280 PR 2), with which the sheet no longer fits. Not a first
     /// `swipeUp()` (#227): Xcode 27.2 synthesizes it as press, hold, a 57 pt
     /// drag and hold, so it ends with no velocity and the sheet settles back
     /// at `.medium` with the line never built.
@@ -54,6 +55,7 @@ final class SettingsMenuUITests: XCTestCase {
         guard grabber.exists, grabber.value as? String == "Half screen" else { return }
         grabber.tap()
         _ = grabber.waitUntil("to leave Half screen", timeout: 5) { $0.exists && $0.value as? String != "Half screen" }
+        _ = scrollSheet(app, to: status)
     }
 
     @MainActor
