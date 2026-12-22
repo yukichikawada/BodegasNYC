@@ -32,7 +32,9 @@ nonisolated extension AppCopy {
         case saving
         case savingAnnouncement
         case countingAnnouncement
-        /// DS4.
+        /// #306: leaves the sheet while the count goes on, in place of Done.
+        case closeAction
+        /// DS4; from the save on, above the count's spinner too (#306).
         case done
         case showYourWalks
         case recordingOff
@@ -77,6 +79,7 @@ nonisolated extension AppCopy {
             case .saving: CopyString(kind: .value, text: "Adding your walks")
             case .savingAnnouncement: CopyString(kind: .body, text: "Adding your walks.")
             case .countingAnnouncement: CopyString(kind: .body, text: "Counting your blocks.")
+            case .closeAction: CopyString(kind: .label, text: "Close")
             case .done: CopyString(kind: .body, text: "Your walks are in.")
             case .showYourWalks: CopyString(kind: .label, text: "Show Your Walks")
             case .recordingOff: CopyString(kind: .body, text: "Recording is off on this phone.")
