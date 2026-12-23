@@ -5,7 +5,7 @@ import SwiftUI
 // Locate Me at the bottom-trailing corner and the Streets Walked button
 // above it, placed by `MapFloatingButtonsLayout` (design DS8), hidden with
 // their hit targets and accessibility elements during placement and the
-// whole first-add sequence.
+// whole first-add sequence, and when a tall card leaves no room (#299).
 extension MapScreenView {
     nonisolated static let mapSpace = "browseMap"
 
@@ -28,6 +28,12 @@ extension MapScreenView {
             dropState: addCompletion?.dropState ?? .none,
             hasFirstAddCard: addCompletion?.firstAddCard != nil
         )
+    }
+
+    /// The whole rail is out: the above, or no room even for Locate Me, the
+    /// last to go (#299).
+    var hidesFloatingRail: Bool {
+        hidesFloatingButtons || !floatingPlacement.showsLocateMe
     }
 
     var floatingPlacement: MapFloatingButtonsLayout.Placement {
@@ -56,7 +62,7 @@ extension MapScreenView {
 
     func floatingButtonsLayer(_ proxy: MapProxy) -> some View {
         let placement = floatingPlacement
-        let hidden = hidesFloatingButtons
+        let hidden = hidesFloatingRail
         return ZStack(alignment: .bottomTrailing) {
             // Measures the map's safe area for the corner rule: this layer
             // already sits inside it, so its size is the safe size (taking
@@ -129,7 +135,7 @@ extension MapScreenView {
     /// The pin-label placer's obstacle: the rail as measured, none while it
     /// is hidden.
     var floatingRailObstacle: CGRect? {
-        hidesFloatingButtons ? nil : floatingRailFrame
+        hidesFloatingRail ? nil : floatingRailFrame
     }
 
     func streetsButtonTapped(_ tap: StreetsWalkedButtonFace.Tap) {
