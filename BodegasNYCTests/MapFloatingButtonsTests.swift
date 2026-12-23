@@ -433,4 +433,41 @@ struct MapFloatingButtonsTests {
         #expect(!MapScreenView.showsCompass(heading: 359.8))
         #expect(MapScreenView.showsCompass(heading: 34))
     }
+
+    /// protects=#299: Locate Me hides when it cannot sit 12 pt above the card and stay under the top bar (the safe
+    /// area's top) and 12 pt under MapKit's controls, shows from exactly that room, is the last button to go, and
+    /// comes back without the card; fails_when=a card as tall as its room leaves the button under the toolbar (the
+    /// iPhone SE at the largest text size), it hides with room to spare, for a card beside it, or before the map is
+    /// measured; no_claim=the measured slot height and the rendered rail (`BottomCardUITests`, live QA).
+    @Test func locateMeIsTheLastToHideForRoom() {
+        func place(_ size: CGSize, slot: CGFloat?, controls: CGFloat = 0) -> Layout.Placement {
+            Layout.place(size: size, slotHeight: slot, attributionClearance: 24, controlsBottom: controls,
+                         offersRewind: true)
+        }
+        // iPhone SE (3rd generation) portrait, iOS 27.2: the safe area is 593 pt and the paused card fills it.
+        let phone = CGSize(width: 375, height: 593)
+        let crowded = place(phone, slot: 593)
+        #expect(!crowded.showsLocateMe && !crowded.showsStreetsWalked && !crowded.showsRewind)
+        #expect(place(phone, slot: nil).showsLocateMe, "it did not come back with the card gone")
+        // The gap and the button need 12 + 52 pt above the slot, and 12 pt more under a control.
+        #expect(place(phone, slot: 593 - 64).showsLocateMe)
+        #expect(!place(phone, slot: 593 - 63).showsLocateMe)
+        #expect(place(phone, slot: 593 - 64 - 72, controls: 60).showsLocateMe)
+        #expect(!place(phone, slot: 593 - 64 - 71, controls: 60).showsLocateMe)
+        // At every card height the shown rail is clear of the card and the top, and never without Locate Me.
+        for controls in [CGFloat(0), 60, 114] {
+            for slot in stride(from: CGFloat(32), through: 620, by: 1) {
+                let placement = place(phone, slot: slot, controls: controls)
+                if placement.showsLocateMe {
+                    #expect(placement.bottomInset >= slot + Layout.cardGap)
+                    #expect(phone.height - placement.bottomInset - Layout.buttonSide >= controls)
+                } else {
+                    #expect(!placement.showsStreetsWalked && !placement.showsRewind)
+                }
+            }
+        }
+        // A tall card beside the rail does not hide it (iPhone 17 Pro landscape), and nor does an unmeasured map.
+        #expect(place(CGSize(width: 750, height: 303), slot: 303, controls: 114).showsLocateMe)
+        #expect(place(.zero, slot: nil).showsLocateMe)
+    }
 }

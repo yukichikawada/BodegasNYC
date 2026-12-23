@@ -11,9 +11,11 @@ import CoreGraphics
 /// otherwise it rises to 12 pt above the card. The Streets Walked button
 /// hides when less than 44 pt would remain between it and MapKit's
 /// top-trailing controls as they show now (none, the compass, the pitch
-/// toggle, or both); Locate Me never hides for room. Rewind (#220), when
-/// offered, sits above Streets Walked and hides first: it shows only when
-/// the three-button stack leaves the same 44 pt.
+/// toggle, or both). Rewind (#220), when offered, sits above Streets Walked
+/// and hides first: it shows only when the three-button stack leaves the
+/// same 44 pt. Locate Me is the last to go (#299): it hides only when it
+/// cannot sit above the card and still clear the top bar and those controls,
+/// so no button is ever over the card or under the toolbar.
 nonisolated enum MapFloatingButtonsLayout {
     /// Both buttons are 52 pt tall (design DS1).
     static let buttonSide: CGFloat = 52
@@ -47,6 +49,9 @@ nonisolated enum MapFloatingButtonsLayout {
     struct Placement: Equatable, Sendable {
         /// From the safe area's bottom edge to the rail's bottom edge.
         var bottomInset: CGFloat
+        /// False only with no room at all, and then the others are false too
+        /// (#299).
+        var showsLocateMe = true
         var showsStreetsWalked: Bool
         /// Rewind's button (#220 spec rule 2); false whenever it is not offered.
         var showsRewind = false
@@ -69,13 +74,23 @@ nonisolated enum MapFloatingButtonsLayout {
         if let slotHeight, cardCoversColumn(width: size.width) {
             bottom = max(baseline, slotHeight + cardGap)
         }
-        let topOfStack = size.height - bottom - buttonSide - spacing - buttonSide
+        let topOfLocateMe = size.height - bottom - buttonSide
+        let topOfStack = topOfLocateMe - spacing - buttonSide
         let topOfThree = topOfStack - spacing - buttonSide
         return Placement(
             bottomInset: bottom,
+            // Shown until the map is measured, so it does not fade in at launch.
+            showsLocateMe: size.height <= 0 || topOfLocateMe >= highestTop(controlsBottom: controlsBottom),
             showsStreetsWalked: topOfStack - controlsBottom >= minimumRoomUnderControls,
             showsRewind: offersRewind && topOfThree - controlsBottom >= minimumRoomUnderControls
         )
+    }
+
+    /// The highest Locate Me's top edge may be, from the safe area's top,
+    /// which is the top bar's bottom edge and already 10 pt under its glass
+    /// (iPhone SE, iOS 27.2, 2026-12-23); MapKit's controls get the rail's gap.
+    static func highestTop(controlsBottom: CGFloat) -> CGFloat {
+        controlsBottom > 0 ? controlsBottom + spacing : 0
     }
 
     /// Whether a centred card reaches into the rail's column (with the 12 pt
