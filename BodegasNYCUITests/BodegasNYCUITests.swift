@@ -303,8 +303,9 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(map.waitUntilExists(timeout: 10), "the day never showed its map")
         XCTAssertTrue((map.value as? String)?.hasPrefix("1 block, 1 new, ") == true, "the map's value is \(String(describing: map.value))")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(yesterday.waitUntilExists(timeout: 5), "back did not return to the calendar")
+        // Yesterday's walk day under `pinnedNow`, as the day's title writes it.
+        tapBack(app, from: "Nov 25, 2026", to: yesterday)
+        XCTAssertFalse(map.exists, "back left the day's map up")
         app.buttons["Done"].tap()
         XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
@@ -698,9 +699,8 @@ final class BodegasNYCUITests: XCTestCase {
         // (clear) prompt keeps the placeholder for VoiceOver (QA round 1).
         XCTAssertEqual(firstCaption.placeholderValue, "What's in the shot?")
 
-        app.cells.element(boundBy: 2).swipeLeft()
         let remove = app.buttons["Remove"]
-        XCTAssertTrue(remove.waitUntilExists(timeout: 5), "swipe did not reveal Remove")
+        swipeLeft(app, app.cells.element(boundBy: 2), toReveal: remove)
         remove.tap()
         XCTAssertTrue(thirdCaption.waitUntilGone(timeout: 5), "third row was not removed")
 

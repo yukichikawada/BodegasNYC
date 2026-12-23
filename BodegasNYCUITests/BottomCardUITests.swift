@@ -136,7 +136,7 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(pin.waitUntilExists(timeout: 30), "the fixture pin never appeared")
         pin.tap()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.waitUntilExists(timeout: 10), "the detail did not open")
-        app.navigationBars.buttons.firstMatch.tap()
+        tapBack(app, from: "Fixture Deli", to: app.buttons["Filters"].firstMatch)
         let add = app.buttons["Add a Bodega"].firstMatch
         XCTAssertTrue(add.waitUntilExists(timeout: 10), "no add tip after a detail was opened")
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")

@@ -145,9 +145,8 @@ final class MilestoneMomentUITests: XCTestCase {
         let app = launch("small", ["-UITestLocationAlways"])
         XCTAssertTrue(app.buttons["See It"].waitUntilExists(timeout: 60), "no card")
         app.buttons["See It"].tapAtRest()
-        let list = app.navigationBars["Milestones"]
-        XCTAssertTrue(list.waitUntilExists(timeout: 5), "the list did not open")
-        list.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
+        tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
         let start = app.buttons["Start Recording"].firstMatch
         XCTAssertTrue(scrollSheet(app, to: start), "no Start Recording")
         start.tap()

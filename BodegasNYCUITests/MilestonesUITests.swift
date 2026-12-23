@@ -82,8 +82,8 @@ final class MilestonesUITests: XCTestCase {
         let firstWalk = element(app, "milestones.row.first.walked")
         XCTAssertTrue(scrollSheet(app, to: firstWalk), "the first walk is not listed")
         XCTAssertEqual(firstWalk.label, "First block walked, September 2, 2026.")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(seeAll.waitUntilHittable(timeout: 5), "Back did not return to the section")
+        tapBack(app, from: "Milestones", to: seeAll)
+        XCTAssertFalse(firstWalk.exists, "Back left the list up")
     }
 
     /// protects=DS9's empty state on both surfaces: nothing earned reads "Nothing yet. One percent of

@@ -124,8 +124,8 @@ final class LosAngelesUITests: XCTestCase {
         let line = app.staticTexts.matching(identifier: "walkDay.modeLine").firstMatch
         XCTAssertTrue(line.waitUntilExists(timeout: 10), "the driven day has no line")
         XCTAssertTrue(line.label.contains("driven, ") && line.label.hasSuffix("miles"), line.label)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(driveDay.waitUntilExists(timeout: 5))
+        tapBack(app, from: "Nov 24, 2026", to: driveDay)
+        XCTAssertFalse(line.exists, "Back left the driven day up")
         app.buttons["Progress"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["yourWalks.progress.blocksWalked"].waitUntilExists(timeout: 10))
         XCTAssertTrue(scroll(app, to: app.staticTexts["yourWalks.bars.blocksWalked"]))
