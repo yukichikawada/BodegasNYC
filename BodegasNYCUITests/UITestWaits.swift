@@ -74,6 +74,59 @@ func rotate(_ app: XCUIApplication, to orientation: UIDeviceOrientation, timeout
     }
 }
 
+/// Taps Back on the pushed screen whose navigation bar is titled `title`, then checks that its bar is gone and
+/// that `previous`, something on the screen it returns to, is there where a tap reaches it.
+///
+/// Never `app.navigationBars.buttons.element(boundBy: 0)` (#305): under a sheet that is the map's covered Filters
+/// button. XCUITest finds no hit point for it, does not fail, and taps its centre, (38, 84) on an iPhone 17 Pro.
+/// That is inside the sheet's Back button there, so those taps worked, but only while the two overlap.
+@MainActor
+func tapBack(
+    _ app: XCUIApplication, from title: String, to previous: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+) {
+    let bar = app.navigationBars[title]
+    let back = bar.buttons["BackButton"]
+    XCTAssertTrue(back.waitUntilExists(timeout: 5), "\"\(title)\" has no Back button", file: file, line: line)
+    back.tapAtRest(file: file, line: line)
+    XCTAssertTrue(bar.waitUntilGone(timeout: 5), "Back left \"\(title)\" up", file: file, line: line)
+    XCTAssertTrue(
+        previous.waitUntilHittable(timeout: 5), "Back from \"\(title)\" did not return to \(previous)",
+        file: file, line: line
+    )
+}
+
+/// Swipes `row` left and waits for its swipe action. If the action never shows, the failure says what the row was
+/// before and after, and attaches the screen and the element tree. The one failure seen (#305, 2026-12-22) left
+/// nothing to tell a swipe that did nothing from an action that opened and closed. Its cause is unknown: the rows
+/// do not move by then, and the swipe is a 200 pt drag where a held 30 pt one already opens the action. No retry
+/// here, so a real fault still fails.
+@MainActor
+func swipeLeft(
+    _ app: XCUIApplication, _ row: XCUIElement, toReveal action: XCUIElement,
+    file: StaticString = #filePath, line: UInt = #line
+) {
+    // One query only: a slower check here would change the timing it is meant to describe.
+    let before = row.frame
+    row.swipeLeft()
+    guard !action.waitUntilExists(timeout: 5) else { return }
+    let after = row.exists ? "\(row.frame), hittable \(row.isHittable)" : "missing"
+    XCTContext.runActivity(named: "The swipe revealed nothing") { activity in
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let tree = XCTAttachment(string: app.debugDescription)
+        for (attachment, name) in [(screen, "swipe-screen"), (tree, "swipe-element-tree")] {
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+        }
+    }
+    XCTFail(
+        "swipe did not reveal \(action). Row before: \(before). After: \(after). "
+            + "Cells: \(app.cells.count), keyboard up: \(app.keyboards.count > 0), alert up: \(app.alerts.count > 0)",
+        file: file, line: line
+    )
+}
+
 extension XCUIElement {
     /// As `waitForExistence(timeout:)`, without its first second's sleep.
     @MainActor
