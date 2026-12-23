@@ -84,11 +84,16 @@ final class BottomCardUITests: XCTestCase {
     /// y 124 to 176), or stays away; no_claim=the iPhone SE, where the card alone leaves no room (unit test, live QA).
     @MainActor
     func testLocateMeGivesWayToATallCardUnderTheMapsOwnControls() throws {
+        // `BodegasNYCUITestsLaunchTests` leaves the device in landscape, where the card sits beside the rail. Set
+        // before the launch too: a map turned to portrait shows about twice the height, so the span is small enough
+        // for the 3D toggle (840 m) either way.
+        XCUIDevice.shared.orientation = .portrait
         let app = launch(recording: true, [
-            "-UITestLocationWhenInUse", "-UITestMapCenter", "40.7128,-74.0060", "-UITestMapSpan", "0.003"
+            "-UITestLocationWhenInUse", "-UITestMapCenter", "40.7128,-74.0060", "-UITestMapSpan", "0.0012"
         ])
         let title = app.staticTexts["Recording paused."]
         XCTAssertTrue(title.waitUntilExists(timeout: 30), "the paused card never showed")
+        XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
         XCTAssertTrue(app.buttons["ModeButton3D"].waitUntilExists(timeout: 15), "no 3D toggle at block zoom")
         let locateMe = app.buttons["map.locateMe"]
         XCTAssertTrue(locateMe.waitUntilGone(timeout: 5), "Locate Me \(locateMe.frame) has no room but is up")

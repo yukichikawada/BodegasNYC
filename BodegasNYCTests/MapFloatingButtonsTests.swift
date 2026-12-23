@@ -460,7 +460,8 @@ struct MapFloatingButtonsTests {
                 let placement = place(phone, slot: slot, controls: controls)
                 if placement.showsLocateMe {
                     #expect(placement.bottomInset >= slot + Layout.cardGap)
-                    #expect(phone.height - placement.bottomInset - Layout.buttonSide >= controls)
+                    let top = phone.height - placement.bottomInset - Layout.buttonSide
+                    #expect(top >= Layout.highestTop(controlsBottom: controls))
                 } else {
                     #expect(!placement.showsStreetsWalked && !placement.showsRewind)
                 }
