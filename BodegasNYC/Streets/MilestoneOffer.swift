@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the map's milestone card says (#280 PR 3, design DS6): one new
-/// milestone, several folded into one card, or, once, the ones earned before
+/// What the map's milestone medal stands for (#280 PR 3 design DS6, #307): one
+/// new milestone, several under one label, or, once, the ones earned before
 /// Milestones first ran (owner D1).
 nonisolated struct MilestoneOffer: Hashable, Sendable {
     nonisolated enum Kind: Hashable, Sendable {
@@ -12,13 +12,13 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     }
 
     let kind: Kind
-    /// What tapping or closing the card marks seen.
+    /// What a tap or a flick marks seen.
     let ids: Set<String>
 
     /// `nil` when the ledger has nothing left to say. The reveal comes
     /// first: it is what introduces the feature, and the new ones wait for a
-    /// later open. With `limitedTo`, only those are offered: a card already
-    /// up never takes on more.
+    /// later open. With `limitedTo`, only those are offered: a medal
+    /// already up never takes on more.
     init?(_ snapshot: MilestoneSnapshot, limitedTo ids: Set<String>? = nil) {
         if ids == nil, snapshot.reveal == .pending, !snapshot.earned.isEmpty {
             kind = .reveal(snapshot.earned.count)
@@ -51,8 +51,16 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
         if case .one(_, let detail) = kind { detail } else { nil }
     }
 
-    var action: AppCopy.MilestoneMoment {
-        if case .one = kind { .seeIt } else { .seeThem }
+    /// What a tap opens (#307): the milestone screen for one big milestone;
+    /// the Milestones list otherwise, at a small one's row.
+    nonisolated enum Destination: Hashable, Sendable {
+        case screen(EarnedMilestone)
+        case list(row: String?)
+    }
+
+    var opens: Destination {
+        guard case .one(let earned, _) = kind else { return .list(row: nil) }
+        return earned.milestone.size == .big ? .screen(earned) : .list(row: MilestoneLadder(earned.milestone)?.id)
     }
 }
 
@@ -80,7 +88,7 @@ nonisolated struct MilestoneMoment: Identifiable, Sendable, Equatable {
     var id: String { earned.id }
     var milestone: Milestone { earned.milestone }
 
-    /// `nil` for a small milestone, which has a card and a row only.
+    /// `nil` for a small milestone, which has a map medal and a row only.
     init?(
         _ earned: EarnedMilestone, in snapshot: MilestoneSnapshot, catalog: RegionCatalog = .shipped,
         now: Date = AppClock.now()
@@ -117,12 +125,17 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
     let top: String
     let number: String
     let bottom: String
+    /// Struck in place of the number, on a first's map medal only (#307 D4).
+    let symbol: String?
 
     static func metal(for milestone: Milestone, in region: Region) -> Metal {
-        milestone.goal == .freeway ? .gold : .walked(region.palette)
+        switch milestone.goal {
+        case .freeway, .firstDriven, .firstFreeway: .gold
+        case .percent, .blocks, .miles, .firstCounted, .firstWalked: .walked(region.palette)
+        }
     }
 
-    /// `nil` for a first, which has no medal.
+    /// `nil` for a first, which has a medal on the map only (`onMap`).
     init?(_ milestone: Milestone, in region: Region) {
         typealias Words = AppCopy.MilestoneMoment
         let place = AppCopy.milestonePlace(milestone.subject, in: region)
@@ -145,6 +158,35 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway:
             return nil
         }
+        symbol = nil
         metal = Self.metal(for: milestone, in: region)
+    }
+}
+
+// The medals only the map shows (#307): a first's, and the reveal's count.
+nonisolated extension MilestoneMedal {
+    private init(metal: Metal, number: String = "", symbol: String? = nil) {
+        self.metal = metal
+        self.number = number
+        self.symbol = symbol
+        top = ""
+        bottom = ""
+    }
+
+    /// `milestone`'s medal on the map. A first shows who made it, on foot or
+    /// by car, since a bare "1" says little (D4). One of no region takes the
+    /// palette of `lastActive`.
+    static func onMap(
+        _ milestone: Milestone, in catalog: RegionCatalog = .shipped, lastActive: Region
+    ) -> MilestoneMedal {
+        let region = milestone.subject.regionID.flatMap { catalog.region(id: $0) } ?? lastActive
+        if let medal = MilestoneMedal(milestone, in: region) { return medal }
+        let metal = metal(for: milestone, in: region)
+        return MilestoneMedal(metal: metal, symbol: metal == .gold ? "car.fill" : "figure.walk")
+    }
+
+    /// The reveal's front medal, struck with how many there are.
+    static func count(_ count: Int, lastActive: Region) -> MilestoneMedal {
+        MilestoneMedal(metal: .walked(lastActive.palette), number: count < 100 ? "\(count)" : "99+")
     }
 }

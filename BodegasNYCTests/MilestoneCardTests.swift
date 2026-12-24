@@ -2,8 +2,8 @@
 //  MilestoneCardTests.swift
 //  BodegasNYCTests
 //
-//  The map's milestone card (#280 PR 3, design DS6, DS7, DS11, owner D1): its
-//  row in the bottom slot, what it says, when it takes its one turn, and what
+//  The map's milestone medal (#280 PR 3, design DS6, DS7, DS11, owner D1; a
+//  medal and not a card since #307): its row in the bottom slot, what it says, when it takes its one turn, and what
 //  tapping, closing and celebrating write to the ledger, across relaunches.
 //
 
@@ -46,19 +46,23 @@ struct MilestoneCardTests {
 
     // MARK: Rank
 
-    /// protects=DS6's row: under the recorder card and the first add, over
-    /// every bodega empty state, the tip, the streets banner, the recap offer
-    /// and "Zoom in"; fails_when=any of those changes place with it;
+    /// protects=DS6's row as #307 D5 amends it: under the recorder card, the
+    /// first add and "Couldn't reach the map.", over every other bodega empty
+    /// state, the tip, the streets banner, the recap offer and "Zoom in";
+    /// fails_when=any of those changes place with it, or Retry waits behind it;
     /// no_claim=what `MapScreenView` feeds in (the UI test).
     @Test func theCardRanksUnderTheRecorderAndOverTheRest() throws {
         let offer = try #require(try Self.offer(["coverage.1.1.10"]))
         let recap = RecapOffer(month: WalkRecapTests.october, history: WalkRecapTests.history())
-        for state in [Card.EmptyState.loadFailed, .noneNearby, .noBodegas, .noFilterMatches, nil] {
+        for state in [Card.EmptyState.noneNearby, .noneOnBlock, .noBodegas, .noFilterMatches, nil] {
             #expect(Card.select(
                 isPlacing: false, firstAdd: nil, milestone: offer, emptyState: state, addTip: true, streets: true,
                 recapOffer: recap, zoomInForBlocks: true
             ) == .milestone(offer))
         }
+        #expect(Card.select(
+            isPlacing: false, firstAdd: nil, milestone: offer, emptyState: .loadFailed, addTip: true, streets: true
+        ) == .emptyState(.loadFailed))
         #expect(Card.select(
             isPlacing: false, firstAdd: nil, recorder: .needsAlways, milestone: offer, emptyState: nil,
             addTip: false, streets: false
@@ -99,7 +103,8 @@ struct MilestoneCardTests {
 
     /// protects=DS6 and DS13's forms: one by name with its count, several as
     /// a number, the old ones as a total that never says "new" or "just", and
-    /// nothing with nothing unseen; fails_when=a form or its button is wrong.
+    /// nothing with nothing unseen; fails_when=a form or what it marks is wrong;
+    /// no_claim=how it is drawn (`MilestoneMapMedalTests`, recordings).
     @Test func whatTheCardSays() throws {
         var measures = MilestoneMeasures()
         measures.areas[1] = .init(count: 930, total: 9_300)
@@ -109,10 +114,10 @@ struct MilestoneCardTests {
         )
         let one = try #require(MilestoneOffer(snapshot))
         #expect(one.title() == "Ten percent of Manhattan." && one.message == "930 of 9,300 blocks.")
-        #expect(one.action == .seeIt && one.ids == ["coverage.1.1.10"])
+        #expect(one.ids == ["coverage.1.1.10"])
 
         let several = try #require(try Self.offer(["coverage.1.1.5", "blocks.1.500", "first.counted.1.3"]))
-        #expect(several.title() == "Three new milestones." && several.message == nil && several.action == .seeThem)
+        #expect(several.title() == "Three new milestones." && several.message == nil)
 
         snapshot.reveal = .pending
         let reveal = try #require(MilestoneOffer(snapshot))
@@ -179,6 +184,51 @@ struct MilestoneCardTests {
         viewModel.milestoneOpenDidEnd()
         viewModel.land(both)
         #expect(viewModel.milestoneOffer.offer != nil)
+    }
+
+    /// protects=#307 O1: the slot's medal is the one the map shows, and once shown a new snapshot leaves it as it is;
+    /// fails_when=the show hook reads another case of the slot, so the medal is never frozen and changes under a
+    /// finger; no_claim=that the layer calls it before the drop (the UI tests see the medal, which is up only then).
+    @Test func aMedalOnTheMapTakesOnNothingMore() throws {
+        let viewModel = try M.viewModel(makeInMemoryModelContainer(), MilestoneBench(now: M.noon(0)).engine())
+        viewModel.land(MilestoneSnapshot(earned: [try Self.earned("blocks.1.500")]))
+        func onTheMap() -> MilestoneOffer? {
+            MapScreenView.medalOffer(in: .select(isPlacing: false, card: Card.select(
+                isPlacing: false, firstAdd: nil, milestone: viewModel.milestoneOffer.offer, emptyState: nil,
+                addTip: true, streets: false
+            )))
+        }
+        let medal = try #require(onTheMap())
+        viewModel.milestoneCardDidShow(medal)
+        viewModel.land(MilestoneSnapshot(
+            earned: [try Self.earned("coverage.1.1.10"), try Self.earned("blocks.1.500")]
+        ))
+        #expect(onTheMap() == medal && medal.ids == ["blocks.1.500"])
+    }
+
+    /// protects=#307 DS7 and D3: a medal lands once, stays landed while another occupant has the slot, so it returns
+    /// with a fade and no haptic, and the next one, after a tap or after Clear History, lands anew; fails_when=a
+    /// return drops again, or a later medal never drops; no_claim=the motion and the haptic themselves.
+    @Test func aMedalLandsOnce() async throws {
+        let viewModel = try M.viewModel(makeInMemoryModelContainer(), MilestoneBench(now: M.noon(0)).engine())
+        let snapshot = MilestoneSnapshot(earned: [try Self.earned("blocks.1.500")])
+        viewModel.land(snapshot)
+        let medal = try #require(viewModel.milestoneOffer.offer)
+        viewModel.milestoneMedalDidLand(medal)
+        #expect(!viewModel.milestoneOffer.hasLanded, "it landed before it was shown")
+        viewModel.milestoneCardDidShow(medal)
+        viewModel.milestoneMedalDidLand(medal)
+        viewModel.land(snapshot)
+        #expect(viewModel.milestoneOffer.hasLanded && !viewModel.milestoneOffer.isTurnSpent)
+
+        await viewModel.milestonesDidClear()
+        viewModel.land(snapshot)
+        #expect(viewModel.milestoneOffer.offer == medal)
+        #expect(!viewModel.milestoneOffer.isShown && !viewModel.milestoneOffer.hasLanded)
+        viewModel.milestoneCardDidShow(medal)
+        viewModel.milestoneMedalDidLand(medal)
+        viewModel.milestoneCardActedOn(medal)
+        #expect(!viewModel.milestoneOffer.hasLanded)
     }
 
     // MARK: The ledger, across launches

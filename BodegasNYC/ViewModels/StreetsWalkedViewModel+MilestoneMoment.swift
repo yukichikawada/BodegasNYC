@@ -1,14 +1,17 @@
 import Foundation
 import MapKit
 
-/// The map's milestone card (#280 PR 3, design DS6, DS7). What was seen and
-/// what was celebrated live in the ledger; this is only the card of this
-/// open of the app.
+/// The map's milestone medal (#280 PR 3, design DS6, DS7; #307). What was seen
+/// and what was celebrated live in the ledger; this is only the medal of this
+/// open of the app. "Card" in the names here is from before #307.
 struct MilestoneOfferState {
     var offer: MilestoneOffer?
     /// The card has been on screen this open: it takes on nothing more, so
     /// it never changes under a finger.
     var isShown = false
+    /// It has dropped onto the map. One that comes back after another
+    /// occupant of the slot fades in (#307 DS7).
+    var hasLanded = false
     /// A card was tapped or closed: no other until the next open. One held
     /// back by placement, the first add or Rewind spends nothing.
     var isTurnSpent = false
@@ -28,6 +31,8 @@ struct MilestoneOfferState {
     mutating func update(from snapshot: MilestoneSnapshot) {
         guard isEnabled, !isTurnSpent else { return }
         guard isShown, let shown = offer else {
+            // Clear History takes a shown one away: the next is new.
+            (isShown, hasLanded) = (false, false)
             offer = MilestoneOffer(snapshot)
             return
         }
@@ -44,6 +49,7 @@ struct MilestoneOfferState {
     mutating func spend() {
         offer = nil
         isShown = false
+        hasLanded = false
         isTurnSpent = true
     }
 }
@@ -65,6 +71,12 @@ extension StreetsWalkedViewModel {
         guard milestoneOffer.offer == offer, !milestoneOffer.isShown else { return }
         milestoneOffer.isShown = true
         if isSceneActive { announce(offer.title(in: matcher.catalog)) }
+    }
+
+    /// The medal reached the map (#307 D3).
+    func milestoneMedalDidLand(_ offer: MilestoneOffer) {
+        guard milestoneOffer.offer == offer, milestoneOffer.isShown, !milestoneOffer.hasLanded else { return }
+        milestoneOffer.hasLanded = true
     }
 
     /// The app went to the background: the next open has a turn of its own.

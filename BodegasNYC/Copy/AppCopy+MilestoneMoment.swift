@@ -1,27 +1,24 @@
 import Foundation
 
-// MARK: - The milestone card, celebration and picture (#280 PR 3, design DS2, DS6, DS8, DS13)
+// MARK: - The milestone medal on the map, celebration and picture (#280 PR 3, design DS2, DS6, DS8, DS13; #307)
 
 nonisolated extension AppCopy {
-    /// The card's and the celebration's fixed strings. Share and Done are
+    /// The map medal's and the celebration's fixed strings. Share and Done are
     /// the app's own.
     nonisolated enum MilestoneMoment: CaseIterable, Hashable, Sendable {
-        /// The card for one milestone.
-        case seeIt
-        /// The card for several, or for the old ones.
-        case seeThem
         /// Under a freeway: the Freeways row counts the whole length, this
         /// counts main lanes (#280 D6), so no miles and no "end to end".
         case mainLanes
         /// The medal's rim words, set in capitals.
         case allOf, freeway, onFoot, ofBlocks, blocks, miles
-        /// What a row of the list does (VoiceOver).
+        /// What a row of the list does, and the map's medal for a big
+        /// milestone (VoiceOver).
         case rowHint
+        /// What the map's medal does for the others (#307).
+        case listHint
 
         var copy: CopyString {
             switch self {
-            case .seeIt: CopyString(kind: .label, text: "See It")
-            case .seeThem: CopyString(kind: .label, text: "See Them")
             case .mainLanes: CopyString(kind: .body, text: "Counted by main lanes.")
             case .allOf: CopyString(kind: .label, text: "All of")
             case .freeway: CopyString(kind: .label, text: "Freeway")
@@ -30,11 +27,12 @@ nonisolated extension AppCopy {
             case .blocks: CopyString(kind: .label, text: "Blocks")
             case .miles: CopyString(kind: .label, text: "Miles")
             case .rowHint: CopyString(kind: .body, text: "Opens the medal.")
+            case .listHint: CopyString(kind: .body, text: "Opens Milestones.")
             }
         }
     }
 
-    /// A milestone's name on the card, the celebration and the picture
+    /// A milestone's name on the map, the celebration and the picture
     /// (DS13): "Ten percent of Manhattan.", "All of the 405.", "1,000 blocks
     /// in New York City.", "First block in Queens.". It says what was
     /// reached and never "just" (DS8).
@@ -72,12 +70,12 @@ nonisolated extension AppCopy {
         }
     }
 
-    /// Several new ones on one card: "Three new milestones."
+    /// Several new ones under one label: "Three new milestones."
     static func milestonesNew(_ count: Int) -> CopyString {
         CopyString(kind: .title, text: "\(cardCount(count)) new \(count == 1 ? "milestone" : "milestones").")
     }
 
-    /// The one card for what was earned before Milestones first ran:
+    /// The one label for what was earned before Milestones first ran:
     /// "Twelve milestones so far."
     static func milestonesSoFar(_ count: Int) -> CopyString {
         CopyString(kind: .title, text: "\(cardCount(count)) \(count == 1 ? "milestone" : "milestones") so far.")

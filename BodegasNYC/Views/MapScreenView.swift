@@ -36,8 +36,7 @@ struct MapScreenView: View {
         )
     }
     /// Extra bottom padding that keeps the card 8pt above the map's
-    /// attribution row (Apple Maps logo + Legal, ~16pt measured, fixed at
-    /// every text size) rather than on top of it (#58).
+    /// attribution row (logo + Legal, ~16pt at every text size), not on it (#58).
     static let attributionClearance: CGFloat = 24
 
     let viewModel: BodegaMapViewModel
@@ -232,6 +231,7 @@ struct MapScreenView: View {
                 // must stay visible; VoiceOver still reads it after the map's
                 // content (DD15).
                 .overlay(alignment: .bottom) { bottomSlotLayer(proxy) }
+                .overlay { milestoneMedalLayer } // #307, `MapScreenView+Milestones.swift`
                 // Above the card in VoiceOver order, after the top bar (#213).
                 .overlay { floatingButtonsLayer(proxy) }
                 .overlay {
@@ -372,7 +372,7 @@ extension MapScreenView {
                 )
                 .id(content)
                 .transition(slotTransition)
-            case .empty:
+            case .medal, .empty: // the medal has a layer of its own (#307)
                 EmptyView()
             }
         }

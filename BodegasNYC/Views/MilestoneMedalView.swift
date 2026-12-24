@@ -73,6 +73,9 @@ struct MilestoneMedalView: View {
     let medal: MilestoneMedal
     let diameter: CGFloat
     let colors: MilestoneMetalColors
+    /// Off on the map (#307 S2), where the rim words are too small to read
+    /// and the label says them: the number is larger.
+    var showsWords = true
 
     var body: some View {
         let ring = diameter * 0.03
@@ -88,13 +91,21 @@ struct MilestoneMedalView: View {
             Circle().strokeBorder(Color(colors.rim), lineWidth: ring)
             Circle().inset(by: ring).strokeBorder(.white.opacity(0.35), lineWidth: ring)
             VStack(spacing: diameter * 0.01) {
-                small(medal.top, lines: 2).frame(width: diameter * 0.62)
-                Text(medal.number)
-                    .font(.displayArt(size: diameter * 0.34, weight: .black))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .frame(width: diameter * 0.76)
-                small(medal.bottom, lines: 1).frame(width: diameter * 0.6)
+                if showsWords { small(medal.top, lines: 2).frame(width: diameter * 0.62) }
+                if let symbol = medal.symbol {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .fontWeight(.bold)
+                        .frame(width: diameter * 0.5, height: diameter * 0.5)
+                } else {
+                    Text(medal.number)
+                        .font(.displayArt(size: diameter * (showsWords ? 0.34 : 0.42), weight: .black))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .frame(width: diameter * 0.76)
+                }
+                if showsWords { small(medal.bottom, lines: 1).frame(width: diameter * 0.6) }
             }
             .foregroundStyle(Color(colors.ink))
         }

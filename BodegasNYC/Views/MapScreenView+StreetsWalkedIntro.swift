@@ -19,8 +19,7 @@ extension MapScreenView {
                 dropState: addCompletion?.dropState ?? .none,
                 hasFirstAddCard: addCompletion?.firstAddCard != nil
             ),
-            isOwnSheetUp: streetsSheet != nil || showingClearConfirmation || historyExport.isPresenting
-                || historyImportUI.isPicking || milestoneMoment != nil,
+            isOwnSheetUp: isOwnSheetUp,
             isAwaitingLocationPrompt: locationPermissionClient.hasPendingAuthorizationRequest,
             isCameraMoving: isCameraMoving,
             recordingState: streetsWalkedViewModel.recordingState,
@@ -30,6 +29,12 @@ extension MapScreenView {
             isHistoryFilePending: sharedWalkInbox?.pendingHistoryFile != nil
                 || streetsWalkedViewModel.historyImport != nil
         )
+    }
+
+    /// A sheet, dialog, picker or cover of the map's own, but for the intro.
+    var isOwnSheetUp: Bool {
+        streetsSheet != nil || showingClearConfirmation || historyExport.isPresenting
+            || historyImportUI.isPicking || milestoneMoment != nil
     }
 
     /// The delay task and the sheet, wrapped around `content`.

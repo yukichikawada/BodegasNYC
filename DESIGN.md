@@ -177,7 +177,8 @@ a New Yorker." Every decision below serves that: the data and the words carry th
   not try to remove it. Re-check it on each iOS 27.x seed (#166).
 - Read: bodega detail, reviews, photos. Opaque page, system sections, display register on the name.
 - Experience: the first add and the milestone celebration (#280 DS2). The only two authored
-  choreographies in the app; the second plays only when the user taps for it.
+  choreographies in the app; the second plays only when the user taps for it. The map medal that leads to it drops
+  once and waits (#307).
 
 **Reference sites:** none; competitive research declined 2026-10-20. Two independent proposals
 (Codex, Claude subagent) were run against the same brief and synthesized here.
@@ -261,7 +262,7 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
   and its per-day bars, Rewind's ruler dots and its selected day's new-block line, the Milestones
-  record's tier dots, a walking milestone's medal with its rays and coins, and nothing else
+  record's tier dots, a walking milestone's medal with its rays and coins (on the map too, #307), and nothing else
   (#154, superseding #108 D1; widened by #170 D2, #188, #220 and #280): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
   In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
@@ -424,7 +425,8 @@ at the 16pt inset.
 `maxWidth: 560pt`, top-aligned at 25% of the height.
 
 **Density:** medium on the map (one floating object at a time in the bottom slot; precedence
-placement card > Rewind card (#220) > first-add card > recorder problem > milestone (#280 DS6) > empty state (loadFailed, noneNearby or
+placement card > Rewind card (#220) > first-add card > recorder problem > loadFailed (#307 D5, so Retry never waits) >
+milestone (#280 DS6; a medal, not a card, #307) > the other empty states (noneNearby or
 noneOnBlock, noBodegas, noFilterMatches, noSearchMatches) > add tip > streets banner > month-end recap card (#221) > zoom in for
 blocks, #123 DS2, #213), comfortable on
 onboarding and detail. The floating buttons at the bottom-trailing corner are controls, not a
@@ -439,7 +441,7 @@ sheet, and a row flies the map to its pin (#213); detail zooms out of its pin.
 
 Three layers: the map (opaque), floating content on `.regularMaterial`, floating controls on
 system Liquid Glass. Shadows are offset and soft: `radius 2, y 1` on pins and cluster badges,
-`radius 4, y 2` on the selected pin. The card relies on material contrast plus the same small
+`radius 4, y 2` on the selected pin, `radius 10, y 4` at 35% on the map's milestone medal (#307). The card relies on material contrast plus the same small
 shadow. Pin labels at rest are a flat material layer; the selected, held or dropping label
 carries the small shadow (#67). No zero-offset glows except the two data glows, the pin glow and
 the trail's track (#154); no borders as depth. Sheets use system presentation;
@@ -876,15 +878,28 @@ do not open.
 VoiceOver: each row is one element, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next, October 30,
 2026."; Back returns focus to See All.
 
-**Milestone card** (`MilestoneCard`, `MilestoneOffer`, #280 PR 3, DS6, DS7, DS13): the bottom slot's card for
-milestones not yet seen, in the standard card chrome with `medal` in `.secondary`. One: its name, its count and
-See It ("Ten percent of Manhattan." / "960 of 9,300 blocks."). Several: "Three new milestones." and See Them.
-Those earned before Milestones first ran: "Nine milestones so far." and See Them, once ever, never worded as new. A
-freeway says "Counted by main lanes.", never a length, since the Freeways row counts the whole length. See It
-opens the milestone screen for a big one and the full list, scrolled to the row, for a small one; See Them opens
-the list. Tapping or closing marks what the card named seen; showing it marks nothing. One card per open of the
-app: one on screen never grows, and one held back spends nothing. Held back in placement, the first add and
-Rewind. VoiceOver hears the title once when the card appears.
+**Milestone medal on the map** (`MilestoneMedalLayer`, `MilestoneMapMedal`, `MilestoneOffer`, #307; it replaces the
+milestone card of #280 PR 3): the bottom slot's object for milestones not yet seen, with no card, button or close. It
+stands bottom leading, 16pt in, on the cards' baseline, and the floating buttons stay on theirs: it and its rays end
+12pt before them as measured, and it is 360pt wide at most. One big milestone: its medal, 96pt, on turning rays. One
+small: 72pt, no rays. Several, and once ever the ones earned before Milestones first ran: a fan of up to three, 72pt,
+newest in front, each next one 0.45 of a diameter to the trailing side, 8 degrees further round and a tenth smaller,
+rays behind the front one; the reveal's front medal is struck with how many there are ("99+" from 100). A medal here
+has its number at 0.42 of the diameter and no rim words; a first has a symbol, `figure.walk` in the walked colour or
+`car.fill` in gold. Each has a 2pt white outer rim (3pt under Increase Contrast) and a shadow (y 4, blur 10, black at
+35%), so it stands off streets of its own colour.
+Label: the milestone's name ("Ten percent of Manhattan."), "Three new milestones." or "Nine milestones so far.", never
+"new" for the old ones; `.subheadline` bold, `.primary`, up to 3 lines, ending in a small `chevron.forward` in
+`.secondary`, on `.regularMaterial` with the small card shadow, 20pt corners (a capsule on one line), tucked 14pt under
+the medal's edge. From the accessibility sizes, or where a word would not fit beside the medal, it stands above it,
+leading aligned, up to 4 lines; a word too wide for the line, or a title too tall for landscape, shrinks the text
+instead of breaking or cutting it. Increase Contrast adds a 1pt separator stroke. The count line is not on the map.
+A tap opens the milestone screen for a big one and the full list, scrolled to the row, for a small one; several and
+the reveal open the list. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
+and it stays up until one of the two. One per open of the app: one on the map never grows, and one held back spends nothing.
+Held back in placement, the first add and Rewind. VoiceOver: one button, "Ten percent of Manhattan. 960 of 9,300
+blocks.", hint "Opens the medal." or "Opens Milestones.", with a Dismiss action and the escape gesture for the flick;
+the title is said once when it drops. Its motion is under Motion.
 
 **Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
 DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
@@ -1332,7 +1347,8 @@ on the card and in the popover it is `.primary` (#95 D11).
 - Don't: apply glass to content or material to controls; don't frost whole pages.
 - Don't: add emoji, illustrations, confetti, badges, or a second mascot moment; the cat is sparing. One
   exception (#280 DS2): a big milestone's medal and its coins, on the milestone screen and its picture, after a
-  tap. No medal, coin or count badge anywhere else.
+  tap; and one place more (#307, owner): the medal waiting on the map, with no coins. No medal, coin or count badge
+  anywhere else.
 - Don't: show a raw error string; use the voice (`emptyLoadFailedBody`) and a Retry.
 
 ## Motion
@@ -1412,6 +1428,17 @@ on the card and in the popover it is `.primary` (#95 D11).
   with the app in front throughout, or when a tap skips to rest; left midway, it starts over on return. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
   and words, no spin, wave, counter or coins, and the one haptic. Under Reduce Motion the screen cross-fades in and
   out (0.25s) in place of the cover's slide.
+- **The milestone medal on the map (#307):** values live in `MilestoneMedalMotion` and `MilestoneMedalFlick`. 0.3s
+  after the slot is its own and nothing covers the map (else it waits), it drops 140pt with a spring (response 0.45,
+  damping 0.55: one bounce), fading in over 0.1s, with one light haptic as it first lands; a fan drops back medal
+  first, 0.08s apart; the label slides out from under it at +0.5s (0.2s `easeOut`). At rest, once, it dips 12pt and
+  returns (0.4s), the hint at the flick. Pressed, the medal is at 0.96. A drag moves medal, rays and label as one,
+  down with the finger, up and sideways a fifth of it and 12pt at most, at 0.6 opacity past 40pt; let go there, or
+  still going past 120pt, it falls off the bottom edge (0.2s `easeIn`) and is seen from the moment of release; else it
+  springs back (0.3, damping 0.8). An interrupted drag resets. A tap swells it to 1.15 as it fades (0.15s). Another
+  occupant of the slot takes it down with the slot's 0.25s, and it comes back with a fade: no drop, dip or haptic. Its
+  rays turn once in 20s, only with the map in front, and stand still under Reduce Motion and in Low Power Mode. Under
+  Reduce Motion it fades in at rest and out (0.2s), with no dip.
 - **Reduce Motion:** pin fades in at rest (0.2s), cat appears in place, no breathe, onboarding
   exit opacity only, camera pan stays, the landings' tilt does not (they land level, #156 DS5). Bottom slot fades in place (map card and placement card,
   0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s).
@@ -1431,7 +1458,8 @@ on the card and in the popover it is `.primary` (#95 D11).
     back-button recordings); the pin releases 0.1s after the pop, `releaseSeconds = 0.4` (pop +
     0.1s, rounded to 0.05s). The detail's spinner waits 0.5s, so the page grows out of the pin
     with its content. Under Reduce Motion the system zoom becomes a crossfade.
-  - No haptic on pin tap; the app has two haptics, the first add's and the milestone medal's landing (#280).
+  - No haptic on pin tap; the app has three haptics, the first add's, the milestone screen's medal landing (#280)
+    and the map medal's first landing, a light one (#307).
 - **Photos (#107):** values live in `PhotoMotion`. Viewer controls 0.2s `easeOut`, opacity only;
   upload row status 0.15s `easeOut`; caption band expand 0.25s `easeInOut`; new gallery thumbnails
   0.25s `easeInOut`. Under Reduce Motion everything is opacity only (the caption band expands
@@ -1519,3 +1547,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-21 | #280 PR 3 the milestone moment (design DS2, DS3, DS6 to DS9, DS11 to DS13; owner D1): a bottom card under the recorder's for milestones not yet seen; a big one opens a full-screen celebration, lights on for a share of a place, then a spinning medal with coins, rays and a haptic, once and only from a tap; a picture to share with the medal and no map; the record's list reopens it at rest | The owner asked for a loud celebration; it is the one exception to no confetti or badges, the second authored moment and the second haptic, and stays behind a tap so it never interrupts a walk or a drive |
 | 2026-12-22 | #306 Import History: the preview rises to `.large` and saving returns to `.medium`; while the blocks are counted the sheet already says "Your walks are in." over "Counting your blocks…", and its button is Close, becoming Done when the count ends | The owner's own import: at half height the warning that an import can't be taken out sat under Add, and Done beside a spinner read as finished when it wasn't. Close stays because the walks are saved and the count goes on without the sheet |
 | 2026-12-23 | #299 Locate Me hides last: when it cannot sit 12pt above a bottom card and still clear the top bar and MapKit's controls, it goes too, element included, and comes back when the card goes or shrinks; the card gives up no height and the rail does not move beside it in portrait | At the largest text size the button sat under Add on an iPhone SE and over MapKit's 3D toggle on a 17 Pro at block zoom; a hidden button beats one that covers another. Most cards have no close, so a tall one keeps the rail hidden while it is up: "Couldn't reach the map." on an SE at the largest text size, until Retry succeeds |
+| 2026-12-23 | #307 the milestone medal on the map (owner direction C; design D1 to D5, DS5 to DS14): the milestone card is gone; its medal, or a fan of up to three, drops bottom leading with a short label and a chevron, dips once, opens on a tap and leaves on a flick down, with a light haptic, the app's third; "Couldn't reach the map." now outranks it | The owner found the card too muted for an achievement and its x like a web pop-up; amends "no medal anywhere else" for this one place. The x on the other cards is a separate issue |
