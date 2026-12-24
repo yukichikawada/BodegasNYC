@@ -271,21 +271,33 @@ private nonisolated struct EdgeCells {
     }
 
     /// Calls `body` with each edge (its first vertex) and each cell it is
-    /// in, edges ascending.
+    /// in, edges ascending. A vertex's row and column are worked out once,
+    /// for the edge that ends at it and the one that starts there: a cell
+    /// never decreases as the coordinate grows, so the lower end's cell is
+    /// the lower of the two ends' cells.
     func forEach(_ body: (_ edge: Int, _ cell: Int) -> Void) {
         for segment in 0 ..< (vertexStarts.count - 1) {
             let start = Int(vertexStarts[segment])
             let end = Int(vertexStarts[segment + 1])
             guard end - start >= 2 else { continue }
-            for edge in start ..< (end - 1) {
-                let lat0 = vertices.latitude(edge), lat1 = vertices.latitude(edge + 1)
-                let lon0 = vertices.longitude(edge), lon1 = vertices.longitude(edge + 1)
-                let columns = column(min(lon0, lon1)) ... column(max(lon0, lon1))
-                for cellRow in row(min(lat0, lat1)) ... row(max(lat0, lat1)) {
-                    for cellColumn in columns {
-                        body(edge, cellRow * self.columns + cellColumn)
+            var fromRow = row(vertices.latitude(start))
+            var fromColumn = column(vertices.longitude(start))
+            var edge = start
+            while edge < end - 1 {
+                let toRow = row(vertices.latitude(edge + 1))
+                let toColumn = column(vertices.longitude(edge + 1))
+                if fromRow == toRow, fromColumn == toColumn {
+                    body(edge, fromRow * columns + fromColumn)
+                } else {
+                    for cellRow in min(fromRow, toRow) ... max(fromRow, toRow) {
+                        for cellColumn in min(fromColumn, toColumn) ... max(fromColumn, toColumn) {
+                            body(edge, cellRow * columns + cellColumn)
+                        }
                     }
                 }
+                fromRow = toRow
+                fromColumn = toColumn
+                edge += 1
             }
         }
     }
