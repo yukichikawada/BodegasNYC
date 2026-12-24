@@ -13,7 +13,7 @@ nonisolated extension UITestFixtures {
     }
 
     /// `-UITestMilestoneCard <kind>` (with `-UITestMilestones`): the map's
-    /// milestone card is on (#280 PR 3; off under the fixtures otherwise, so
+    /// milestone medal is on (#280 PR 3, #307; off under the fixtures otherwise, so
     /// no other suite meets it) and the ledger has something for it to say.
     static let milestoneCardArgument = "-UITestMilestoneCard"
     /// `-UITestMilestoneRelaunch`: keeps the ledger an earlier launch with
@@ -30,6 +30,8 @@ nonisolated extension UITestFixtures {
         case losAngeles, bayArea
         /// Five percent of Manhattan, a small one.
         case small
+        /// The first block in Manhattan (#307, for captures).
+        case first
         /// Three small ones.
         case several
         /// Only old ones, the reveal pending.
@@ -158,6 +160,7 @@ nonisolated extension UITestFixtures {
             }
             add(id, 20261121)
         case .small: unsee(["coverage.1.1.5"])
+        case .first: unsee(["first.counted.1.1"])
         case .several: unsee(["coverage.1.1.5", "blocks.1.500", undatedID])
         case .reveal: record.reveal = .pending
         case nil: break

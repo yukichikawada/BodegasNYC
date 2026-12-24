@@ -36,7 +36,7 @@ extension StreetsWalkedViewModel {
     }
 
     /// After a pass, for the open sheet, put on screen with its counts, and
-    /// for the map's card (#280 PR 3).
+    /// for the map's medal (#280 PR 3, #307).
     func milestonesAfterPass() async -> MilestoneSnapshot? {
         milestoneRecord.isOpen || milestoneOffer.isEnabled ? await matcher.milestoneSnapshot() : nil
     }

@@ -69,7 +69,7 @@ extension MapScreenView {
                         switch sheet {
                         case .yourBlocks:
                             yourBlocksSheet(streetsWalkedViewModel)
-                        case .milestones(let row): // the milestone card (#280 PR 3)
+                        case .milestones(let row): // the milestone medal (#280 PR 3, #307)
                             yourBlocksSheet(streetsWalkedViewModel, opening: .milestones(row: row))
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
                         case .yourWalksRecap(let month): // the month-end card's Play Recap (#221)
@@ -188,7 +188,7 @@ extension MapScreenView {
 /// and Your Walks never compete, and the intro's gate reads one flag. An
 /// import (#180 design D1) takes the same slot, replacing either (D8).
 /// The month-end card's Play Recap opens Your Walks on Recap at its month
-/// (#221 PR 3). The milestone card opens Your Blocks on its milestones list,
+/// (#221 PR 3). The milestone medal opens Your Blocks on its milestones list,
 /// at a row (#280 PR 3).
 enum StreetsSheet: Identifiable, Hashable {
     case yourBlocks

@@ -7,7 +7,7 @@ import SwiftUI
 /// DS2, DS7), which is where it is shared from.
 struct MilestonesList: View {
     let viewModel: StreetsWalkedViewModel
-    /// The row the milestone card named: shown in the middle.
+    /// The row the map's milestone medal stood for: shown in the middle.
     var openingRow: String?
     /// Closes the whole sheet.
     let onDone: () -> Void

@@ -1,17 +1,22 @@
 import Foundation
 import MapKit
 
-/// The map's milestone card (#280 PR 3, design DS6, DS7). What was seen and
-/// what was celebrated live in the ledger; this is only the card of this
-/// open of the app.
+/// The map's milestone medal (#280 PR 3, design DS6, DS7; #307). What was seen
+/// and what was celebrated live in the ledger; this is only the medal of this
+/// open of the app. "Card" in the names here is from before #307.
 struct MilestoneOfferState {
     var offer: MilestoneOffer?
     /// The card has been on screen this open: it takes on nothing more, so
     /// it never changes under a finger.
     var isShown = false
+    /// It has dropped onto the map. One that comes back after another
+    /// occupant of the slot fades in (#307 DS7).
+    var hasLanded = false
     /// A card was tapped or closed: no other until the next open. One held
     /// back by placement, the first add or Rewind spends nothing.
     var isTurnSpent = false
+    /// A tap was taken: what it opens, until it is on screen.
+    var opening: MilestoneOffer?
     /// Off under `-UITestFixtures` unless `-UITestMilestoneCard` asks.
     var isEnabled = MilestoneOfferState.isEnabled(arguments: CommandLine.arguments)
 
@@ -28,6 +33,8 @@ struct MilestoneOfferState {
     mutating func update(from snapshot: MilestoneSnapshot) {
         guard isEnabled, !isTurnSpent else { return }
         guard isShown, let shown = offer else {
+            // Clear History takes a shown one away: the next is new.
+            (isShown, hasLanded) = (false, false)
             offer = MilestoneOffer(snapshot)
             return
         }
@@ -44,6 +51,7 @@ struct MilestoneOfferState {
     mutating func spend() {
         offer = nil
         isShown = false
+        hasLanded = false
         isTurnSpent = true
     }
 }
@@ -67,14 +75,38 @@ extension StreetsWalkedViewModel {
         if isSceneActive { announce(offer.title(in: matcher.catalog)) }
     }
 
+    /// The medal reached the map (#307 D3).
+    func milestoneMedalDidLand(_ offer: MilestoneOffer) {
+        guard milestoneOffer.offer == offer, milestoneOffer.isShown, !milestoneOffer.hasLanded else { return }
+        milestoneOffer.hasLanded = true
+    }
+
     /// The app went to the background: the next open has a turn of its own.
     /// A card left on screen is still there on return, so it stays as it is.
     func milestoneOpenDidEnd() {
         milestoneOffer.isTurnSpent = false
     }
 
-    /// The card was tapped or closed: everything it stood for is seen (DS7),
-    /// and nothing is celebrated by it.
+    /// The medal was tapped. Refused with something over the map: nothing is
+    /// marked and the medal stays. Once taken, its milestones are seen and
+    /// what it opens waits for `takeMilestoneToOpen`, so it is never lost.
+    func milestoneMedalTapped(_ offer: MilestoneOffer, isMapInFront: Bool) -> Bool {
+        guard isMapInFront, milestoneOffer.offer == offer else { return false }
+        milestoneCardActedOn(offer)
+        milestoneOffer.opening = offer
+        return true
+    }
+
+    /// What a taken tap opens, once and only with the map in front.
+    func takeMilestoneToOpen(isMapInFront: Bool) -> MilestoneOffer? {
+        guard isMapInFront, let opening = milestoneOffer.opening else { return nil }
+        milestoneOffer.opening = nil
+        return opening
+    }
+
+    /// The card was tapped, or closed by a flick, VoiceOver's Dismiss or its
+    /// escape: everything it stood for is seen (DS7), and nothing is
+    /// celebrated by it.
     func milestoneCardActedOn(_ offer: MilestoneOffer) {
         milestoneOffer.spend()
         markMilestones { ledger in

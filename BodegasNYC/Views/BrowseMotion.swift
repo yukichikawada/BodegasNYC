@@ -33,6 +33,8 @@ nonisolated enum BrowseMotion {
         /// The Rewind card (#220): under placement, over every card.
         case rewind
         case card(MapBottomCard.Content)
+        /// The milestone medal (#307): not a card, `MilestoneMedalLayer` draws it.
+        case medal(MilestoneOffer)
         case empty
 
         /// The DD13 slot transition, 0.25s ease-in-out in both styles.
@@ -44,6 +46,7 @@ nonisolated enum BrowseMotion {
         static func select(isPlacing: Bool, isRewindOpen: Bool = false, card: MapBottomCard.Content?) -> BottomSlot {
             if isPlacing { return .placing }
             if isRewindOpen { return .rewind }
+            if case .milestone(let offer) = card { return .medal(offer) }
             if let card { return .card(card) }
             return .empty
         }

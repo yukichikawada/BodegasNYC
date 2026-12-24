@@ -109,7 +109,7 @@ final class StreetsWalkedViewModel {
     var walksHistoryFailed = false
     var isYourWalksOpen = false
     var milestoneRecord = MilestoneRecordState() // Your Blocks' Milestones (#280, `+Milestones.swift`)
-    var milestoneOffer = MilestoneOfferState() // the map's milestone card (#280 PR 3, `+MilestoneMoment.swift`)
+    var milestoneOffer = MilestoneOfferState() // the map's milestone medal (#280 PR 3, #307, `+MilestoneMoment.swift`)
     var rewind = RewindState() // Rewind (#220, `StreetsWalkedViewModel+Rewind.swift`)
     var recapOffer = RecapOfferState() // month-end card (#221 PR 3, `+RecapOffer.swift`)
     /// Walk history files (#180, `StreetsWalkedViewModel+WalkHistoryFile.swift`):

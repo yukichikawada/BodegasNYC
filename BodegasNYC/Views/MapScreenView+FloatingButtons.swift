@@ -10,7 +10,8 @@ extension MapScreenView {
     nonisolated static let mapSpace = "browseMap"
 
     /// Whether the bottom slot holds a card (not placement, not empty): the
-    /// corner rule reads it. The Rewind card is a card here (#220 eng E2).
+    /// corner rule reads it. The Rewind card is a card here (#220 eng E2); the milestone
+    /// medal is not, it stays clear of the rail's column (#307).
     var bottomSlotHasCard: Bool {
         Self.slotHasCard(bottomSlot)
     }
@@ -18,7 +19,7 @@ extension MapScreenView {
     nonisolated static func slotHasCard(_ slot: BrowseMotion.BottomSlot) -> Bool {
         switch slot {
         case .card, .rewind: true
-        case .placing, .empty: false
+        case .placing, .medal, .empty: false
         }
     }
 

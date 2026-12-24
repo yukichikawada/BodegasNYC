@@ -50,7 +50,8 @@ struct MapBottomCard: View {
         case firstAdd(FirstAdd)
         /// Why recording is paused, or that a stretch didn't save (#123).
         case recorder(RecorderProblem)
-        /// New milestones, or once the old ones (#280 PR 3, design DS6).
+        /// New milestones, or once the old ones (#280 PR 3, design DS6). Here
+        /// for its rank only: the map draws a medal for it, not a card (#307).
         case milestone(MilestoneOffer)
         case addTip
         /// The month-end card (#221 PR 3, design DS6).
@@ -58,17 +59,17 @@ struct MapBottomCard: View {
     }
 
     /// Precedence (#123 design DS2): placement bar (nil) > first-add card >
-    /// recorder problem > milestone (#280 DS6) > bodega empty state (loadFailed, noneNearby,
-    /// noBodegas, noFilterMatches, noSearchMatches) > add tip > streets
-    /// banner > month-end recap card (#221 eng E12) > zoom in for blocks
-    /// (#108 design D3, lowest). The milestone and recap cards are also held
-    /// back while the first add's sequence runs (not only its card) and while
-    /// Rewind is open.
+    /// recorder problem > loadFailed (#307 D5) > milestone (#280 DS6) > the
+    /// other bodega empty states (noneNearby, noBodegas, noFilterMatches,
+    /// noSearchMatches) > add tip > streets banner > month-end recap card
+    /// (#221 eng E12) > zoom in for blocks (#108 design D3, lowest). The
+    /// milestone and the recap card are also held back while the first add's
+    /// sequence runs (not only its card) and while Rewind is open.
     ///
     /// - Parameters:
     ///   - recorder: the Streets Walked problem to show, if any (already
     ///     without one the person closed).
-    ///   - milestone: what the milestone card has to say, if anything
+    ///   - milestone: what the milestone medal stands for, if anything
     ///     (`StreetsWalkedViewModel.milestoneOffer`).
     ///   - emptyState: the bodega banner that applies, if any (see
     ///     `bodegaEmptyState`).
@@ -97,6 +98,7 @@ struct MapBottomCard: View {
         if isPlacing { return nil }
         if let firstAdd { return .firstAdd(firstAdd) }
         if let recorder { return .recorder(recorder) }
+        if emptyState == .loadFailed { return .emptyState(.loadFailed) }
         if let milestone, !isFirstAddActive, !isRewindOpen { return .milestone(milestone) }
         if let emptyState { return .emptyState(emptyState) }
         if addTip { return .addTip }
@@ -158,11 +160,10 @@ struct MapBottomCard: View {
     let content: Content
     /// The card's action: the empty state's Add a Bodega, Clear Filters,
     /// Clear Search or Retry, the add tip's Add a Bodega, the first-add
-    /// card's Done, the recorder card's Open Settings, the milestone card's
-    /// See It, or Play Recap.
+    /// card's Done, the recorder card's Open Settings, or Play Recap.
     let onAction: () -> Void
     /// The close button, shown only for dismissible content (`noStreets`,
-    /// every recorder problem, the milestone and recap cards).
+    /// every recorder problem, the recap card).
     let onDismiss: () -> Void
     /// The no-streets card's body and the recorder card's needs-Always line
     /// in the active region's voice (#251 DS2, PR D): "Walk or drive
@@ -212,11 +213,16 @@ struct MapBottomCard: View {
             .inlineBodegaTipStyle()
             .modifier(MapBottomCardChrome(keepsCloseClear: true))
             .accessibilityIdentifier("map.addTipCard")
-        case .milestone(let offer):
-            MilestoneCard(offer: offer, onSee: onAction, onClose: onDismiss)
+        case .milestone: drawnElsewhere
         case .recapOffer(let offer):
             RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
         }
+    }
+
+    /// `BottomSlot.select` makes the milestone a medal (#307), so it never gets here.
+    private var drawnElsewhere: EmptyView {
+        assertionFailure("the milestone is a medal, not a card")
+        return EmptyView()
     }
 }
 
