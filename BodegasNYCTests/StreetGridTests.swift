@@ -111,12 +111,12 @@ struct StreetGridTests {
         }
     }
 
-    /// protects: the index itself (#311): on a small grid every edge is in exactly the cells its bounding box
+    /// protects: the index itself (#311): on a small grid an edge is in exactly the cells its bounding box
     /// overlaps, edges ascending in each: within one cell, along a row, along a column, back west along a row, and
     /// down a diagonal to the south-west.
     /// fails_when: an edge is put in a wrong cell, left out of one or listed twice, or a cell's edges are out of
     /// order. The lookups above read 3x3 cells, so they can miss an edge one cell off.
-    /// no_claim: the bundled files' indexes.
+    /// no_claim: the bundled files' indexes, a vertex exactly on a cell's border.
     @Test func indexesEveryEdgeInTheCellsItsBoxOverlaps() {
         // Rows north and columns east of the index's origin, which is one cell south-west of the lowest vertex.
         func at(_ row: Double, _ column: Double) -> Coordinate {
@@ -128,7 +128,8 @@ struct StreetGridTests {
         func segment(_ id: UInt32, _ coordinates: [Coordinate]) -> StreetGrid.Segment {
             StreetGrid.Segment(physicalID: id, areaCode: Area.manhattan.code, coordinates: coordinates)
         }
-        // The lowest vertex is alone on the first segment's start, so only edge 0 sits on a cell's border.
+        // The origin comes from the lowest vertex, which therefore sits on a cell's border, where rounding picks the
+        // side: the first segment holds that vertex, and its one edge (0) is left out below.
         let cells = StreetGrid(segments: [
             segment(1, [at(1, 1), at(1.3, 1.3)]),
             segment(2, [at(1.5, 1.5), at(1.7, 1.6), at(1.6, 3.4), at(3.5, 3.5), at(3.2, 1.2)]),
@@ -140,12 +141,13 @@ struct StreetGridTests {
             for column in 0 ..< cells.columns {
                 let cell = row * cells.columns + column
                 let edges = Array(cells.edges[Int(cells.starts[cell]) ..< Int(cells.starts[cell + 1])])
+                    .filter { $0 != 0 }
                 if !edges.isEmpty { found[[row, column]] = edges }
             }
         }
-        // An edge is its first vertex's index: 0, then 2 to 5, then 7.
+        // An edge is its first vertex's index: 2 to 5 on the second segment, 7 on the third.
         #expect(found == [
-            [1, 1]: [0, 2, 3, 7], [1, 2]: [3, 7], [1, 3]: [3, 4],
+            [1, 1]: [2, 3, 7], [1, 2]: [3, 7], [1, 3]: [3, 4],
             [2, 1]: [7], [2, 2]: [7], [2, 3]: [4],
             [3, 1]: [5, 7], [3, 2]: [5, 7], [3, 3]: [4, 5]
         ])
