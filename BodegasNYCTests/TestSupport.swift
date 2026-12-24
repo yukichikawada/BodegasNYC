@@ -106,7 +106,7 @@ func makeTestBodega(
 /// after another they used one core of ten. Only for bodies that share nothing they write: a body must make its own
 /// `ModelContainer`, and seed it through a `ModelContext` of its own, not `mainContext`. Not for bodies that
 /// only run the matcher on one shared grid: in a Debug build every task then retains the same arrays at each step,
-/// and side by side two such tests took two and five times as long as one after another.
+/// and side by side two such tests went from 12.7 to 30.1 s and from 2.9 to 14.5 s (2026-12-23, #311).
 func inParallel<Item: Sendable, Output: Sendable>(
     _ items: some Collection<Item>, _ body: @escaping @Sendable (Item) async throws -> Output
 ) async throws -> [Output] {
