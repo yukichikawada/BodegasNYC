@@ -48,8 +48,10 @@ struct DayScopedEvidenceTests {
             let fixes = D.marked(history, .unknown)
             let answers = X.activity(for: history)
             let (before, after) = motion == .appears ? (VehicleActivity.unavailable, answers) : (answers, .unavailable)
-            for late in 0 ..< fixes.count - 1 {
-                let outcome = try await LateFixRuns.compare(fixes, late: late, before: before, after: after)
+            let outcomes = try await inParallel(0 ..< fixes.count - 1) { late in
+                try await LateFixRuns.compare(fixes, late: late, before: before, after: after)
+            }
+            for (late, outcome) in outcomes.enumerated() {
                 failures += outcome.differences.map { "seed \(seed) late \(late): \($0)" }
                 whole += outcome.whole
                 cases += 1

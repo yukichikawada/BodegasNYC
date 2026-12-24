@@ -155,7 +155,6 @@ enum StreetFixtures {
     }
 
     /// Saves `snapshots` as `WalkedPoint`s (unmatched) in `context`.
-    @MainActor
     static func seed(_ snapshots: [WalkedPointSnapshot], in context: ModelContext) throws {
         for snapshot in snapshots {
             context.insert(

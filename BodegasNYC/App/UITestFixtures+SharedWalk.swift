@@ -16,11 +16,14 @@ extension UITestFixtures {
 
     /// `-UITestOpenURL <url>` (#177 PR 2): hands `<url>` to the shared walk
     /// inbox's `receive(_:)` at launch, the path `.onOpenURL` takes, since
-    /// `XCUIApplication.open(_:)` is unreliable for universal links.
+    /// `XCUIApplication.open(_:)` is unreliable for universal links. Given
+    /// more than once, each later URL is handed over once the walk before it
+    /// is closed, so one launch can show several links (#311).
     nonisolated static let openURLArgument = "-UITestOpenURL"
-    /// `-UITestOpenURLDelay <seconds>`: hands it over that long after launch
-    /// instead, so a UI test can have another sheet up when it lands.
-    nonisolated static let openURLDelayArgument = "-UITestOpenURLDelay"
+    /// `-UITestOpenURLOverSheet`: hands the first one over a second after a
+    /// sheet is up instead, so a UI test has that sheet up when it lands
+    /// however long the launch took (#311; a delay from launch before).
+    nonisolated static let openURLOverSheetArgument = "-UITestOpenURLOverSheet"
 
     nonisolated static func argumentValue(after flag: String) -> String? {
         let arguments = CommandLine.arguments
@@ -28,17 +31,26 @@ extension UITestFixtures {
         return arguments[index + 1]
     }
 
-    /// Feeds `-UITestOpenURL` to `inbox`, at once or after the delay.
+    /// Feeds every `-UITestOpenURL` to `inbox`: the first at once (or over
+    /// the first sheet), the others in turn as the walk before them closes.
     static func openLaunchURL(in inbox: SharedWalkInbox) {
-        guard let text = argumentValue(after: openURLArgument), let url = URL(string: text) else { return }
-        let delay = argumentValue(after: openURLDelayArgument).flatMap(Double.init) ?? 0
-        guard delay > 0 else {
-            inbox.receive(url)
-            return
-        }
+        let arguments = CommandLine.arguments
+        var urls = zip(arguments, arguments.dropFirst())
+            .filter { $0.0 == openURLArgument }
+            .compactMap { URL(string: $0.1) }
+        guard !urls.isEmpty else { return }
+        let waitsForSheet = arguments.contains(openURLOverSheetArgument)
+        if !waitsForSheet { inbox.receive(urls.removeFirst()) }
+        guard !urls.isEmpty else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(delay))
-            inbox.receive(url)
+            if waitsForSheet {
+                while !SharedWalkPresenter.isSomethingPresented() { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            for url in urls {
+                while inbox.pending != nil { try? await Task.sleep(for: .milliseconds(100)) }
+                inbox.receive(url)
+            }
         }
     }
 

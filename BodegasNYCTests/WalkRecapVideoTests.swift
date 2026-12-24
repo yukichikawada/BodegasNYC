@@ -70,6 +70,18 @@ struct WalkRecapVideoTests {
         return url
     }
 
+    /// October over `scene()`, written once for the tests that only read it (#311): the export is deterministic, and
+    /// each write encodes 300 frames. In the temporary directory under one name, so a run replaces the last one's.
+    private static let octoberExport = Task { @MainActor in
+        let (scene, region) = try await WalkRecapVideoTests.scene()
+        let written = try await WalkRecapVideoTests.write(scene)
+        let url = URL.temporaryDirectory.appending(path: "WalkRecapVideoTests-october.mp4")
+        try? FileManager.default.removeItem(at: url)
+        try FileManager.default.moveItem(at: written, to: url)
+        try? FileManager.default.removeItem(at: written.deletingLastPathComponent())
+        return (url: url, scene: scene, region: region)
+    }
+
     // MARK: Decoding
 
     /// One decoded frame, BGRA.
@@ -206,10 +218,7 @@ struct WalkRecapVideoTests {
     /// missing; no_claim=how other players treat the tags, the phone's
     /// encoder (the test runs on the simulator's).
     @Test func theFileIsTheMonthAtThirtyFramesASecond() async throws {
-        let (scene, _) = try await Self.scene()
-        let url = try await Self.write(scene)
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let decoded = try await Self.decode(url, picks: [])
+        let decoded = try await Self.decode(Self.octoberExport.value.url, picks: [])
         #expect(decoded.frameCount == 300)
         #expect(decoded.size == CGSize(width: 1_080, height: 1_920))
         #expect(abs(decoded.duration.seconds - 10) <= 1.0 / 30)
@@ -241,10 +250,8 @@ struct WalkRecapVideoTests {
     /// month added; no_claim=MapKit's tiles (the flat #242426 stand-in), the
     /// pin's glyph, frames other than the six decoded.
     @Test func decodedFramesShowTheMonthFillingIn() async throws {
-        let (scene, region) = try await Self.scene()
+        let (url, scene, region) = try await Self.octoberExport.value
         let picks = Set(Self.picks(Self.october.timeline).values)
-        let url = try await Self.write(scene)
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let decoded = try await Self.decode(url, picks: picks)
         #expect(Self.problems(decoded, region: region).isEmpty, "\(Self.problems(decoded, region: region))")
 
@@ -263,9 +270,7 @@ struct WalkRecapVideoTests {
     /// shows a step's line, another count or no band; no_claim=pixel
     /// equality (H.264 is lossy: means within a tolerance).
     @Test func theLastFrameShowsTheTabsTotals() async throws {
-        let (scene, _) = try await Self.scene()
-        let url = try await Self.write(scene)
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let (url, scene, _) = try await Self.octoberExport.value
         let decoded = try await Self.decode(url, picks: [299])
         let last = try #require(decoded.frames[299])
         func rgba(_ presentation: WalkRecapPresentation) throws -> [UInt8] {

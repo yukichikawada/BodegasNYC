@@ -236,9 +236,12 @@ final class RegionUITests: XCTestCase {
         let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         XCTAssertTrue(lancaster.waitUntilExists(timeout: 10), "Lancaster's walked block is not listed")
         XCTAssertLessThan(line.frame.minY, lancaster.frame.minY, "the line does not open the sheet")
-        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["Walk somewhere. This fills in on its own."].exists })
         XCTAssertTrue(
-            staysFalse(for: 1) { app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists }
+            staysFalse(for: 1) {
+                app.staticTexts["Walk somewhere. This fills in on its own."].exists
+                    || app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists
+            },
+            "the zero line shows"
         )
         // Region 2's rows and Freeways section (#251 PR C) push the status down the sheet: scroll to it.
         let status = app.staticTexts["yourBlocks.status"]

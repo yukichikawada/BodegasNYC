@@ -17,9 +17,6 @@ final class FiltersSearchUITests: XCTestCase {
     /// Must match `BodegaFilterSheet.searchFieldID` / `resultRowID`.
     private static let searchFieldID = "filters.search"
     private static let resultRowID = "filters.searchResult"
-    /// The retired switch's identifiers (`browseMode.principal` / `.trailing`).
-    private static let retiredSwitchIDs = ["browseMode.principal", "browseMode.trailing"]
-
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -69,46 +66,6 @@ final class FiltersSearchUITests: XCTestCase {
     @MainActor
     private func waitForHittable(_ element: XCUIElement, _ message: String) {
         XCTAssertTrue(element.waitUntilHittable(timeout: 10), message)
-    }
-
-    /// protects=at the largest accessibility text size in landscape the top bar still shows every control
-    /// (Filters | Your Walks, Settings, Add, in that trailing order since #213 PR 3; PR 2 moved Locate Me to the
-    /// map's corner), none dropped or folded into an overflow menu, Locate Me is not in it, and no Map/List
-    /// switch exists in portrait or landscape (#213 AC 1, the toolbar-fit assertion of the retired #160 eng D3
-    /// test); fails_when=a control is missing or out of order, Locate Me is back in the bar, or any form of the
-    /// switch (principal, trailing, a "List" button) is present; no_claim=overlap or truncation (screenshots),
-    /// other widths and sizes, the Duo, the floating buttons at AX5 (FloatingButtonsUITests, live QA).
-    @MainActor
-    func testTopBarKeepsEveryControlAndNoModeSwitchAtAccessibilitySizeInLandscape() throws {
-        let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        // Restored before any assertion can throw: a device left in landscape
-        // fails the Streets Walked intro and photo viewer tests.
-        defer { _ = rotate(app, to: .portrait) }
-        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 20), "the map never appeared")
-        assertNoModeSwitch(app, "AX5 portrait")
-
-        XCTAssertTrue(rotate(app, to: .landscapeLeft), "AX5: the window never settled in landscape")
-        XCTAssertTrue(app.buttons["Filters"].firstMatch.waitUntilExists(timeout: 10), "AX5 landscape: no Filters")
-        // Scoped to the bar, where `figure.walk` no longer appears (#213 DS3).
-        let bar = app.navigationBars.firstMatch
-        XCTAssertFalse(bar.buttons["Locate Me"].exists, "AX5 landscape: Locate Me is still in the top bar")
-        let order = ["Your Walks", "Settings", "Add Bodega"]
-        let buttons = order.map { bar.buttons[$0].firstMatch }
-        for (label, button) in zip(order, buttons) {
-            XCTAssertTrue(button.exists, "AX5 landscape: \(label) is missing from the top bar")
-        }
-        let xs = buttons.map(\.frame.minX)
-        XCTAssertEqual(xs, xs.sorted(), "AX5 landscape trailing order is not \(order): x origins \(xs)")
-        assertNoModeSwitch(app, "AX5 landscape")
-    }
-
-    @MainActor
-    private func assertNoModeSwitch(_ app: XCUIApplication, _ step: String, line: UInt = #line) {
-        for id in Self.retiredSwitchIDs {
-            XCTAssertFalse(app.descendants(matching: .any)[id].exists, "\(step): \(id) exists", line: line)
-        }
-        XCTAssertFalse(app.buttons["List"].exists, "\(step): a List button exists", line: line)
-        XCTAssertFalse(app.buttons["Browse Mode"].exists, "\(step): a Browse Mode control exists", line: line)
     }
 
     /// One launch for the three search parts below (#236): each ends on the map as a fresh launch shows it (no
@@ -189,26 +146,6 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertEqual(app.buttons["Filters"].firstMatch.value as? String, "None active")
     }
 
-    /// protects=with both launch fetches failing the map shows the load-failed card with Retry and no close, and
-    /// Retry loads the pin and removes the card (#213 eng R3); fails_when=a failed load shows a blank map, the
-    /// card can be closed, or Retry does not refetch; no_claim=a failure after a good load (unit tests), the
-    /// sheet's failed Results state (unit tests), real network errors (the fixture answers 500).
-    @MainActor
-    func testAFailedLoadShowsTheLoadFailedCardAndRetryLoadsThePin() throws {
-        let app = launch(["-UITestBodegaFailures", "2"])
-        let title = app.staticTexts["Couldn't reach the map."]
-        XCTAssertTrue(title.waitUntilExists(timeout: 20), "a failed load showed no load-failed card")
-        XCTAssertTrue(app.staticTexts["Try again in a second."].exists, "the load-failed card has no body")
-        XCTAssertTrue(staysFalse(for: 1) { app.buttons["Dismiss"].exists }, "the load-failed card can be closed")
-        XCTAssertFalse(pin(app).exists, "a failed load drew the pin")
-
-        let retry = app.buttons["Retry"].firstMatch
-        XCTAssertTrue(retry.exists, "the load-failed card has no Retry")
-        retry.tapAtRest()
-        XCTAssertTrue(pin(app).waitUntilExists(timeout: 10), "Retry did not load the pin")
-        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Retry left the load-failed card up")
-    }
-
     /// protects=a search result row clears the search, closes the sheet and lands on the map with the bodega's
     /// pin there to tap (#213 DS5); the detail it opens shows the map preview and Directions, and Show on Map
     /// pops it with the pin still on screen (#150 AC 1, AC 3); the landing is pitched, MapKit's pitch toggle
@@ -260,5 +197,47 @@ final class FiltersSearchUITests: XCTestCase {
             app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10),
             "the spotlit pin did not open its detail after levelling"
         )
+    }
+}
+
+/// The top bar's check at the largest text size, on `BottomCardUITests`' launch at that size (#311). Starts in
+/// portrait and leaves the device in landscape, as that test's next part needs it.
+@MainActor
+enum TopBarParts {
+    /// The retired switch's identifiers (`browseMode.principal` / `.trailing`).
+    private static let retiredSwitchIDs = ["browseMode.principal", "browseMode.trailing"]
+
+    /// protects=at the largest accessibility text size in landscape the top bar still shows every control
+    /// (Filters | Your Walks, Settings, Add, in that trailing order since #213 PR 3; PR 2 moved Locate Me to the
+    /// map's corner), none dropped or folded into an overflow menu, Locate Me is not in it, and no Map/List
+    /// switch exists in portrait or landscape (#213 AC 1, the toolbar-fit assertion of the retired #160 eng D3
+    /// test); fails_when=a control is missing or out of order, Locate Me is back in the bar, or any form of the
+    /// switch (principal, trailing, a "List" button) is present; no_claim=overlap or truncation (screenshots),
+    /// other widths and sizes, the Duo, the floating buttons at AX5 (FloatingButtonsUITests, live QA).
+    static func topBarKeepsEveryControlAndNoModeSwitchInLandscape(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 20), "the map never appeared")
+        assertNoModeSwitch(app, "AX5 portrait")
+
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "AX5: the window never settled in landscape")
+        XCTAssertTrue(app.buttons["Filters"].firstMatch.waitUntilExists(timeout: 10), "AX5 landscape: no Filters")
+        // Scoped to the bar, where `figure.walk` no longer appears (#213 DS3).
+        let bar = app.navigationBars.firstMatch
+        XCTAssertFalse(bar.buttons["Locate Me"].exists, "AX5 landscape: Locate Me is still in the top bar")
+        let order = ["Your Walks", "Settings", "Add Bodega"]
+        let buttons = order.map { bar.buttons[$0].firstMatch }
+        for (label, button) in zip(order, buttons) {
+            XCTAssertTrue(button.exists, "AX5 landscape: \(label) is missing from the top bar")
+        }
+        let xs = buttons.map(\.frame.minX)
+        XCTAssertEqual(xs, xs.sorted(), "AX5 landscape trailing order is not \(order): x origins \(xs)")
+        assertNoModeSwitch(app, "AX5 landscape")
+    }
+
+    private static func assertNoModeSwitch(_ app: XCUIApplication, _ step: String, line: UInt = #line) {
+        for id in retiredSwitchIDs {
+            XCTAssertFalse(app.descendants(matching: .any)[id].exists, "\(step): \(id) exists", line: line)
+        }
+        XCTAssertFalse(app.buttons["List"].exists, "\(step): a List button exists", line: line)
+        XCTAssertFalse(app.buttons["Browse Mode"].exists, "\(step): a Browse Mode control exists", line: line)
     }
 }

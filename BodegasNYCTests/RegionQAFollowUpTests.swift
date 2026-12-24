@@ -46,7 +46,7 @@ struct RegionQAFollowUpTests {
         let link = try #require(ShareWalkForm.link(for: lancaster))
         #expect(link.absoluteString.hasPrefix(SharedWalkLink.base + "#2."))
         #expect(SharedWalkLink.decode(link) == .walk(lancaster))
-        let drawing = await SharedWalkDrawing.load(lancaster, loader: StreetGridLoader())
+        let drawing = await SharedWalkDrawing.load(lancaster, loader: StreetGridLoader { try StreetGridLoader.shared.grid(for: $0) })
         guard case .ready(let runs, let known) = drawing else {
             Issue.record("the Lancaster link did not draw: \(drawing)")
             return
@@ -127,7 +127,7 @@ struct RegionQAFollowUpTests {
     @Test func noBlockIDIsInTwoBundledRegions() throws {
         var seen: [UInt32: Int] = [:]
         for region in RegionCatalog.shipped.regions {
-            let grid = try StreetGridLoader.bundled(region.id)
+            let grid = try StreetGridLoader.shared.grid(for: region.id)
             #expect(grid.segmentCount > 0, "\(region.id) has blocks")
             for id in grid.physicalIDs {
                 if let other = seen[id], other != region.id {

@@ -115,9 +115,11 @@ enum RegionFixtures {
     // MARK: Lancaster
 
     /// A loader that parses region 1 as the corner fixture grid (fast) and
-    /// every other region from the bundle, counting parses per region.
+    /// every other region from the bundle, counting parses per region. What
+    /// is counted is this loader's calls; the grid it hands back is the
+    /// process's one parse of that file (2 s each in a Debug build, #311).
     static func countingLoader() -> StreetGridLoader {
-        StreetGridLoader { id in id == 1 ? F.cornerGrid() : try StreetGridLoader.bundled(id) }
+        StreetGridLoader { id in id == 1 ? F.cornerGrid() : try StreetGridLoader.shared.grid(for: id) }
     }
 
     /// The real catalog's actor on `loader`.

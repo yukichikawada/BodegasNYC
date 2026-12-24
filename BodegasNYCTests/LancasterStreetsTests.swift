@@ -40,7 +40,7 @@ struct LancasterStreetsTests {
     /// no_claim=cell precision (about 110 m by 145 m here) is the rule's, so "available" can reach a little
     /// past the last street.
     @Test func availableHereFollowsTheStreetsNotTheBox() throws {
-        let grid = try StreetGridLoader.bundled(2)
+        let grid = try StreetGridLoader.shared.grid(for: 2)
         let mask = grid.areaMask(areas: Region.lancaster.countedAreas)
         let lancasterOnly = grid.areaMask(areas: [.lancaster])
         let lancasterWalking = SegmentFilter(areaCodes: [Area.lancaster.code], roadClasses: [StreetGrid.streetClass])
@@ -111,7 +111,7 @@ struct LancasterStreetsTests {
     /// these walks credit, or the connector comes back; no_claim=whether these outcomes are right for
     /// Lancaster: that is the owner's call, and fixes on the centreline say nothing about GPS drift.
     @Test func lancasterLongAndShortBlocks() throws {
-        let grid = try StreetGridLoader.bundled(2)
+        let grid = try StreetGridLoader.shared.grid(for: 2)
         let long = grid.index(ofPhysicalID: Self.longBlock)!
         #expect(abs(grid.length(of: long) - 1_983) < 1)
 

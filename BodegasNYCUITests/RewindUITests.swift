@@ -8,39 +8,16 @@
 //  DEBUG `-UITestFixtures` seam with the five walk days of
 //  `-UITestWalkedDays` (100, 35, 9, 3 and 1 days back) on a pinned clock.
 //  The camera is not asserted here (eng E5: no UI test can read it; the
-//  unit test `RewindCommandsHoldNoCamera` covers Rewind's paths).
+//  unit test `RewindCommandsHoldNoCamera` covers Rewind's paths). Runs on
+//  `RecapUITests`' launch, which has the same history and clock (#311).
 //
 
 import XCTest
 
-final class RewindUITests: XCTestCase {
-    /// Must match `UITestFixtures.bodegaName` in the app target.
-    private static let fixtureBodegaName = "Fixture Deli"
-    /// As `BodegasNYCUITests.pinnedNow`: 2:18 am on November 27, so today's
-    /// walk day is November 26 and yesterday's walk is November 25.
-    private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-27T02:18:00-05:00")!
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-    }
-
-    @MainActor
-    private func launch() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments += [
-            "-UITestFixtures",
-            "-firstRun.hasCompletedOnboarding", "YES",
-            "-firstRun.hasSeenStreetsWalkedIntro", "YES",
-            // Recording off: the persisted intent outlives a run on the pinned device (#227).
-            "-streetsWalked.isTrackingEnabled", "NO",
-            "-UITestWalkedDays",
-            "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
-        ]
-        app.launchArguments += UITestLaunch.noAnimations
-        app.launch()
-        return app
-    }
-
+/// Rewind's check on a `-UITestWalkedDays` launch at 2:18 am on November 27, 2026, so today's walk day is November 26
+/// and yesterday's walk is November 25. Closing Rewind leaves the map as a fresh launch has it.
+@MainActor
+enum RewindParts {
     /// protects=spec AC 6 and rule 12, design DS4.8 and DS4.11: with walk days before today the Rewind button
     /// is on the rail; tapping it shows the card on today ("Day" valued "Thursday, November 26, today, …"),
     /// the Previous Day chevron moves the value to Wednesday, November 25, no bodega pin is in the tree while
@@ -49,10 +26,9 @@ final class RewindUITests: XCTestCase {
     /// fixture pin stays in the accessibility tree while open, or close leaves the card up or the pin gone;
     /// no_claim=the map's drawn blocks (simulator captures on the PR), the camera (eng E5, unit test), the
     /// drag and its snap, VoiceOver focus moves (device check), the fixture history stands in for a real one.
-    @MainActor
-    func testRewindStepsBackHidesPinsAndCloses() throws {
-        let app = launch()
-        let pin = app.buttons[Self.fixtureBodegaName].firstMatch
+    static func rewindStepsBackHidesPinsAndCloses(_ app: XCUIApplication) {
+        // `UITestFixtures.bodegaName` in the app target.
+        let pin = app.buttons["Fixture Deli"].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "the fixture pin never appeared")
         let rewind = app.buttons["map.rewind"]
         XCTAssertTrue(rewind.waitUntilExists(timeout: 30), "no Rewind button with the five walk days")

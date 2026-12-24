@@ -99,10 +99,37 @@ func makeTestBodega(
     return try PostgRESTDecoding.makeDecoder().decode(Bodega.self, from: data)
 }
 
+/// `body` on every item, several at a time and off the main actor, with the results in the items' order (#311).
+///
+/// For tests that check one rule at every position of a history: each position is seconds of matching in a Debug
+/// build and has its own store, and `run-tests.sh` runs one test at a time (`-parallel-testing-enabled NO`), so one
+/// after another they used one core of ten. Only for bodies that share nothing they write: a body must make its own
+/// `ModelContainer`, and seed it through a `ModelContext` of its own, not `mainContext`. Not for bodies that
+/// only run the matcher on one shared grid: in a Debug build every task then retains the same arrays at each step,
+/// and side by side two such tests took two and five times as long as one after another.
+func inParallel<Item: Sendable, Output: Sendable>(
+    _ items: some Collection<Item>, _ body: @escaping @Sendable (Item) async throws -> Output
+) async throws -> [Output] {
+    let width = max(2, ProcessInfo.processInfo.activeProcessorCount - 2)
+    return try await withThrowingTaskGroup(of: (Int, Output).self) { group in
+        var waiting = Array(items).enumerated().makeIterator()
+        var outputs: [Int: Output] = [:]
+        func startNext() {
+            guard let (index, item) = waiting.next() else { return }
+            group.addTask { (index, try await body(item)) }
+        }
+        for _ in 0 ..< width { startNext() }
+        while let (index, output) = try await group.next() {
+            outputs[index] = output
+            startNext()
+        }
+        return outputs.sorted { $0.key < $1.key }.map(\.value)
+    }
+}
+
 /// An in-memory `ModelContainer` for the Streets Walked models
 /// (`WalkedPoint`, plus `WalkedBlock` and `WalkedMatchState` since #108) —
 /// isolated per test, never touches disk.
-@MainActor
 func makeInMemoryModelContainer() throws -> ModelContainer {
     try ModelContainer(
         for: Schema(StreetsWalkedSchema.models),

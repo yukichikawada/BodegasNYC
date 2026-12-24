@@ -21,7 +21,8 @@ struct LancasterMatchingTests {
     private typealias R = RegionFixtures
     private typealias F = StreetFixtures
 
-    private static func lancasterGrid() throws -> StreetGrid { try StreetGridLoader.bundled(2) }
+    /// Parsed once for this process: about 2 s in a Debug build (#311).
+    private static func lancasterGrid() throws -> StreetGrid { try StreetGridLoader.shared.grid(for: 2) }
 
     /// 2027-02-10 03:30 in Los Angeles (PST, UTC-8): 06:30 in New York.
     private static let pacificEarlyMorning: Date = {

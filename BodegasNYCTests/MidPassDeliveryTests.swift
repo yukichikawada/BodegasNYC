@@ -80,18 +80,18 @@ struct MidPassDeliveryTests {
 
     /// Two days of history (rides unknown, Motion & Fitness answering throughout) with the pieces every seed
     /// holds, then a walk in region 1, then new fixes (the tail an incremental pass matches).
-    private static let history: [WalkedPointSnapshot] = {
+    private nonisolated static let history: [WalkedPointSnapshot] = {
         var rng = SplitMix(state: 263)
         let history = X.withFeatures(X.history(&rng, days: 2, maxFixes: 50))
         let end = (history.last?.recordedAt.timeIntervalSince(F.baseDate) ?? 0) + 86_400
         return D.marked(history, .unknown) + (0 ..< 4).map { D.fix(Double($0) * 14, 0, end + Double($0) * 10, .walking) }
     }()
 
-    private static let activity = X.activity(for: history)
-    private static let tailCount = 4
+    private nonisolated static let activity = X.activity(for: history)
+    private nonisolated static let tailCount = 4
 
     /// The late fix of a day-scoped pass: a region 2 fix a third of the way in.
-    private static var late: Int {
+    private nonisolated static var late: Int {
         let inNorth = history.indices.filter { D.north.bounds.contains(history[$0].coordinate) }
         return inNorth[inNorth.count / 3]
     }
@@ -114,7 +114,7 @@ struct MidPassDeliveryTests {
     /// Runs `kind`'s pass with the fix at `index` delivered `when`, then one more pass: the saved state, or `nil`
     /// when the pass never got there.
     /// Also how many times the first pass recounted (`.historyRecount`).
-    private static func run(
+    private nonisolated static func run(
         _ kind: Kind, delivering index: Int, when: When
     ) async throws -> (saved: X.Saved?, container: ModelContainer, recounts: Int) {
         let fix = history[index]
@@ -127,11 +127,12 @@ struct MidPassDeliveryTests {
         case .whole: break
         }
         let container = try makeInMemoryModelContainer()
-        try D.seed(early, in: container.mainContext)
+        let context = ModelContext(container)
+        try D.seed(early, in: context)
         _ = await X.actor(container, activity: activity, pageSize: 8).catchUp()
         switch kind {
-        case .incremental: try D.seed(tail, in: container.mainContext)
-        case .dayScoped, .fallback: try D.seed([history[late]], in: container.mainContext)
+        case .incremental: try D.seed(tail, in: context)
+        case .dayScoped, .fallback: try D.seed([history[late]], in: context)
         case .whole: break
         }
         let save: @Sendable () throws -> Void = {
@@ -176,11 +177,12 @@ struct MidPassDeliveryTests {
     }
 
     /// The store equals a whole rebuild of itself, and the delivered fix is matched.
-    private static func check(_ saved: X.Saved, _ container: ModelContainer, kind: Kind, fix: UUID) async throws -> [String] {
+    private nonisolated static func check(_ saved: X.Saved, _ container: ModelContainer, kind: Kind, fix: UUID) async throws -> [String] {
         var found: [String] = []
         if saved.matched[fix] != true { found.append("left unmatched") }
-        try container.mainContext.delete(model: RegionMatchState.self)
-        try container.mainContext.save()
+        let context = ModelContext(container)
+        try context.delete(model: RegionMatchState.self)
+        try context.save()
         _ = await X.actor(container, northStamp: kind == .whole ? 3 : 2, activity: activity, pageSize: 8).catchUp()
         return found + saved.differences(from: try X.saved(container))
     }
@@ -198,21 +200,23 @@ struct MidPassDeliveryTests {
     @Test(arguments: Kind.allCases)
     func aFixDeliveredDuringAPassIsLeftForTheNext(_ kind: Kind) async throws {
         let reads: [When] = kind == .incremental ? [] : (X.exhaustive ? (1 ... 40).map { .read($0) } : [.read(1), .read(4)])
-        var tried = 0
-        var failures: [String] = []
-        for index in Self.delivered {
-            for when in [When.planning, .motionQuery] + reads {
-                let (saved, container, recounts) = try await Self.run(kind, delivering: index, when: when)
-                guard let saved else { continue }
-                tried += 1
-                if kind == .incremental, when == .planning, recounts != 1 {
-                    // The late fix turns the incremental plan into a history plan, planned once (QA round 4).
-                    failures.append("\(kind) delivered \(index) \(when): \(recounts) recounts, not 1")
-                }
-                failures += try await Self.check(saved, container, kind: kind, fix: Self.history[index].id)
-                    .map { "\(kind) delivered \(index) \(when): \($0)" }
-            }
+        let deliveries = Self.delivered.flatMap { index in
+            ([When.planning, .motionQuery] + reads).map { (index: index, when: $0) }
         }
+        // `nil` for a delivery whose seam the pass never got to.
+        let outcomes = try await inParallel(deliveries) { index, when -> [String]? in
+            let (saved, container, recounts) = try await Self.run(kind, delivering: index, when: when)
+            guard let saved else { return nil }
+            var failures: [String] = []
+            if kind == .incremental, when == .planning, recounts != 1 {
+                // The late fix turns the incremental plan into a history plan, planned once (QA round 4).
+                failures.append("\(kind) delivered \(index) \(when): \(recounts) recounts, not 1")
+            }
+            return failures + (try await Self.check(saved, container, kind: kind, fix: Self.history[index].id)
+                .map { "\(kind) delivered \(index) \(when): \($0)" })
+        }.compactMap(\.self)
+        let tried = outcomes.count
+        let failures = outcomes.flatMap(\.self)
         print("B2 mid-pass delivery \(kind): \(tried) deliveries, \(failures.count) differences")
         for failure in failures.prefix(8) { print("B2 mid-pass delivery: \(failure)") }
         #expect(failures.isEmpty)

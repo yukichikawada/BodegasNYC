@@ -81,11 +81,13 @@ struct ShareWalkSheetFitTests {
             window.rootViewController = nil
         }
 
-        /// The bar's measured height moves Share between the bar and the scroll: a few passes to settle.
+        /// The bar's measured height moves Share between the bar and the scroll: a few passes to settle. Each sleep
+        /// only gives the run loop a turn: after 2 ms ones every form here had the frames it had after ten more
+        /// passes of 10 ms (checked once in all these tests, #311).
         func settle() async {
             for _ in 0 ..< 5 {
                 window.layoutIfNeeded()
-                try? await Task.sleep(for: .milliseconds(10))
+                try? await Task.sleep(for: .milliseconds(2))
             }
         }
 

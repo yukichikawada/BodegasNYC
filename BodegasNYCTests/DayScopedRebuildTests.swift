@@ -57,10 +57,12 @@ struct DayScopedRebuildTests {
             try D.seed(fixes, in: reference.mainContext)
             _ = await X.actor(reference, activity: activity).catchUp()
             let onePass = marked ? try X.saved(reference) : nil
-            for late in 0 ..< fixes.count - 1 {
-                let outcome = try await LateFixRuns.compare(
+            let outcomes = try await inParallel(0 ..< fixes.count - 1) { late in
+                try await LateFixRuns.compare(
                     fixes, late: late, before: activity, after: activity, onePass: onePass
                 )
+            }
+            for (late, outcome) in outcomes.enumerated() {
                 failures += outcome.differences.map { "seed \(seed) late \(late): \($0)" }
                 scopedPasses += outcome.scoped.count
                 multiDay += outcome.scoped.filter { $0.count >= 2 }.count
@@ -83,11 +85,11 @@ struct DayScopedRebuildTests {
         let history = Self.history(seed: 4)
         let fixes = D.marked(history, .unknown)
         let activity = X.activity(for: history)
-        var failures: [String] = []
-        for late in stride(from: 0, to: fixes.count - 1, by: X.exhaustive ? 4 : 8) {
-            let outcome = try await LateFixRuns.compare(fixes, late: late, before: activity, after: activity, pageSize: 4)
-            failures += outcome.differences.map { "late \(late): \($0)" }
-        }
+        let positions = Array(stride(from: 0, to: fixes.count - 1, by: X.exhaustive ? 4 : 8))
+        let failures = try await inParallel(positions) { late in
+            try await LateFixRuns.compare(fixes, late: late, before: activity, after: activity, pageSize: 4)
+                .differences.map { "late \(late): \($0)" }
+        }.flatMap(\.self)
         #expect(failures.isEmpty, "\(failures.prefix(5))")
     }
 }

@@ -40,15 +40,44 @@ final class BottomCardUITests: XCTestCase {
         add(shot)
     }
 
+    /// protects=#299: in portrait at the largest text size the paused card leaves 8 pt over Locate Me on an iPhone 17
+    /// Pro, so with MapKit's 3D toggle up (block zoom) Locate Me is gone, element included, and it is back and
+    /// hittable once the card is dismissed; fails_when=the button lies over the toggle, as on main d18f640 (both at
+    /// y 124 to 176), or stays away; no_claim=the iPhone SE, where the card alone leaves no room (unit test, live QA).
+    /// The landscape check runs between the two halves (#311): it is the one that dismisses the card.
+    @MainActor
+    func testThePausedCardHidesLocateMeAndFitsInLandscapeAtTheLargestTextSize() throws {
+        // `BodegasNYCUITestsLaunchTests` leaves the device in landscape, where the card sits beside the rail. Set
+        // before the launch too: a map turned to portrait shows about twice the height, so the span is small enough
+        // for the 3D toggle (840 m) either way.
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(recording: true, [
+            "-UITestLocationWhenInUse", "-UITestMapCenter", "40.7128,-74.0060", "-UITestMapSpan", "0.0012"
+        ])
+        defer { _ = rotate(app, to: .portrait) }
+        let title = app.staticTexts["Recording paused."]
+        XCTAssertTrue(title.waitUntilExists(timeout: 30), "the paused card never showed")
+        XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
+        XCTAssertTrue(app.buttons["ModeButton3D"].waitUntilExists(timeout: 15), "no 3D toggle at block zoom")
+        let locateMe = app.buttons["map.locateMe"]
+        XCTAssertTrue(locateMe.waitUntilGone(timeout: 5), "Locate Me \(locateMe.frame) has no room but is up")
+        capture("paused-card-ax5-portrait-block-zoom")
+
+        XCTContext.runActivity(named: "testThePausedCardFitsInLandscapeAtTheLargestTextSize") { _ in
+            thePausedCardFitsInLandscape(app)
+        }
+        XCTAssertTrue(rotate(app, to: .portrait), "the window never settled back in portrait")
+        XCTAssertFalse(title.exists, "the dismissed card came back")
+        XCTAssertTrue(locateMe.waitUntilHittable(timeout: 5), "Locate Me did not come back")
+    }
+
     /// protects=#291: at the largest accessibility text size in landscape the "Recording paused." card stays on
     /// screen: its title is wholly inside the window and under the top bar, Dismiss is hittable, Open Settings is
     /// hittable after a swipe up on the card, and Dismiss (after swiping back) closes the card;
     /// fails_when=the card grows past the top of the screen, does not scroll, or a scrolled card drops an action;
     /// no_claim=other cards, text sizes and phones (`MapBottomCardFitTests`), the look, VoiceOver.
     @MainActor
-    func testThePausedCardFitsInLandscapeAtTheLargestTextSize() throws {
-        let app = launch(recording: true, ["-UITestLocationWhenInUse"])
-        defer { _ = rotate(app, to: .portrait) }
+    private func thePausedCardFitsInLandscape(_ app: XCUIApplication) {
         let title = app.staticTexts["Recording paused."]
         XCTAssertTrue(title.waitUntilExists(timeout: 30), "the paused card never showed")
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
@@ -76,32 +105,6 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss did not come back")
         dismiss.tapAtRest()
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
-    }
-
-    /// protects=#299: in portrait at the largest text size the paused card leaves 8 pt over Locate Me on an iPhone 17
-    /// Pro, so with MapKit's 3D toggle up (block zoom) Locate Me is gone, element included, and it is back and
-    /// hittable once the card is dismissed; fails_when=the button lies over the toggle, as on main d18f640 (both at
-    /// y 124 to 176), or stays away; no_claim=the iPhone SE, where the card alone leaves no room (unit test, live QA).
-    @MainActor
-    func testLocateMeGivesWayToATallCardUnderTheMapsOwnControls() throws {
-        // `BodegasNYCUITestsLaunchTests` leaves the device in landscape, where the card sits beside the rail. Set
-        // before the launch too: a map turned to portrait shows about twice the height, so the span is small enough
-        // for the 3D toggle (840 m) either way.
-        XCUIDevice.shared.orientation = .portrait
-        let app = launch(recording: true, [
-            "-UITestLocationWhenInUse", "-UITestMapCenter", "40.7128,-74.0060", "-UITestMapSpan", "0.0012"
-        ])
-        let title = app.staticTexts["Recording paused."]
-        XCTAssertTrue(title.waitUntilExists(timeout: 30), "the paused card never showed")
-        XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
-        XCTAssertTrue(app.buttons["ModeButton3D"].waitUntilExists(timeout: 15), "no 3D toggle at block zoom")
-        let locateMe = app.buttons["map.locateMe"]
-        XCTAssertTrue(locateMe.waitUntilGone(timeout: 5), "Locate Me \(locateMe.frame) has no room but is up")
-        capture("paused-card-ax5-portrait-block-zoom")
-
-        app.buttons["Dismiss"].firstMatch.tapAtRest()
-        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
-        XCTAssertTrue(locateMe.waitUntilHittable(timeout: 5), "Locate Me did not come back")
     }
 
     /// protects=#291 QA: "Couldn't reach the map." with its symbol is too tall for an iPhone 17 Pro in landscape at the
@@ -148,15 +151,17 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertEqual(app.buttons["Dismiss"].firstMatch.frame.minY, -1, accuracy: 2)
     }
 
-    /// One launch (#236) for the two cards that fit without scrolling; placement, which closes Rewind, goes last.
+    /// One launch (#236) for the top bar (#311) and the two cards that fit without scrolling; placement, which closes
+    /// Rewind, goes last.
     @MainActor
-    func testRewindAndPlacementShowEveryControlInLandscapeAtTheLargestTextSize() throws {
+    func testTopBarRewindAndPlacementShowEveryControlInLandscapeAtTheLargestTextSize() throws {
         let app = launch(recording: false, [
             "-firstRun.hasAddedFirstBodega", "YES", "-UITestWalkedDays", "-UITestNow", "2026-11-27T07:18:00Z"
         ])
         defer { _ = rotate(app, to: .portrait) }
-        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 30), "the map never appeared")
-        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTContext.runActivity(named: "testTopBarKeepsEveryControlAndNoModeSwitchAtAccessibilitySizeInLandscape") { _ in
+            TopBarParts.topBarKeepsEveryControlAndNoModeSwitchInLandscape(app)
+        }
         XCTContext.runActivity(named: "rewindShowsItsRulerAndChevrons") { _ in rewindShowsItsRulerAndChevrons(app) }
         XCTContext.runActivity(named: "placementShowsItsThreeButtons") { _ in placementShowsItsThreeButtons(app) }
     }

@@ -17,7 +17,6 @@ import SwiftData
 
 @testable import BodegasNYC
 
-@MainActor
 enum LateFixRuns {
     typealias D = DrivingFixtures
     typealias X = RebuildFixtures
@@ -85,7 +84,8 @@ enum LateFixRuns {
         let fix = early.remove(at: late)
 
         let container = try makeInMemoryModelContainer()
-        try D.seed(early, in: container.mainContext)
+        let context = ModelContext(container)
+        try D.seed(early, in: context)
         let first = X.actor(container, activity: before, pageSize: pageSize)
         _ = await first.catchUp()
         let actor = X.actor(
@@ -95,7 +95,7 @@ enum LateFixRuns {
         _ = await actor.history(regionID: 2)
         _ = await actor.drivenHistories(showing: 2)
         let (_, loaded) = await read(actor)
-        try D.seed([fix], in: container.mainContext)
+        try D.seed([fix], in: context)
         _ = await actor.catchUp()
         let scoped = await actor.scopedRebuilds(regionID: 1) + actor.scopedRebuilds(regionID: 2)
         let whole = await actor.rebuildCount(regionID: 1) + actor.rebuildCount(regionID: 2) - scoped.count
@@ -103,11 +103,12 @@ enum LateFixRuns {
         let saved = try X.saved(container)
 
         let reference = try makeInMemoryModelContainer()
-        try D.seed(early, in: reference.mainContext)
+        let referenceContext = ModelContext(reference)
+        try D.seed(early, in: referenceContext)
         _ = await X.actor(reference, activity: before, pageSize: pageSize).catchUp()
-        try D.seed([fix], in: reference.mainContext)
-        try reference.mainContext.delete(model: RegionMatchState.self)
-        try reference.mainContext.save()
+        try D.seed([fix], in: referenceContext)
+        try referenceContext.delete(model: RegionMatchState.self)
+        try referenceContext.save()
         _ = await X.actor(reference, northStamp: lateNorthStamp, activity: after, pageSize: pageSize).catchUp()
         let (expected, _) = await read(X.actor(reference, northStamp: lateNorthStamp, activity: after, pageSize: pageSize))
 

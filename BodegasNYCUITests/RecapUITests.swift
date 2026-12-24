@@ -48,13 +48,17 @@ final class RecapUITests: XCTestCase {
         return app
     }
 
-    /// One launch for playback and Share Video (#236): playback ends with Done, and Your Walks keeps its tab and
-    /// Recap month in view state that a new presentation starts afresh (October, not playing), so Share Video opens
-    /// Recap as a fresh launch would. An activity named after each old test wraps its part, so a failure names it.
+    /// One launch for Rewind, playback, landscape (#311) and Share Video (#236): Rewind closes, the next two end with
+    /// Done, upright, and Your Walks keeps its tab and Recap month in view state that a new presentation starts afresh (October, not
+    /// playing), so the next part opens Recap as a fresh launch would. An activity named after each old test wraps its part, so a failure names it.
     @MainActor
-    func testRecapPlaysPausesAndSharesItsVideo() throws {
+    func testRewindThenRecapPlaysPausesTurnsAndSharesItsVideo() throws {
         let app = launch()
+        XCTContext.runActivity(named: "testRewindStepsBackHidesPinsAndCloses") { _ in
+            RewindParts.rewindStepsBackHidesPinsAndCloses(app)
+        }
         XCTContext.runActivity(named: "testRecapPlaysAndPauses") { _ in recapPlaysAndPauses(app) }
+        XCTContext.runActivity(named: "testRecapInLandscape") { _ in recapInLandscape(app) }
         XCTContext.runActivity(named: "testShareVideoReachesTheShareSheet") { _ in shareVideoReachesTheShareSheet(app) }
     }
 
@@ -123,8 +127,7 @@ final class RecapUITests: XCTestCase {
     /// no_claim=the picture, labels and slider one by one (they are one VoiceOver element, so the tree holds the
     /// group), large Dynamic Type in landscape (the page scrolls; not driven here), other phones.
     @MainActor
-    func testRecapInLandscape() throws {
-        let app = launch()
+    private func recapInLandscape(_ app: XCUIApplication) {
         let yourWalks = app.navigationBars.firstMatch.buttons["Your Walks"]
         XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Your Walks")
         yourWalks.tap()
@@ -136,10 +139,11 @@ final class RecapUITests: XCTestCase {
         XCTAssertTrue(play.waitUntilEnabled(timeout: 20), "Play never enabled: the picture was not made")
 
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
-        // Let the rotation's layout settle before reading frames.
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
         let month = app.staticTexts["recap.month"]
         let day = app.descendants(matching: .any)["recap.day"]
+        // The rotation's layout settles before the frames below are read.
+        XCTAssertTrue(day.waitUntilAtRest(timeout: 5, interval: 0.25), "the Day element never came to rest")
+        XCTAssertTrue(play.waitUntilAtRest(timeout: 5, interval: 0.25), "Play never came to rest")
         XCTAssertTrue(month.waitUntilExists(timeout: 5) && month.isHittable, "no month row in landscape")
         XCTAssertTrue(day.waitUntilExists(timeout: 5) && day.isHittable, "no Day element in landscape")
         XCTAssertTrue(play.isHittable, "Play is not on screen in landscape")
@@ -160,6 +164,8 @@ final class RecapUITests: XCTestCase {
         XCTAssertTrue(play.waitUntil(label: "Play", timeout: 3), "Pause did not become Play in landscape")
 
         XCTAssertTrue(rotate(app, to: .portrait), "the device did not come back to portrait")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(month.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects=#221 PR 2 end to end (DS3 items 5 and 6, DS5, DS8): the privacy lines show above Share Video;

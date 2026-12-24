@@ -7,7 +7,7 @@ Usage:
   <bundle>   a result bundle, e.g. the newest under build/dd/Logs/Test/
   --titles   also print the time by activity title prefix (first two words)
   test ...   print a timeline for these tests: a method name
-             ("testRecapInLandscape"), Class/method, or a class name
+             ("testLosAngelesScreens"), Class/method, or a class name
 
 Prints the UI tests' time per class, then their top-level activity time by
 kind. An activity's time is the gap to the next top-level activity's start

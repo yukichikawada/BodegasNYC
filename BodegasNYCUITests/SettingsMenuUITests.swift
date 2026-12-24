@@ -50,7 +50,8 @@ final class SettingsMenuUITests: XCTestCase {
     @MainActor
     private func revealStatus(_ app: XCUIApplication, _ status: XCUIElement) {
         let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        guard city.waitUntilExists(timeout: 10), !status.isHittable else { return }
+        // `exists` first: `isHittable` on a row not in the tree yet costs XCUITest's 1 s retry (#311).
+        guard city.waitUntilExists(timeout: 10), !(status.exists && status.isHittable) else { return }
         let grabber = app.buttons["Sheet Grabber"].firstMatch
         guard grabber.exists, grabber.value as? String == "Half screen" else { return }
         grabber.tap()
@@ -94,6 +95,18 @@ final class SettingsMenuUITests: XCTestCase {
         }
     }
 
+    /// One launch for the floating button, the top bar and the menu with history (#311): Done leaves the map as a
+    /// fresh launch has it, and the menu, left open, goes last.
+    @MainActor
+    func testFloatingButtonTopBarAndTheSettingsMenuWithHistory() throws {
+        let app = launch(["-UITestWalkedBlocks"])
+        XCTContext.runActivity(named: "testWithTheSeededBlockTheButtonShowsNYCAndOpensYourBlocks") { _ in
+            FloatingButtonsParts.withTheSeededBlockTheButtonShowsNYCAndOpensYourBlocks(app)
+        }
+        XCTContext.runActivity(named: "testTopBarOrderAndYourWalksInOneTap") { _ in topBarOrderAndYourWalksInOneTap(app) }
+        XCTContext.runActivity(named: "testSettingsMenuWithHistoryInOrder") { _ in settingsMenuWithHistoryInOrder(app) }
+    }
+
     /// protects=the top bar reads Filters | Your Walks, Settings, Add Bodega left to right, with no Account or
     /// Streets Walked item in it (`figure.walk` lives only on the floating button), and one tap on Your Walks
     /// opens the Your Walks sheet, which Done closes (#213 AC 4, DS3); fails_when=an item is missing, out of
@@ -101,8 +114,7 @@ final class SettingsMenuUITests: XCTestCase {
     /// no_claim=the glyphs (live QA captures), VoiceOver's order and focus return (not observable from
     /// XCUITest; live QA), other widths (FiltersSearchUITests covers AX5 landscape).
     @MainActor
-    func testTopBarOrderAndYourWalksInOneTap() throws {
-        let app = launch(["-UITestWalkedBlocks"])
+    private func topBarOrderAndYourWalksInOneTap(_ app: XCUIApplication) {
         let bar = app.navigationBars.firstMatch
         let order = ["Filters", "Your Walks", "Settings", "Add Bodega"]
         let buttons = order.map { bar.buttons[$0].firstMatch }
@@ -131,8 +143,7 @@ final class SettingsMenuUITests: XCTestCase {
     /// the signed-in "Your Account…" row (fixtures have no session; SettingsMenuTests covers the model), each
     /// row's flow (the export and import tests).
     @MainActor
-    func testSettingsMenuWithHistoryInOrder() throws {
-        let app = launch(["-UITestWalkedBlocks", "-streetsWalked.isTrackingEnabled", "NO"])
+    private func settingsMenuWithHistoryInOrder(_ app: XCUIApplication) {
         let button = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(button.waitUntilExists(timeout: 20), "the floating Streets Walked button never appeared")
         XCTAssertTrue(waitForLabel(button, "Your Blocks", timeout: 20), "the seeded history was never read")
@@ -143,6 +154,25 @@ final class SettingsMenuUITests: XCTestCase {
         }
     }
 
+    /// One launch for the floating buttons' place, the intro the Streets Walked button opens, both buttons hiding
+    /// during placement (#236) and the menu without history (#311): the first part only reads the map, Not Now
+    /// leaves it as it was (the intro counts as seen from the start), Cancel ends placement, and the menu, left open,
+    /// goes last. An activity named after each old test wraps its part, so a failure names it.
+    @MainActor
+    func testFloatingButtonsAndTheSettingsMenuWithoutHistory() throws {
+        let app = launch()
+        XCTContext.runActivity(named: "testLocateMeIsOnTheMapAndNotInTheTopBar") { _ in
+            FloatingButtonsParts.locateMeIsOnTheMapAndNotInTheTopBar(app)
+        }
+        XCTContext.runActivity(named: "testTheButtonOpensTheIntroWithNoHistory") { _ in
+            FloatingButtonsParts.theButtonOpensTheIntroWithNoHistory(app)
+        }
+        XCTContext.runActivity(named: "testBothButtonsHideDuringPlacement") { _ in
+            FloatingButtonsParts.bothButtonsHideDuringPlacement(app)
+        }
+        try XCTContext.runActivity(named: "testSettingsMenuWithoutHistory") { _ in try settingsMenuWithoutHistory(app) }
+    }
+
     /// protects=with no history and recording off the Settings menu keeps every row in the same order, with
     /// Show Blocks and Export History… disabled and Import History…, Clear History… and Start Recording
     /// enabled, the old menus' rules unchanged (#213 AC 5; Clear is disabled only while a transfer is busy,
@@ -150,8 +180,7 @@ final class SettingsMenuUITests: XCTestCase {
     /// nothing to act on, or a rule changed in the move; no_claim=a busy transfer's disabling (SettingsMenuTests), signed in.
     /// The pinned device's on-disk walk store is assumed empty (as the intro test assumes).
     @MainActor
-    func testSettingsMenuWithoutHistory() throws {
-        let app = launch(["-streetsWalked.isTrackingEnabled", "NO"])
+    private func settingsMenuWithoutHistory(_ app: XCUIApplication) throws {
         openSettings(app)
         assertMenuOrder(app, "without history")
         for label in ["Show Blocks", "Export History\u{2026}"] {
@@ -160,6 +189,33 @@ final class SettingsMenuUITests: XCTestCase {
         for label in ["Import History\u{2026}", "Clear History\u{2026}", "Start Recording"] {
             XCTAssertTrue(row(app, label).isEnabled, "\(label) is disabled with no history")
         }
+        // #311: the menu is open and signed out, as the version row's check needs (`SettingsVersionUITests` before).
+        try XCTContext.runActivity(named: "testVersionRowIsInTheSignedOutSettingsMenu") { _ in
+            try versionRowIsInTheOpenSettingsMenu(app)
+        }
+    }
+
+    /// protects: signed out, the Settings menu (the Account menu before #213 PR 3) shows the installed version under Privacy Policy, VoiceOver hears
+    /// "Version <version>, build <build>" with this build's values (#191 AC 1, AC 2, AC 4).
+    /// fails_when: the row is missing, sits above Privacy Policy, reads the parenthesised form to VoiceOver, or
+    /// carries a version or build other than the bundle's.
+    /// no_claim: the row's look and that it does nothing on tap (live QA captures), accessibility text sizes
+    /// (capture). The expected values come from this test bundle's Info.plist, which the project builds from the
+    /// same MARKETING_VERSION and CURRENT_PROJECT_VERSION as the app target; a bump to one target alone fails here.
+    @MainActor
+    private func versionRowIsInTheOpenSettingsMenu(_ app: XCUIApplication) throws {
+        let row = app.descendants(matching: .any)["account.version"].firstMatch
+        XCTAssertTrue(row.waitUntilExists(timeout: 5), "the Settings menu has no version row")
+
+        let info = Bundle(for: Self.self).infoDictionary
+        let version = try XCTUnwrap(info?["CFBundleShortVersionString"] as? String)
+        let build = try XCTUnwrap(info?["CFBundleVersion"] as? String)
+        XCTAssertEqual(row.label, "Version \(version), build \(build)")
+
+        let privacy = app.descendants(matching: .any)["Privacy Policy"].firstMatch
+        XCTAssertTrue(privacy.exists, "the menu has no Privacy Policy")
+        XCTAssertLessThan(privacy.frame.minY, row.frame.minY, "the version row is not under Privacy Policy")
+        XCTAssertFalse(row.isEnabled, "the version row can be tapped")
     }
 
     /// protects=Your Blocks' status section (#213 PR 3): recording off it reads "Recording is off. Your blocks
