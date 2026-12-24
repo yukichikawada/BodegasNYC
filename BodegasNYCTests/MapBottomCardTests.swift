@@ -286,4 +286,48 @@ struct MapBottomCardTests {
         )
         #expect(content == .emptyState(.noBodegas))
     }
+
+    // MARK: Sent away (#313)
+
+    /// protects=#313 D1, D2 and D8: the recap card, every recorder problem, the add tip and the streets banner can be
+    /// flicked away, and no other card can; fails_when=one of the four keeps to its place, or a card whose only way on is
+    /// its button (Retry, Clear Filters, Done) can be thrown off the map; no_claim=the drag itself and what leaving
+    /// stores (`BottomCardUITests`, `RecapCardUITests`), Rewind and placement, which are not `Content`, and the medal.
+    @Test func onlyTheMessagesAreSentAway() throws {
+        let history = WalkedHistory(days: [
+            WalkedDaySummary(day: WalkedDayKey(value: 20261024), walkedIDs: [1, 2], newCount: 2, meters: 500)
+        ], cumulative: [], estimatedThroughDay: nil, version: 1)
+        let recap = try #require(RecapOffer(month: RecapMonth(year: 2026, month: 10), history: history))
+        for content in RecorderProblem.allCases.map(Card.Content.recorder)
+            + [.recapOffer(recap), .addTip, .emptyState(.noStreets)] {
+            #expect(content.swipesAway, "\(content)")
+        }
+        let staying: [Card.Content] = [
+            .emptyState(.noneNearby), .emptyState(.noneOnBlock), .emptyState(.noBodegas), .emptyState(.noFilterMatches),
+            .emptyState(.noSearchMatches(query: "Deli")), .emptyState(.loadFailed), .emptyState(.zoomInForBlocks),
+            .firstAdd(Self.firstAdd)
+        ]
+        for content in staying { #expect(!content.swipesAway, "\(content)") }
+    }
+
+    /// protects=#313 DS2: the dip plays once per launch, only on a map in front, never under Reduce Motion, with
+    /// animations off (the UI tests), or while the card is held; fails_when=any one of these does not stop it, or
+    /// nothing plays it; no_claim=when it plays and how it looks (recording).
+    @Test func theHintPlaysOnceAndOnlyWhereItIsWanted() {
+        func plays(
+            hasPlayed: Bool = false, isMapInFront: Bool = true, reduceMotion: Bool = false,
+            animationsEnabled: Bool = true, isTouched: Bool = false
+        ) -> Bool {
+            MapBottomCardHint.plays(
+                hasPlayed: hasPlayed, isMapInFront: isMapInFront, reduceMotion: reduceMotion,
+                animationsEnabled: animationsEnabled, isTouched: isTouched
+            )
+        }
+        #expect(plays())
+        #expect(!plays(hasPlayed: true))
+        #expect(!plays(isMapInFront: false))
+        #expect(!plays(reduceMotion: true))
+        #expect(!plays(animationsEnabled: false))
+        #expect(!plays(isTouched: true))
+    }
 }

@@ -127,7 +127,9 @@ nonisolated struct FormTip: Tip {
 }
 
 /// The tips' one look (spec D9, design DD13): headline title, subheadline
-/// message, no image, a close button, actions as `.bordered` buttons. A
+/// message, no image, a close button, actions as `.bordered` buttons. On the
+/// map card the close is only there while the card scrolls: one that fits is
+/// flicked away (#313 D9, the popover and the form row keep theirs). A
 /// popover gets a `.regularMaterial` background; inline (the map card, the
 /// form row) gets none, because the container already supplies it. The
 /// message is `.primary` on material (#95 D11: vibrant `.secondary`
@@ -136,6 +138,8 @@ nonisolated struct FormTip: Tip {
 struct BodegaTipStyle: TipViewStyle {
     var inline: Bool = false
     var onOpaqueSurface: Bool = false
+    /// The map card's way of closing the tip, for its scrolling form.
+    var onMapCardClose: (() -> Void)?
 
     func makeBody(configuration: Configuration) -> some View {
         let content = VStack(alignment: .leading, spacing: 12) {
@@ -157,8 +161,12 @@ struct BodegaTipStyle: TipViewStyle {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                CardCloseButton {
-                    configuration.tip.invalidate(reason: .tipClosed)
+                if let onMapCardClose {
+                    ScrollingCardClose(action: onMapCardClose)
+                } else {
+                    CardCloseButton {
+                        configuration.tip.invalidate(reason: .tipClosed)
+                    }
                 }
             }
             ForEach(configuration.actions) { action in
@@ -188,9 +196,10 @@ extension View {
     /// rounded background behind a custom style (and clips the text to its
     /// corners), so inline tips clear it: the container (the map card's
     /// material, the form row) is the only background (DD13). Pass
-    /// `onOpaqueSurface` for an opaque container (#95 D6).
-    func inlineBodegaTipStyle(onOpaqueSurface: Bool = false) -> some View {
-        tipViewStyle(BodegaTipStyle(inline: true, onOpaqueSurface: onOpaqueSurface))
+    /// `onOpaqueSurface` for an opaque container (#95 D6), `onMapCardClose`
+    /// for the map card, which is flicked away (#313).
+    func inlineBodegaTipStyle(onOpaqueSurface: Bool = false, onMapCardClose: (() -> Void)? = nil) -> some View {
+        tipViewStyle(BodegaTipStyle(inline: true, onOpaqueSurface: onOpaqueSurface, onMapCardClose: onMapCardClose))
             .tipBackground(Color.clear)
             .tipCornerRadius(0)
     }

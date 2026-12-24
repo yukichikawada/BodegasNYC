@@ -1,31 +1,5 @@
 import SwiftUI
 
-/// What a drag on the medal does (#307 spec "Flick", design DS11).
-nonisolated enum MilestoneMedalFlick {
-    enum Outcome: Equatable { case dismiss, stay }
-
-    static let threshold: CGFloat = 40
-    static let predictedThreshold: CGFloat = 120
-    static let minimumDistance: CGFloat = 8
-
-    /// At release: gone when the finger is below where it started and either
-    /// it went far enough or it was still going.
-    static func outcome(translation: CGSize, predictedEnd: CGSize) -> Outcome {
-        guard translation.height > 0 else { return .stay }
-        return isPastThreshold(translation) || predictedEnd.height >= predictedThreshold ? .dismiss : .stay
-    }
-
-    static func isPastThreshold(_ translation: CGSize) -> Bool { translation.height >= threshold }
-
-    /// Down with the finger, one to one; a fifth of the way up and to the
-    /// sides, 12 pt at most.
-    static func offset(for translation: CGSize) -> CGSize {
-        func band(_ distance: CGFloat) -> CGFloat { max(-12, min(12, distance * 0.2)) }
-        let down = translation.height > 0 ? translation.height : band(translation.height)
-        return CGSize(width: band(translation.width), height: down)
-    }
-}
-
 /// The medal's clock and curves (#307 spec "Motion", design D1, D3, DS7, DS9).
 nonisolated enum MilestoneMedalMotion {
     /// How a medal comes onto the map.

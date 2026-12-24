@@ -49,16 +49,6 @@ final class MilestoneMomentUITests: XCTestCase {
     @MainActor
     private func medal(_ app: XCUIApplication) -> XCUIElement { app.buttons["map.milestoneMedal"] }
 
-    /// Drags the medal down by `distance` and holds before letting go, so the drag has no speed left to dismiss with.
-    @MainActor
-    private func dragMedal(_ app: XCUIApplication, down distance: CGFloat) {
-        let start = medal(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(
-            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
-            withVelocity: .slow, thenHoldForDuration: 0.5
-        )
-    }
-
     @MainActor
     private func waitForCount(_ app: XCUIApplication) {
         XCTAssertTrue(
@@ -92,7 +82,7 @@ final class MilestoneMomentUITests: XCTestCase {
             XCTAssertTrue(medal.waitUntilAtRest(timeout: 5), "the medal never came to rest")
             let rest = medal.frame
             XCTAssertLessThan(rest.minX, 20, "not at the leading edge")
-            dragMedal(app, down: 20)
+            dragDown(medal, by: 20)
             XCTAssertTrue(medal.waitUntil("to be back in place", timeout: 5) {
                 $0.exists && abs($0.frame.minY - rest.minY) <= 1 && abs($0.frame.minX - rest.minX) <= 1
             }, "it did not come back to \(rest)")
@@ -203,7 +193,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(medal.waitUntilAtRest(timeout: 5), "the medal never came to rest")
         let beside = railFrames(app)
         XCTAssertFalse(beside.contains { $0.intersects(medal.frame) }, "\(medal.frame) is over \(beside)")
-        dragMedal(app, down: 70)
+        dragDown(medal, by: 70)
         XCTAssertTrue(medal.waitUntilGone(timeout: 5), "the flick left it up")
         XCTAssertTrue(staysFalse(for: 1) { app.navigationBars["Milestones"].exists }, "the flick opened the list")
         XCTAssertEqual(railFrames(app), beside, "the medal moved the buttons")

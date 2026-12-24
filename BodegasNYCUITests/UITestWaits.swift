@@ -127,6 +127,21 @@ func swipeLeft(
     )
 }
 
+/// Drags `element` down by `distance`, slowly, from its middle, and holds before letting go, so the drag has no speed
+/// left to be a flick: only the distance counts. For the milestone medal and the bottom cards that are sent away with
+/// a flick (#307, #313): 40 pt and more dismisses, less springs back. The element must be at rest.
+@MainActor
+func dragDown(_ element: XCUIElement, by distance: CGFloat) {
+    drag(element, by: CGVector(dx: 0, dy: distance))
+}
+
+/// `dragDown`'s drag in any direction.
+@MainActor
+func drag(_ element: XCUIElement, by offset: CGVector) {
+    let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(offset), withVelocity: .slow, thenHoldForDuration: 0.5)
+}
+
 extension XCUIElement {
     /// As `waitForExistence(timeout:)`, without its first second's sleep.
     @MainActor

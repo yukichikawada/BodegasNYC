@@ -11,8 +11,9 @@ import TipKit
 ///
 /// Visual contract (design DD13): 16pt inset, `.regularMaterial` rounded
 /// rectangle, 16pt padding, 28pt symbol column, title/body text column,
-/// optional trailing close, optional action row under the text, max 480pt
-/// wide.
+/// optional action row under the text, max 480pt wide. A card that can be
+/// sent away is flicked down and shows a grabber; only one that has to scroll
+/// has a close (#313, `MapBottomCardChrome`).
 struct MapBottomCard: View {
     /// The empty states the map can show. Up to `loadFailed` they are
     /// bodega banners; `noStreets` and `zoomInForBlocks` are Streets
@@ -56,6 +57,18 @@ struct MapBottomCard: View {
         case addTip
         /// The month-end card (#221 PR 3, design DS6).
         case recapOffer(RecapOffer)
+
+        /// Whether the card can be sent away with a flick down (#313 D1), or
+        /// with a close in its scrolling form. The one place that decides.
+        /// The bodega banners have an action instead and go when the data
+        /// changes (the load-failed card on a Retry that succeeds), the
+        /// first-add card has Done, and zooming in clears `zoomInForBlocks`.
+        var swipesAway: Bool {
+            switch self {
+            case .recorder, .addTip, .recapOffer, .emptyState(.noStreets): true
+            case .emptyState, .firstAdd, .milestone: false
+            }
+        }
     }
 
     /// Precedence (#123 design DS2): placement bar (nil) > first-add card >
@@ -162,13 +175,16 @@ struct MapBottomCard: View {
     /// Clear Search or Retry, the add tip's Add a Bodega, the first-add
     /// card's Done, the recorder card's Open Settings, or Play Recap.
     let onAction: () -> Void
-    /// The close button, shown only for dismissible content (`noStreets`,
-    /// every recorder problem, the recap card).
+    /// The card was sent away (`Content.swipesAway`): a flick, its close in
+    /// the scrolling form, or VoiceOver's Dismiss or escape.
     let onDismiss: () -> Void
     /// The no-streets card's body and the recorder card's needs-Always line
     /// in the active region's voice (#251 DS2, PR D): "Walk or drive
     /// somewhere." and "Your Streets needs…" in Los Angeles County.
     var voice: RegionVoice = .newYork
+
+    /// `nil` for a card that stays.
+    private var swipeAway: (() -> Void)? { content.swipesAway ? onDismiss : nil }
 
     var body: some View {
         switch content {
@@ -179,9 +195,8 @@ struct MapBottomCard: View {
                     ? AppCopy.voiced(AppCopy.emptyNoStreetsBody.copy, .zeroBody, in: voice).text
                     : state.body?.copy.text,
                 action: state.action?.copy.text,
-                isDismissible: state.isDismissible,
                 onAction: onAction,
-                onDismiss: onDismiss
+                onDismiss: swipeAway
             ) {
                 EmptyStateSymbol(state: state)
             }
@@ -189,14 +204,13 @@ struct MapBottomCard: View {
         case .recorder(let problem):
             // DS1: 28pt `.secondary` symbol, `.headline` title,
             // `.subheadline` `.primary` body, `.bordered` Open Settings when
-            // Settings can fix it, and the close.
+            // Settings can fix it.
             TextSlotCard(
                 title: problem.title.copy.text,
                 message: problem.bodyCopy(in: voice).text,
                 action: problem.opensSettings ? AppCopy.YourBlocks.openSettings.copy.text : nil,
-                isDismissible: true,
                 onAction: onAction,
-                onDismiss: onDismiss
+                onDismiss: swipeAway
             ) {
                 Image(systemName: problem.symbolName).foregroundStyle(.secondary)
             }
@@ -210,12 +224,12 @@ struct MapBottomCard: View {
             TipView(AddBodegaTip()) { action in
                 if action.id == AddBodegaTip.addActionID { onAction() }
             }
-            .inlineBodegaTipStyle()
-            .modifier(MapBottomCardChrome(keepsCloseClear: true))
+            .inlineBodegaTipStyle(onMapCardClose: swipeAway)
+            .modifier(MapBottomCardChrome(onSwipeAway: swipeAway))
             .accessibilityIdentifier("map.addTipCard")
         case .milestone: drawnElsewhere
         case .recapOffer(let offer):
-            RecapOfferCard(offer: offer, onPlay: onAction, onClose: onDismiss)
+            RecapOfferCard(offer: offer, onPlay: onAction, onDismiss: swipeAway)
         }
     }
 
@@ -261,115 +275,6 @@ private extension MapBottomCard.EmptyState {
         case .loadFailed: .retryAction
         case .noStreets, .zoomInForBlocks: nil
         }
-    }
-
-    /// Only the streets banner can be closed; the bodega banners have an
-    /// action instead and go away when the data changes (the load-failed
-    /// card on a Retry that succeeds).
-    var isDismissible: Bool { self == .noStreets }
-}
-
-/// The DD13 card chrome every slot content shares: 16pt padding, material
-/// rounded rectangle, 480pt max width centered, 16pt side inset, 8pt above
-/// the bottom safe area.
-///
-/// A card whose content cannot all be on screen (accessibility sizes, mostly
-/// in landscape, #291) first leaves out a decorative symbol that has a row to
-/// itself (`SpareCardSymbol`), then scrolls inside its own shape from the
-/// top, title and close first, its action at the end of the scroll as on the
-/// intro sheet, instead of growing past the top of the screen.
-/// `BottomCardRoom` says how high a card may reach first,
-/// `BottomCardFitLayout` what it needs; until then it is laid out as if
-/// there were no other form.
-struct MapBottomCardChrome: ViewModifier {
-    /// Clips the content to the card's shape, so something entering from
-    /// outside (the first-add cat) is cut at the card's edge (DD11).
-    var clips = false
-    /// 16pt on every side but the Rewind card's (#220 DS4.5: 16 top, 12
-    /// bottom, its ruler edge to edge).
-    var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
-    /// The card has a close at its top trailing corner, which must not end up
-    /// under the top bar's buttons: it scrolls first. Not Rewind's, whose
-    /// ruler would then be hidden: its tallest form (AX5, a region with
-    /// driving, an iPhone 13 mini in landscape) rises 17 pt further instead,
-    /// under the edge of its close.
-    var keepsCloseClear = false
-
-    @Environment(\.bottomCardRoom) private var room
-
-    func body(content: Content) -> some View {
-        ViewThatFits(in: .vertical) {
-            fixed(content)
-            fixed(content).environment(\.omitsCardSymbol, true)
-            ScrollView {
-                content.padding(insets)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            // The cut can fall between lines, with an action hidden below it.
-            .scrollIndicatorsFlash(onAppear: true)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .environment(\.omitsCardSymbol, true)
-        }
-            // The material and the small card shadow (DESIGN.md Elevation,
-            // radius 2 y 1) sit behind the content, so the text casts none
-            // and a clipped card still keeps its shadow.
-            .background {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-            }
-            .accessibilityElement(children: .contain)
-            .frame(maxWidth: 480)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-    }
-
-    private func fixed(_ content: Content) -> some View {
-        let allowance = room.allowance(topPadding: insets.top, keepsCloseClear: keepsCloseClear)
-        return BottomCardFitLayout(room: room.height, allowance: allowance) {
-            clipped(content.padding(insets))
-        }
-    }
-
-    @ViewBuilder
-    private func clipped(_ card: some View) -> some View {
-        if clips {
-            card.clipShape(RoundedRectangle(cornerRadius: 16))
-        } else {
-            card
-        }
-    }
-}
-
-/// The one close button for map bottom cards and tutorial tips: an
-/// `xmark.circle.fill` in `.secondary` with at least a 44pt target.
-///
-/// Below accessibility sizes the target is pulled 12pt back into the card's
-/// 16pt padding so the glyph lines up with the first line of text. From
-/// `.accessibility1` up the glyph outgrows the 44pt frame, so the pull would
-/// push it past the card edge (and TipView clips there); it sits in place.
-struct CardCloseButton: View {
-    var label = AppCopy.dismissAction.copy.text
-    let action: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var inset: CGFloat {
-        MapBottomCard.usesStackedLayout(for: dynamicTypeSize) ? 0 : -12
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.top, inset)
-        .padding(.trailing, inset)
-        .accessibilityLabel(label)
     }
 }
 

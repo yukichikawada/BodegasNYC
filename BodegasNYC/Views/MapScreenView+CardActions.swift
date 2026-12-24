@@ -1,4 +1,6 @@
 import SwiftUI
+import TipKit
+import UIKit
 
 // MARK: - Card actions (#57, #213)
 
@@ -38,16 +40,29 @@ extension MapScreenView {
         }
     }
 
-    /// The close: the recorder card hides for its problem (DS5); the
-    /// recap card for good (#221 D4); the streets banner for this launch.
+    /// The card was sent away (#313): the recorder card hides for its problem
+    /// (DS5); the recap card for good (#221 D4); the add tip is closed; the
+    /// streets banner hides for this launch.
     func dismissBottomCard(_ content: MapBottomCard.Content) {
+        returnsFocusFromCard = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
         switch content {
         case .recorder:
             streetsWalkedViewModel?.dismissRecorderCard()
         case .recapOffer(let offer):
             streetsWalkedViewModel?.closeRecapOffer(offer)
+        case .addTip:
+            AddBodegaTip().invalidate(reason: .tipClosed)
         default:
             streetsWalkedViewModel?.isEmptyBannerDismissed = true
         }
+    }
+    /// After VoiceOver or Switch Control sent a card away, focus has nothing
+    /// to stay on: with the slot empty it goes to the map's button, and with
+    /// another card there it is left to land on that (#313 DS5). Judged when
+    /// the slot changes, since TipKit takes the add tip down a moment later.
+    func returnFocusFromCard(to slot: BrowseMotion.BottomSlot) {
+        guard returnsFocusFromCard else { return }
+        returnsFocusFromCard = false
+        if slot == .empty { focusMapButtonOrSettings() }
     }
 }

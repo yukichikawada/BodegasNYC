@@ -3,11 +3,14 @@
 //  BodegasNYCUITests
 //
 //  The map's bottom cards at the largest accessibility text size in landscape
-//  (#291): the "Recording paused." card, which scrolls, and the placement and
-//  Rewind cards, which fit. Runs against the DEBUG `-UITestFixtures` seam; the
+//  (#291): the "Recording paused." card and the add tip, which scroll, and the
+//  placement and Rewind cards, which fit. Runs against the DEBUG `-UITestFixtures` seam; the
 //  paused card uses `-UITestLocationWhenInUse`, so location reads as While
 //  Using whatever the pinned device last granted. In portrait, the same card
 //  leaves no room for Locate Me under MapKit's 3D toggle (#299).
+//  The cards that are flicked away and show no close (#313), at the default
+//  size: the paused card, the streets banner and the add tip; the recap card is
+//  in `RecapCardUITests`.
 //
 
 import XCTest
@@ -18,14 +21,16 @@ final class BottomCardUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(recording: Bool, _ extraArguments: [String]) -> XCUIApplication {
+    private func launch(
+        recording: Bool, size: String = "UICTContentSizeCategoryAccessibilityXXXL", _ extraArguments: [String]
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-UITestFixtures",
             "-firstRun.hasCompletedOnboarding", "YES",
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
             "-streetsWalked.isTrackingEnabled", recording ? "YES" : "NO",
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+            "-UIPreferredContentSizeCategoryName", size
         ] + extraArguments
         app.launchArguments += UITestLaunch.noAnimations
         app.launch()
@@ -42,9 +47,12 @@ final class BottomCardUITests: XCTestCase {
 
     /// protects=#291: at the largest accessibility text size in landscape the "Recording paused." card stays on
     /// screen: its title is wholly inside the window and under the top bar, Dismiss is hittable, Open Settings is
-    /// hittable after a swipe up on the card, and Dismiss (after swiping back) closes the card;
-    /// fails_when=the card grows past the top of the screen, does not scroll, or a scrolled card drops an action;
-    /// no_claim=other cards, text sizes and phones (`MapBottomCardFitTests`), the look, VoiceOver.
+    /// hittable after a swipe up on the card, and Dismiss (after swiping back) closes the card. This is the scrolling form of
+    /// #313 O1, the one with a close: a 60 pt drag down, which sends a card that fits away, leaves it up;
+    /// fails_when=the card grows past the top of the screen, does not scroll, a scrolled card drops an action, the form
+    /// has no Dismiss, or a drag meant to scroll throws the card away;
+    /// no_claim=other cards, text sizes and phones (`MapBottomCardFitTests`), that no grabber is drawn (the kept
+    /// capture), VoiceOver.
     @MainActor
     func testThePausedCardFitsInLandscapeAtTheLargestTextSize() throws {
         let app = launch(recording: true, ["-UITestLocationWhenInUse"])
@@ -61,6 +69,11 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(title.frame.minY, bar.maxY, "the title is under the top bar")
         let dismiss = app.buttons["Dismiss"].firstMatch
         XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss \(dismiss.frame) is not hittable")
+        XCTAssertGreaterThanOrEqual(dismiss.frame.minY, bar.maxY, "Dismiss is under the top bar")
+
+        dragDown(title, by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !title.exists }, "a drag sent the scrolling card away")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the card never came back to rest")
 
         title.swipeUp()
         let openSettings = app.buttons["Open Settings"].firstMatch
@@ -80,8 +93,8 @@ final class BottomCardUITests: XCTestCase {
 
     /// protects=#299: in portrait at the largest text size the paused card leaves 8 pt over Locate Me on an iPhone 17
     /// Pro, so with MapKit's 3D toggle up (block zoom) Locate Me is gone, element included, and it is back and
-    /// hittable once the card is dismissed; fails_when=the button lies over the toggle, as on main d18f640 (both at
-    /// y 124 to 176), or stays away; no_claim=the iPhone SE, where the card alone leaves no room (unit test, live QA).
+    /// hittable once the card is dragged 60 pt down and away (#313: it fits, so it has no Dismiss); fails_when=the button lies over the toggle, as on main d18f640 (both at
+    /// y 124 to 176), or stays away, or the card has a close or does not leave; no_claim=the iPhone SE, where the card alone leaves no room (unit test, live QA).
     @MainActor
     func testLocateMeGivesWayToATallCardUnderTheMapsOwnControls() throws {
         // `BodegasNYCUITestsLaunchTests` leaves the device in landscape, where the card sits beside the rail. Set
@@ -99,8 +112,10 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(locateMe.waitUntilGone(timeout: 5), "Locate Me \(locateMe.frame) has no room but is up")
         capture("paused-card-ax5-portrait-block-zoom")
 
-        app.buttons["Dismiss"].firstMatch.tapAtRest()
-        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the card up")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the card never came to rest")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "a card that fits has an x")
+        dragDown(title, by: 60)
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the card up")
         XCTAssertTrue(locateMe.waitUntilHittable(timeout: 5), "Locate Me did not come back")
     }
 
@@ -123,29 +138,162 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertEqual(title.frame.minY, card.minY + 16, accuracy: 2, "the title is not the card's first line")
     }
 
-    /// protects=#291 QA: on an iPhone 17 Pro the add tip, which just fits, keeps the frames it had before cards could
-    /// scroll (measured on main c8919cd: Dismiss at y -1, Add a Bodega from 257 to 334), so its action is not below
-    /// a fold; fails_when=the card scrolls or moves; no_claim=other phones (`TipView` renders nothing in a unit
-    /// host). The numbers are main's, not the app's rule; another pinned device needs its own.
+    /// The map with the add tip on it, which shows once a detail was opened and closed.
     @MainActor
-    func testTheAddTipKeepsItsPlaceInLandscapeAtTheLargestTextSize() throws {
+    private func launchWithTheAddTip(size: String) -> XCUIApplication {
         // `-ResetTips`: a tip closed or an add made in an earlier run would keep this one away.
-        let app = launch(recording: false, ["-ResetTips", "-firstRun.hasAddedFirstBodega", "NO"])
-        defer { _ = rotate(app, to: .portrait) }
+        let app = launch(recording: false, size: size, ["-ResetTips", "-firstRun.hasAddedFirstBodega", "NO"])
         let pin = app.buttons["Fixture Deli"].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 30), "the fixture pin never appeared")
         pin.tap()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.waitUntilExists(timeout: 10), "the detail did not open")
         tapBack(app, from: "Fixture Deli", to: app.buttons["Filters"].firstMatch)
-        let add = app.buttons["Add a Bodega"].firstMatch
-        XCTAssertTrue(add.waitUntilExists(timeout: 10), "no add tip after a detail was opened")
+        XCTAssertTrue(app.staticTexts[Self.addTip].waitUntilExists(timeout: 10), "no add tip after a detail was opened")
+        return app
+    }
+
+    private static let addTip = "Know one that's not here?"
+
+    /// protects=#313 DS11: on an iPhone 17 Pro the add tip is too tall for the room in landscape at the largest text
+    /// size, so it scrolls under the top bar with a hittable Dismiss instead of rising behind the bar with its grabber
+    /// off screen; a 60 pt drag leaves it up, Add a Bodega is on the card after a swipe up, and Dismiss closes it for the
+    /// launch; fails_when=the tip rises past the bar, has no way out in view, drops its action, or comes back;
+    /// no_claim=other phones (`TipView` renders nothing in a unit host), that it stays closed after a relaunch
+    /// (`-ResetTips` wipes TipKit's store at each launch here), VoiceOver focus after Dismiss.
+    @MainActor
+    func testTheAddTipScrollsInLandscapeAtTheLargestTextSize() throws {
+        let app = launchWithTheAddTip(size: "UICTContentSizeCategoryAccessibilityXXXL")
+        defer { _ = rotate(app, to: .portrait) }
+        let title = app.staticTexts[Self.addTip]
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
-        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
         capture("add-tip-ax5-landscape")
+        let bar = app.navigationBars.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(title.frame.minY, bar.maxY, "the title is under the top bar")
+        let dismiss = app.buttons["Dismiss"].firstMatch
+        XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss \(dismiss.frame) is not hittable")
+        XCTAssertGreaterThanOrEqual(dismiss.frame.minY, bar.maxY, "Dismiss is under the top bar")
+
+        dragDown(title, by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !title.exists }, "a drag sent the scrolling tip away")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the tip never came back to rest")
+
+        title.swipeUp()
+        let add = app.buttons["Add a Bodega"].firstMatch
+        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the tip never stopped scrolling")
         assertOnTheCard(add, "Add a Bodega", card: "map.addTipCard", app)
-        XCTAssertEqual(add.frame.minY, 257, accuracy: 2)
-        XCTAssertEqual(add.frame.maxY, 334, accuracy: 2)
-        XCTAssertEqual(app.buttons["Dismiss"].firstMatch.frame.minY, -1, accuracy: 2)
+        capture("add-tip-ax5-landscape-scrolled")
+
+        // By coordinate, as for the paused card.
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)))
+        XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss did not come back")
+        dismiss.tapAtRest()
+        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the add tip up")
+        XCTAssertTrue(staysFalse(for: 2) { title.exists }, "the add tip came back")
+    }
+
+    /// protects=#313: at the default size the add tip has no Dismiss, and a 60 pt drag down that starts on Add a Bodega
+    /// closes it for the launch without starting placement; fails_when=the tip keeps its x, stays, comes back, or the
+    /// drag presses its button; no_claim=the fall, where TipKit empties the tip while it leaves (recording), a relaunch.
+    @MainActor
+    func testTheAddTipIsFlickedAway() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchWithTheAddTip(size: "UICTContentSizeCategoryL")
+        let title = app.staticTexts[Self.addTip]
+        let add = app.buttons["Add a Bodega"].firstMatch
+        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "a tip that fits has an x")
+        dragDown(add, by: 60)
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the add tip up")
+        XCTAssertTrue(
+            staysFalse(for: 2) { title.exists || app.buttons["Use This Location"].exists },
+            "the add tip came back, or the drag pressed its button"
+        )
+    }
+
+    /// One launch (#313) for the paused card at the default text size: what leaves it up, then what sends it away. The
+    /// map's fetches all fail, so "Couldn't reach the map." waits under it (O3).
+    @MainActor
+    func testThePausedCardIsFlickedAway() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(recording: true, size: "UICTContentSizeCategoryL", [
+            "-UITestLocationWhenInUse", "-UITestBodegaFailures", "9"
+        ])
+        let title = app.staticTexts["Recording paused."]
+        XCTAssertTrue(title.waitUntilExists(timeout: 30), "the paused card never showed")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the card never came to rest")
+        capture("paused-card-portrait")
+        XCTContext.runActivity(named: "aDragThatIsNotAFlickLeavesItUp") { _ in aDragThatIsNotAFlickLeavesItUp(app, title) }
+        XCTContext.runActivity(named: "openSettingsStillOpensSettings") { _ in openSettingsStillOpensSettings(app, title) }
+        XCTContext.runActivity(named: "aDragFromItsButtonSendsItAway") { _ in aDragFromItsButtonSendsItAway(app, title) }
+    }
+
+    /// protects=#313 criteria 1, 3 and 4: a card that fits has no Dismiss, and a held drag of 20 pt down, or of 100 pt up
+    /// or to the side, ends with the card where it was within a second; fails_when=the card has an x, or any of the three
+    /// sends it away or leaves it out of place; no_claim=how far it moves under the finger (`MilestoneMapMedalTests`: 12
+    /// pt at most up and sideways), the grabber (the kept capture).
+    @MainActor
+    private func aDragThatIsNotAFlickLeavesItUp(_ app: XCUIApplication, _ title: XCUIElement) {
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "a card that fits has an x")
+        let rest = title.frame
+        for offset in [CGVector(dx: 0, dy: 20), CGVector(dx: 0, dy: -100), CGVector(dx: 100, dy: 0)] {
+            drag(title, by: offset)
+            XCTAssertTrue(title.waitUntil("to be back in place", timeout: 1) { $0.exists && $0.frame == rest },
+                          "a drag by \(offset) moved it from \(rest)")
+            XCTAssertTrue(staysFalse(for: 0.5) { !title.exists }, "a drag by \(offset) sent it away")
+        }
+    }
+
+    /// protects=#313 criterion 5: the drag over the whole card leaves its button a button: a tap on Open Settings opens
+    /// Settings, and the card is there on return; fails_when=the drag's gesture swallows the tap; no_claim=which page of
+    /// Settings opens.
+    @MainActor
+    private func openSettingsStillOpensSettings(_ app: XCUIApplication, _ title: XCUIElement) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        app.buttons["Open Settings"].tapAtRest()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open Settings opened nothing")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app did not come back")
+        XCTAssertTrue(title.waitUntilExists(timeout: 5), "the card is gone after Settings")
+    }
+
+    /// protects=#313 criteria 2 and 5, O3: a 60 pt drag down that starts on Open Settings sends the card away within a
+    /// second and presses nothing, the card stays away for its problem, and the card that waited under it is up and at rest
+    /// within 2 s, its Retry in reach; fails_when=the drag opens Settings, the card stays or returns, or the next card is
+    /// held up or arrives moved; no_claim=the fall and the overlap of the two cards (recording), a new problem or launch
+    /// bringing the card back (unit tests).
+    @MainActor
+    private func aDragFromItsButtonSendsItAway(_ app: XCUIApplication, _ title: XCUIElement) {
+        let openSettings = app.buttons["Open Settings"]
+        XCTAssertTrue(openSettings.waitUntilAtRest(timeout: 5), "the card never came to rest")
+        dragDown(openSettings, by: 60)
+        let next = app.staticTexts["Couldn't reach the map."]
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the card up")
+        XCTAssertTrue(next.waitUntilAtRest(timeout: 2), "the next card is not up")
+        XCTAssertTrue(app.buttons["Retry"].isHittable, "the next card's Retry is out of reach")
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.state != .runningForeground || title.exists }, "it opened Settings, or came back"
+        )
+    }
+
+    /// protects=#313 O2: "No streets yet." has no Dismiss, and a 60 pt drag down hides it for the launch; fails_when=it
+    /// keeps its x, does not leave, or comes back while recording goes on with nothing walked; no_claim=that the next
+    /// launch shows it again.
+    @MainActor
+    func testTheStreetsBannerIsFlickedAway() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(recording: true, size: "UICTContentSizeCategoryL", [
+            "-UITestLocationAlways", "-UITestEmptyWalks", "-firstRun.hasAddedFirstBodega", "YES"
+        ])
+        let title = app.staticTexts["No streets yet."]
+        XCTAssertTrue(title.waitUntilExists(timeout: 60), "no streets banner")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the banner never came to rest")
+        capture("streets-banner-portrait")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "the banner has an x")
+        dragDown(title, by: 60)
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the banner up")
+        XCTAssertTrue(staysFalse(for: 2) { title.exists }, "the banner came back")
     }
 
     /// One launch (#236) for the top bar (#311) and the two cards that fit without scrolling; placement, which closes
@@ -165,7 +313,8 @@ final class BottomCardUITests: XCTestCase {
 
     /// protects=#291 QA: Rewind's date, count, ruler and chevrons are one element ("Day") whose whole frame is
     /// above the card's clearance from the window's bottom, so none is under a fold; the leading chevron steps to
-    /// Wednesday and a drag on the ruler moves the day; fails_when=the card scrolls (the element then runs past the
+    /// Wednesday and a drag on the ruler moves the day; a 60 pt drag down leaves the card where it is (#313 D2);
+    /// fails_when=the card can be flicked away, or it scrolls (the element then runs past the
     /// card's bottom edge), or the ruler row is not where it is drawn; no_claim=other phones (unit tests).
     @MainActor
     private func rewindShowsItsRulerAndChevrons(_ app: XCUIApplication) {
@@ -177,6 +326,10 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(day.waitUntilAtRest(timeout: 5), "the Rewind card never came to rest")
         capture("rewind-ax5-landscape")
         assertOnTheCard(day, "the ruler row", card: "rewind.card", app)
+
+        let rest = day.frame
+        dragDown(day, by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !day.exists || day.frame != rest }, "a drag down moved the Rewind card")
 
         let height = day.frame.height
         let origin = day.coordinate(withNormalizedOffset: .zero)
@@ -191,8 +344,8 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertTrue(day.waitUntilGone(timeout: 5), "Close left the Rewind card up")
     }
 
-    /// protects=#291 QA: Near Me, Cancel and Use This Location are each wholly on the placement card;
-    /// fails_when=the card scrolls and cuts Use This Location (which `isHittable` still passes);
+    /// protects=#291 QA: Near Me, Cancel and Use This Location are each wholly on the placement card, and a 60 pt drag
+    /// down on its title leaves it up (#313 D8); fails_when=it can be flicked away, or it scrolls and cuts Use This Location (which `isHittable` still passes);
     /// no_claim=the crosshair's place, other phones (unit tests).
     @MainActor
     private func placementShowsItsThreeButtons(_ app: XCUIApplication) {
@@ -207,6 +360,9 @@ final class BottomCardUITests: XCTestCase {
         for name in ["Near Me", "Cancel", "Use This Location"] {
             assertOnTheCard(app.buttons[name].firstMatch, name, card: "map.placementCard", app)
         }
+        let rest = use.frame
+        dragDown(app.staticTexts["Line the marker up with the door."], by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !use.exists || use.frame != rest }, "a drag moved the placement card")
     }
 
     @MainActor

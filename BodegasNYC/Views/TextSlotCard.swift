@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The DD13 text card: symbol column, title and body, optional close, and
-/// an optional action row. Empty states and recorder problems share it.
+/// The DD13 text card: symbol column, title and body, and an optional action
+/// row. Empty states, recorder problems and the recap card share it. One that
+/// can be sent away has a close only where it scrolls (`\.showsCardClose`).
 struct TextSlotCard<Symbol: View>: View {
     let title: String
     let message: String?
     let action: String?
-    let isDismissible: Bool
     let onAction: () -> Void
-    let onDismiss: () -> Void
+    /// `nil` for a card that cannot be sent away.
+    let onDismiss: (() -> Void)?
     @ViewBuilder let symbol: Symbol
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -25,11 +26,11 @@ struct TextSlotCard<Symbol: View>: View {
                 gridLayout
             }
         }
-        .modifier(MapBottomCardChrome(keepsCloseClear: isDismissible))
+        .modifier(MapBottomCardChrome(onSwipeAway: onDismiss))
     }
 
-    /// The DD13 grid: symbol column, text column, trailing close, action
-    /// row under the text.
+    /// The DD13 grid: symbol column, text column, the scrolling form's
+    /// trailing close, action row under the text.
     private var gridLayout: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: columnSpacing) {
@@ -37,8 +38,8 @@ struct TextSlotCard<Symbol: View>: View {
                     .frame(width: symbolColumnWidth)
                 textColumn
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if isDismissible {
-                    CardCloseButton(action: onDismiss)
+                if let onDismiss {
+                    ScrollingCardClose(action: onDismiss)
                         .accessibilitySortPriority(1)
                 }
             }
@@ -52,20 +53,11 @@ struct TextSlotCard<Symbol: View>: View {
     }
 
     /// Accessibility sizes (DD16, same treatment as the first-add card):
-    /// symbol above the text with the close top-trailing, then a
+    /// symbol above the text, beside the close where there is one, then a
     /// full-width action, so nothing truncates or overflows the card.
     private var stackedLayout: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if isDismissible {
-                HStack(alignment: .top) {
-                    symbolView
-                    Spacer(minLength: 0)
-                    CardCloseButton(action: onDismiss)
-                        .accessibilitySortPriority(1)
-                }
-            } else {
-                SpareCardSymbol { symbolView }
-            }
+            StackedCardSymbol(onDismiss: onDismiss) { symbolView }
             textColumn
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let action {
@@ -105,6 +97,28 @@ struct TextSlotCard<Symbol: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilitySortPriority(3)
             }
+        }
+    }
+}
+
+/// The stacked layout's first row: the symbol, which leaves when room is
+/// short, or in the scrolling form of a card that can be sent away the symbol
+/// and the close, whose row it then is.
+private struct StackedCardSymbol<Symbol: View>: View {
+    let onDismiss: (() -> Void)?
+    @ViewBuilder let symbol: Symbol
+    @Environment(\.showsCardClose) private var showsClose
+
+    var body: some View {
+        if showsClose, let onDismiss {
+            HStack(alignment: .top) {
+                symbol
+                Spacer(minLength: 0)
+                CardCloseButton(action: onDismiss)
+                    .accessibilitySortPriority(1)
+            }
+        } else {
+            SpareCardSymbol { symbol }
         }
     }
 }

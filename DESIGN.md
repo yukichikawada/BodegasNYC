@@ -85,6 +85,7 @@ components:
     padding: "{spacing.lg}"
     inset: "{spacing.lg}"
     maxWidth: 480pt
+    grabber: "36 x 5pt capsule, .secondary, centred, 6pt below the top edge, inside the padding; only on a card that can be flicked away, in a form that does not scroll (#313)"
   pin:
     size: 28pt
     backgroundColor: "{colors.accent}"
@@ -435,7 +436,7 @@ above it otherwise, and never cover it (`{components.map-floating-buttons.placem
 unchanged. The map is never replaced by a results screen: search results are rows in the Filters
 sheet, and a row flies the map to its pin (#213); detail zooms out of its pin.
 
-**Touch:** 44pt minimum for every target, including the pin's hit area and the card's close.
+**Touch:** 44pt minimum for every target, including the pin's hit area and a card's close; a card that is flicked away is its own target (#313).
 
 ## Elevation & Depth
 
@@ -460,17 +461,29 @@ capsule is a control or a pin label, never a tag.
 rectangle with the small card shadow (radius 2, y 1, under the shape), 16pt padding, 8pt above
 the safe area, max 480pt. Grid: 28pt symbol column
 (`.title2`; `.catPin` for cat, `.secondary` otherwise), title `.headline`, body `.subheadline`
-`.primary` (#95 D11; `.lineLimit(4)`, `.minimumScaleFactor(0.85)`), trailing `xmark.circle.fill` close with
-a 44pt target, `.bordered` action row below the text. Stacks vertically at `.accessibility1` and
-up. A card keeps its layout while everything the eye sees of it
-can be on screen, which includes the margin behind the top bar unless the bar's buttons would cover the
-card's close. Past that (accessibility sizes, mostly in landscape) decoration goes first: a leading symbol
-on a row of its own is left out, so it never pushes a control below the fold (a symbol beside the close
-stays; its row is the close's). Only a card still too tall scrolls, inside its own shape under the top
-bar, title and close first and the action at the end, its scroll indicator flashing once (#291).
+`.primary` (#95 D11; `.lineLimit(4)`, `.minimumScaleFactor(0.85)`), `.bordered` action row below the text. Stacks
+vertically at `.accessibility1` and up.
+Leaving (#313): a control that ends a mode is a labelled close (Rewind). A message that fits is flicked down
+and away, and shows a grabber. A message that has to scroll keeps a visible Dismiss. The messages are the recorder
+card, the add tip, the streets banner and the recap card (`MapBottomCard.Content.swipesAway`); every other card has
+no grabber and does not move under a drag. The grabber is `{components.card.grabber}`: the quietest thing on the card,
+in `.secondary` because it is the only sign that the card moves, the same size at every text size, hidden from VoiceOver;
+no card grows for it. The whole card is the drag target, its buttons included: a drag that starts on one never
+performs it. The flick is the milestone medal's, one rule (`BottomSlotFlick`, under Motion).
+A card keeps its layout while everything the eye sees of it
+can be on screen, which includes the margin behind the top bar. A card that is flicked away is never taller than the
+room under the bar: when it would be, even without its symbol, it scrolls and shows Dismiss (#313 DS11). Past that room
+(accessibility sizes, mostly in landscape)
+decoration goes first: a leading symbol on a row of its own is left out, so it never pushes a control below the fold.
+Only a card still too tall scrolls, inside its own shape under the top bar, title first and the action at the end, its
+scroll indicator flashing once (#291); there a drag scrolls, so a message has a trailing `xmark.circle.fill` close in
+`.secondary` with a 44pt target ("Dismiss"), clear of the top bar, beside the symbol, which then stays, and no grabber.
 The rule is the shared chrome's. The placement card, whose buttons are the task, and the Rewind card,
 whose reserved second lines give way when room is short, fit without scrolling on every supported phone
-at AX5 landscape. Reading order title, body, action, close. Every content change moves from the bottom edge
+at AX5 landscape. Reading order title, body, action, then the close where there is one. VoiceOver: a message
+has a Dismiss action in the forms without the close, and the escape gesture in every form; when either leaves the slot
+empty, focus goes to the Streets Walked button, else the gear, and with another card there it is left to land on that.
+Every content change moves from the bottom edge
 with opacity over 0.25s ease-in-out (opacity only under Reduce Motion, #23). States: emptyState (noBodegas cat/catPin with bounded
 breathe; noneNearby `mappin.slash`; noneOnBlock `mappin.slash`, the nearby empty card at block zoom,
 "Nothing on this block yet." / "Pinch out and look around. Or add the one on your corner." with
@@ -481,20 +494,20 @@ search alone that hides every loaded pin and matches nothing in the whole city e
 outside the loaded area never shows it: "Nothing called “<query>.”" / "Try the cross street." with a
 `.bordered` Clear Search that drops the text and keeps the switches; loadFailed
 `exclamationmark.triangle` (#213 eng R3), the map's fetch failed: "Couldn't reach the map." / "Try
-again in a second." with a `.bordered` Retry and no close, since closing would remove the only
+again in a second." with a `.bordered` Retry, and it cannot be sent away, since that would remove the only
 recovery), firstAdd, addTip, streets banner ("No streets yet." once a count finds no walked
 blocks, never while the first count runs and never while recording is paused, #108 D8, #123 DS3),
 zoomInForBlocks (`plus.magnifyingglass`, title only, lowest precedence, #108 D3), recorder (#123 DS1, DS6:
 Streets Walked's recorder problem, under first-add and over everything else; `.secondary` symbol, `.bordered`
-Open Settings when Settings can fix it, always closable). Recorder problems, one shown in the order restricted >
+Open Settings when Settings can fix it; it can always be sent away). Recorder problems, one shown in the order restricted >
 denied > servicesOff > preciseOff > needsAlways > saveFailed: needsAlways `location.slash` "Recording paused." /
 "Streets Walked needs location set to Always. Your blocks stay."; denied `location.slash` "Recording can't see
 you." / "Location is off for this app. Your blocks stay."; servicesOff `location.slash` "Recording can't see
 you." / "Location Services is off for the whole phone."; restricted `location.slash` "Recording isn't allowed
 here." / "Location is restricted on this phone. Your blocks stay." (no action); preciseOff `scope` "Recording
 paused." / "Blocks need Precise Location, and it's off."; saveFailed `exclamationmark.triangle` "That stretch
-didn't save." / "Recording keeps going. Your other blocks are fine." (no action; recording continues). Closing
-the card hides it for that problem until the problem changes or the next cold launch, in every window; the
+didn't save." / "Recording keeps going. Your other blocks are fine." (no action; recording continues). Sending
+the card away hides it for that problem until the problem changes or the next cold launch, in every window; the
 Settings menu and Your Blocks still say paused. VoiceOver hears the card's title when a problem appears while the app is
 active, and "Recording again." when recording resumes. There is no tracking-error banner.
 
@@ -577,12 +590,13 @@ its card's dismissal, not only while that card is up) and while Rewind is open. 
 `TextSlotCard` on the DD13 grid: `play.rectangle` in `.secondary` in the 28pt symbol column, never
 cyan or the tint; title `.headline` "October is in."; body `.subheadline` `.primary` with the month's
 real numbers, "22 days walked, 312 new blocks. Watch the month fill in." ("1 day walked, 1 new
-block."); a `.bordered` Play Recap; the 44pt close. Reading order title, body, action, close. The
+block."); a `.bordered` Play Recap. Reading order title, body, action. The
 slot's own 0.25s motion, opacity only under Reduce Motion; not announced when it appears. Offered
 only for the last finished month (the 4 a.m. New York walk day) and only when that month has a new
 block; judged when the walk history lands and when the app comes forward, with one fresh history
 read first when a month has ended since the last read. Lifetime: it returns on later opens until
-Play Recap, Close, or opening the Recap tab at that month yourself; after any of those it never
+Play Recap, a flick down (its close did the same before #313; the month stays in Your Walks, Recap), or opening
+the Recap tab at that month yourself; after any of those it never
 returns, and the next month's end replaces it. The one stored value is the retired month, a
 `yyyy-MM` string, written before anything else. Play Recap opens Your Walks on Recap at that month
 and plays it from the start once its picture is ready, once (`recap_played` with `from_card`); under
@@ -648,7 +662,7 @@ the heading is not north). The pitch toggle is the way back from the tilt and th
 action: shown at a settled camera distance of 840 m or less (twice the landing's) and never while
 placing (a pitch there would slide the crosshair's ground point), hidden otherwise, so a wide view
 is never pitched by it. VoiceOver reads the toolbar, then the floating buttons top to bottom, then
-the bottom card (title, body, action, close), then the map, with MapKit's controls read first inside
+the bottom card (title, body, action, then a close where it has one), then the map, with MapKit's controls read first inside
 it (they are part of MapKit's own element tree, so they cannot sit between the buttons and the
 card), then the map's content (#213 design review); the toggle's label is MapKit's, the one string on the map outside `AppCopy`. Rotating to
 landscape while pitched may drop the labels (the level ratio is per map height); the toggle or
@@ -1331,7 +1345,8 @@ while deleting. Every text `fixedSize`, rows 44pt.
 **Tips** (`AddBodegaTip`, placement tip, `FormTip`; `DistancesTip` left with the List in #213): `BodegaTipStyle` renders no background when inline in
 the card; the card supplies the material. Inline on an opaque container (the add form's
 first row) the message is `textMuted` (`onOpaqueSurface`, #95 D6);
-on the card and in the popover it is `.primary` (#95 D11).
+on the card and in the popover it is `.primary` (#95 D11). The popover and the form's row keep their close; the map
+card's tip is flicked away like the other cards and has a close only where it scrolls (#313).
 
 ## Do's and Don'ts
 
@@ -1341,6 +1356,8 @@ on the card and in the popover it is `.primary` (#95 D11).
   (`.xxLarge`, #220 DS4.7).
 - Do: keep one floating object in the map's bottom slot; use the precedence list. The floating
   buttons move clear of it (beside or 12pt above, #213 DS8) and are never a second card.
+- Do: send a message in the bottom slot away with a flick down, and show its grabber. Keep a labelled close for a
+  control that ends a mode, and a visible Dismiss for a message that has to scroll (#313).
 - Do: give every object with mass a spring and every content swap a 0.25s ease-in-out.
 - Do: read `accessibilityReduceMotion` and degrade to fades; keep the camera pan.
 - Don't: use Deli Green for anything but controls and bodega pins, or any color for status.
@@ -1351,6 +1368,7 @@ on the card and in the popover it is `.primary` (#95 D11).
   exception (#280 DS2): a big milestone's medal and its coins, on the milestone screen and its picture, after a
   tap; and one place more (#307, owner): the medal waiting on the map, with no coins. No medal, coin or count badge
   anywhere else.
+- Don't: put an x on a message that fits its card, or a grabber on a card that stays (#313).
 - Don't: show a raw error string; use the voice (`emptyLoadFailedBody`) and a Retry.
 
 ## Motion
@@ -1430,7 +1448,7 @@ on the card and in the popover it is `.primary` (#95 D11).
   with the app in front throughout, or when a tap skips to rest; left midway, it starts over on return. Opened again it is at rest. Under Reduce Motion and VoiceOver it starts at rest: lit map, medal
   and words, no spin, wave, counter or coins, and the one haptic. Under Reduce Motion the screen cross-fades in and
   out (0.25s) in place of the cover's slide.
-- **The milestone medal on the map (#307):** values live in `MilestoneMedalMotion` and `MilestoneMedalFlick`. 0.3s
+- **The milestone medal on the map (#307):** values live in `MilestoneMedalMotion` and `BottomSlotFlick`. 0.3s
   after the slot is its own and nothing covers the map (else it waits), it drops 140pt with a spring (response 0.45,
   damping 0.55: one bounce), fading in over 0.1s, with one light haptic as it first lands; a fan drops back medal
   first, 0.08s apart; the label slides out from under it at +0.5s (0.2s `easeOut`). At rest, once, it dips 12pt and
@@ -1441,6 +1459,15 @@ on the card and in the popover it is `.primary` (#95 D11).
   occupant of the slot takes it down with the slot's 0.25s, and it comes back with a fade: no drop, dip or haptic. Its
   rays turn once in 20s, only with the map in front, and stand still under Reduce Motion and in Low Power Mode. Under
   Reduce Motion it fades in at rest and out (0.2s), with no dip.
+- **A bottom card sent away (#313):** the medal's flick, one rule in `BottomSlotFlick`. A drag of 8pt or more moves the
+  whole card (material, shadow, words and grabber), down with the finger, up and sideways a fifth of it and 12pt at
+  most; past 40pt it is at 0.6 opacity (0.15s `easeOut`), and full again if dragged back. Let go past 40pt, or still
+  going past 120pt, it falls off the bottom edge (0.2s `easeIn`) and is dismissed from the moment of release, so the
+  next occupant enters and the floating buttons settle with the slot's own 0.25s while it falls; it takes no touch on
+  the way. Else, or when interrupted, it springs back (0.3, damping 0.8). The floating buttons do not follow the drag.
+  The first such card of a launch, 1.2s after it comes to rest with nothing over the map, dips 12pt and returns (0.4s),
+  once; not while it is touched. No haptic. Under Reduce Motion it fades out in place (0.2s), comes back over 0.2s
+  `easeOut`, and never dips.
 - **Reduce Motion:** pin fades in at rest (0.2s), cat appears in place, no breathe, onboarding
   exit opacity only, camera pan stays, the landings' tilt does not (they land level, #156 DS5). Bottom slot fades in place (map card and placement card,
   0.25s), held pin keeps its stroke and label without the scale, crosshair fades in (0.2s).
@@ -1550,3 +1577,4 @@ on the card and in the popover it is `.primary` (#95 D11).
 | 2026-12-22 | #306 Import History: the preview rises to `.large` and saving returns to `.medium`; while the blocks are counted the sheet already says "Your walks are in." over "Counting your blocks…", and its button is Close, becoming Done when the count ends | The owner's own import: at half height the warning that an import can't be taken out sat under Add, and Done beside a spinner read as finished when it wasn't. Close stays because the walks are saved and the count goes on without the sheet |
 | 2026-12-23 | #299 Locate Me hides last: when it cannot sit 12pt above a bottom card and still clear the top bar and MapKit's controls, it goes too, element included, and comes back when the card goes or shrinks; the card gives up no height and the rail does not move beside it in portrait | At the largest text size the button sat under Add on an iPhone SE and over MapKit's 3D toggle on a 17 Pro at block zoom; a hidden button beats one that covers another. Most cards have no close, so a tall one keeps the rail hidden while it is up: "Couldn't reach the map." on an SE at the largest text size, until Retry succeeds |
 | 2026-12-23 | #307 the milestone medal on the map (owner direction C; design D1 to D5, DS5 to DS14): the milestone card is gone; its medal, or a fan of up to three, drops bottom leading with a short label and a chevron, dips once, opens on a tap and leaves on a flick down, with a light haptic, the app's third; "Couldn't reach the map." now outranks it | The owner found the card too muted for an achievement and its x like a web pop-up; amends "no medal anywhere else" for this one place. The x on the other cards is a separate issue |
+| 2026-12-23 | #313 bottom cards are flicked away (spec D1 to D9, eng E1 to E7, design DS1 to DS11; DS11, decided on the build: a card that is flicked away shows whole, and scrolls with its x when it would not): the recorder card, the add tip, the streets banner and the recap card lose their x and leave with the medal's flick down, under a small `.secondary` grabber; one dip per launch shows the way; a card that has to scroll keeps its x, as do Rewind, the tip popover and the form's tip; a flicked recap is retired for good, as its x did | The owner found the x like a web pop-up (2026-12-22), and the slot now has one way to send a message away. A 40pt drag can retire a recap by mistake: kept to match #221, since the month stays in Your Walks. Voice Control cannot be checked on a simulator, so it is an owner device check |
