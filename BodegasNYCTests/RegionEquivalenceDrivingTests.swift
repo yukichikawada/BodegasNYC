@@ -24,7 +24,7 @@ extension RegionEquivalenceTests {
 
     /// Region 2 with driving: streets 20 to 24 along y = 80 (x -100 to 400) and 25 up x = 0 from y 60, and
     /// freeway 30 along y = 140 (x -100 to 400); past x = 300 is outside every region, so some legs leave it.
-    private static let drivingNorth = StreetGrid(datasetStamp: 2, regionID: 2, segments: [
+    private nonisolated static let drivingNorth = StreetGrid(datasetStamp: 2, regionID: 2, segments: [
         F.segment(20, [(0, 80), (100, 80)], area: D.bothModes), F.segment(21, [(100, 80), (200, 80)], area: D.bothModes),
         F.segment(22, [(-100, 80), (0, 80)], area: D.bothModes), F.segment(24, [(200, 80), (400, 80)], area: D.bothModes),
         F.segment(25, [(0, 60), (0, 80)], area: D.bothModes),
@@ -34,7 +34,7 @@ extension RegionEquivalenceTests {
         )
     ])
 
-    private static let drivingSouth = StreetGrid(datasetStamp: 1, regionID: 1, segments: [
+    private nonisolated static let drivingSouth = StreetGrid(datasetStamp: 1, regionID: 1, segments: [
         F.segment(10, [(0, 0), (100, 0)]), F.segment(11, [(100, 0), (200, 0)])
     ])
 
@@ -119,7 +119,7 @@ extension RegionEquivalenceTests {
         var matched: [UUID: Bool]
     }
 
-    private static func drivingSnapshot(_ container: ModelContainer) throws -> DrivingSnapshot {
+    private nonisolated static func drivingSnapshot(_ container: ModelContainer) throws -> DrivingSnapshot {
         let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>())
         return DrivingSnapshot(
             south: try D.rows(container, region: 1),
@@ -129,7 +129,7 @@ extension RegionEquivalenceTests {
         )
     }
 
-    private static func drivingDifferences(_ lhs: DrivingSnapshot, _ rhs: DrivingSnapshot, order: [UUID: Int]) -> [String] {
+    private nonisolated static func drivingDifferences(_ lhs: DrivingSnapshot, _ rhs: DrivingSnapshot, order: [UUID: Int]) -> [String] {
         var found: [String] = []
         if !D.same(lhs.south, rhs.south) { found.append("region 1 rows differ") }
         if !D.same(lhs.north, rhs.north) {
@@ -146,16 +146,17 @@ extension RegionEquivalenceTests {
         return found
     }
 
-    private static func drivingRun(
+    private nonisolated static func drivingRun(
         _ batches: [[WalkedPointSnapshot]], activity: VehicleActivity, relaunch rng: inout SplitMix?
     ) async throws -> ModelContainer {
         let container = try makeInMemoryModelContainer()
+        let context = ModelContext(container)
         func actor() -> BlockMatchingActor {
             D.actor(container, south: drivingSouth, north: drivingNorth, motion: FakeMotionProvider(activity: activity))
         }
         var matcher = actor()
         for batch in batches where !batch.isEmpty {
-            try D.seed(batch, in: container.mainContext)
+            try D.seed(batch, in: context)
             if rng != nil, Bool.random(using: &rng!) { matcher = actor() }
             _ = await matcher.catchUp()
         }
@@ -172,10 +173,11 @@ extension RegionEquivalenceTests {
         let expected = try drivingSnapshot(try await drivingRun([fixes], activity: activity, relaunch: &none))
         var found: [String] = []
         if expected.north.walked(.driving).isEmpty { found.append("seed \(seed): control: nothing driven") }
-        for split in 1 ..< fixes.count {
+        found += try await inParallel(1 ..< fixes.count) { split in
+            var none: SplitMix?
             let batched = try await drivingRun([Array(fixes[..<split]), Array(fixes[split...])], activity: activity, relaunch: &none)
-            found += drivingDifferences(expected, try drivingSnapshot(batched), order: order).map { "seed \(seed) split \(split): \($0)" }
-        }
+            return drivingDifferences(expected, try drivingSnapshot(batched), order: order).map { "seed \(seed) split \(split): \($0)" }
+        }.flatMap(\.self)
         var random: SplitMix? = SplitMix(state: seed)
         for variant in 0 ..< 3 {
             var cuts = Set<Int>()

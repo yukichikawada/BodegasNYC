@@ -148,15 +148,17 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertEqual(app.buttons["Dismiss"].firstMatch.frame.minY, -1, accuracy: 2)
     }
 
-    /// One launch (#236) for the two cards that fit without scrolling; placement, which closes Rewind, goes last.
+    /// One launch (#236) for the top bar (#311) and the two cards that fit without scrolling; placement, which closes
+    /// Rewind, goes last.
     @MainActor
-    func testRewindAndPlacementShowEveryControlInLandscapeAtTheLargestTextSize() throws {
+    func testTopBarRewindAndPlacementShowEveryControlInLandscapeAtTheLargestTextSize() throws {
         let app = launch(recording: false, [
             "-firstRun.hasAddedFirstBodega", "YES", "-UITestWalkedDays", "-UITestNow", "2026-11-27T07:18:00Z"
         ])
         defer { _ = rotate(app, to: .portrait) }
-        XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 30), "the map never appeared")
-        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTContext.runActivity(named: "testTopBarKeepsEveryControlAndNoModeSwitchAtAccessibilitySizeInLandscape") { _ in
+            TopBarParts.topBarKeepsEveryControlAndNoModeSwitchInLandscape(app)
+        }
         XCTContext.runActivity(named: "rewindShowsItsRulerAndChevrons") { _ in rewindShowsItsRulerAndChevrons(app) }
         XCTContext.runActivity(named: "placementShowsItsThreeButtons") { _ in placementShowsItsThreeButtons(app) }
     }

@@ -31,6 +31,14 @@ struct BatchedRebuildInterruptionTests {
         var isMarked: Bool { lock.withLock { marked } }
     }
 
+    /// The save points an uninterrupted pass reaches, in order.
+    private final class Reached: @unchecked Sendable {
+        private let lock = NSLock()
+        private var points: [BlockMatchingActor.CommitPoint] = []
+        func add(_ point: BlockMatchingActor.CommitPoint) { lock.withLock { points.append(point) } }
+        func contains(_ point: BlockMatchingActor.CommitPoint) -> Bool { lock.withLock { points.contains(point) } }
+    }
+
     /// Two days of history, then (after the first pass) the setup's change: region 2's stamp bumped with new
     /// fixes in region 1 (region 2 rebuilds whole, region 1 matches its tail incrementally); the history's
     /// rides are unknown and matched with Motion & Fitness unavailable, and it answers at the bump, so the
@@ -45,28 +53,29 @@ struct BatchedRebuildInterruptionTests {
     }
 
     /// One history for every run, so fix ids match across containers.
-    private static let fixes: (history: [WalkedPointSnapshot], tail: [WalkedPointSnapshot]) = {
+    private nonisolated static let fixes: (history: [WalkedPointSnapshot], tail: [WalkedPointSnapshot]) = {
         var rng = SplitMix(state: 251)
         let history = X.history(&rng, days: 2)
         let end = (history.last?.recordedAt.timeIntervalSince(F.baseDate) ?? 0) + 3_600
         return (history, (0 ..< 6).map { D.fix(Double($0) * 14, 0, end + Double($0) * 10, .walking) })
     }()
 
-    private static func prepare(_ setup: Setup, in container: ModelContainer) async throws -> UInt32 {
+    private nonisolated static func prepare(_ setup: Setup, in container: ModelContainer) async throws -> UInt32 {
         let (history, tail) = fixes
+        let context = ModelContext(container)
         switch setup {
         case .stampBump:
-            try D.seed(D.marked(history, .unknown), in: container.mainContext)
+            try D.seed(D.marked(history, .unknown), in: context)
             _ = await X.actor(container).catchUp()
-            try D.seed(tail, in: container.mainContext)
+            try D.seed(tail, in: context)
             return 3
         case .lateFix, .lateFixFallback:
             let late = history.firstIndex { $0.ride == .automotive } ?? 1
             var early = setup == .lateFix ? history : D.marked(history, .unknown)
             let fix = early.remove(at: late)
-            try D.seed(early + tail, in: container.mainContext)
+            try D.seed(early + tail, in: context)
             _ = await X.actor(container).catchUp()
-            try D.seed([fix], in: container.mainContext)
+            try D.seed([fix], in: context)
             return 2
         }
     }
@@ -92,26 +101,15 @@ struct BatchedRebuildInterruptionTests {
         let chunk = setup == .lateFix ? 100_000 : 8
         let reference = try makeInMemoryModelContainer()
         let stamp = try await Self.prepare(setup, in: reference)
-        _ = await X.actor(reference, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk).catchUp()
+        let whole = Reached()
+        _ = await X.actor(reference, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk) { reached in
+            whole.add(reached)
+        }.catchUp()
         let expected = try X.saved(reference)
         #expect(expected.matched.values.allSatisfy { $0 })
 
-        // Every save point in turn: the numbered ones until the first that a pass does not reach.
-        var interrupted: [BlockMatchingActor.CommitPoint] = []
-        let families: [(Int) -> BlockMatchingActor.CommitPoint] = [
-            { .historyRead($0 + 1) }, { .historyPage($0) }, { .rebuildChunk($0) }
-        ]
-        var queue: [BlockMatchingActor.CommitPoint] = [.beforeCheck, .beforeSave]
-        var family = 0, number = 0
-        while true {
-            let point: BlockMatchingActor.CommitPoint
-            if family < families.count {
-                point = families[family](number)
-            } else if !queue.isEmpty {
-                point = queue.removeFirst()
-            } else {
-                break
-            }
+        // Whether the pass reaches `point`; when it does, it is interrupted there and everything below is checked.
+        @Sendable func isReached(_ point: BlockMatchingActor.CommitPoint) async throws -> Bool {
             let container = try makeInMemoryModelContainer()
             _ = try await Self.prepare(setup, in: container)
             let before = try X.saved(container)
@@ -123,16 +121,7 @@ struct BatchedRebuildInterruptionTests {
                 }
             }
             _ = await broken.catchUp()
-            if family < families.count {
-                if hit.isMarked {
-                    number += 1
-                } else {
-                    family += 1
-                    number = 0
-                }
-            }
-            guard hit.isMarked else { continue }
-            interrupted.append(point)
+            guard hit.isMarked else { return false }
             let state = try D.rows(container, region: 2).state
             switch setup {
             case .lateFix:
@@ -154,7 +143,29 @@ struct BatchedRebuildInterruptionTests {
             _ = await X.actor(container, northStamp: stamp, activity: activity, pageSize: 160, chunkSize: chunk).catchUp()
             let differences = try X.saved(container).differences(from: expected)
             #expect(differences.isEmpty, "\(setup) at \(point): \(differences)")
+            return true
         }
+
+        // Every save point: the numbered ones until the first that a pass does not reach. The reference pass says how
+        // many there are, so they and the one after them run side by side (#311); should that one be reached too,
+        // the next is tried.
+        var interrupted: [BlockMatchingActor.CommitPoint] = []
+        let families: [(Int) -> BlockMatchingActor.CommitPoint] = [
+            { .historyRead($0 + 1) }, { .historyPage($0) }, { .rebuildChunk($0) }
+        ]
+        for family in families {
+            let expectedCount = (0...).first { !whole.contains(family($0)) } ?? 0
+            var numbers = 0 ..< expectedCount + 1
+            while true {
+                let points = numbers.map(family)
+                let reached = zip(points, try await inParallel(points, isReached)).prefix { $0.1 }.map(\.0)
+                interrupted += reached
+                guard reached.count == points.count else { break }
+                numbers = numbers.upperBound ..< numbers.upperBound + 1
+            }
+        }
+        let last: [BlockMatchingActor.CommitPoint] = [.beforeCheck, .beforeSave]
+        interrupted += zip(last, try await inParallel(last, isReached)).filter(\.1).map(\.0)
         print("B2 interrupted \(setup): \(interrupted.count) save points \(interrupted.prefix(3))")
         #expect(interrupted.count >= (setup == .lateFix ? 2 : 5))
         if setup == .lateFix { #expect(!interrupted.contains(.historyPage(0)), "a day-scoped pass deleted a state") }

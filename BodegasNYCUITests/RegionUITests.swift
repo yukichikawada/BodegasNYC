@@ -23,7 +23,7 @@ final class RegionUITests: XCTestCase {
     private static let outside = "39.0,-95.0"
     /// The Bay Area walk fixture's San Francisco block, in the Richmond.
     private static let sanFrancisco = "37.78628,-122.49056"
-    /// As `RewindUITests.pinnedNow`: today's walk day is November 26.
+    /// As `RecapUITests.pinnedNow`: today's walk day is November 26.
     private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-27T02:18:00-05:00")!
 
     /// Recording without a prompt; every fix the app asks for reads 1,500 m
@@ -236,9 +236,12 @@ final class RegionUITests: XCTestCase {
         let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         XCTAssertTrue(lancaster.waitUntilExists(timeout: 10), "Lancaster's walked block is not listed")
         XCTAssertLessThan(line.frame.minY, lancaster.frame.minY, "the line does not open the sheet")
-        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["Walk somewhere. This fills in on its own."].exists })
         XCTAssertTrue(
-            staysFalse(for: 1) { app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists }
+            staysFalse(for: 1) {
+                app.staticTexts["Walk somewhere. This fills in on its own."].exists
+                    || app.staticTexts["Walk or drive somewhere. This fills in on its own."].exists
+            },
+            "the zero line shows"
         )
         // Region 2's rows and Freeways section (#251 PR C) push the status down the sheet: scroll to it.
         let status = app.staticTexts["yourBlocks.status"]

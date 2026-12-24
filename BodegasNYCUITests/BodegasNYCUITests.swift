@@ -90,13 +90,19 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertTrue(headline.waitUntilGone(timeout: 5), "swipe down left the intro up")
     }
 
-    /// One launch for the pin-to-detail check and the photo viewer, which starts on that detail (#236). An
+    /// One launch for the pin-to-detail check, the photo viewer, which starts on that detail (#236), and the data
+    /// points in landscape, which scroll it and so go last (#311; `-UITestDataPoints` changes only them). An
     /// activity named after each old test wraps its part, so a failure names it.
     @MainActor
-    func testTappingPinOpensTheDetailAndItsPhotoViewer() throws {
-        let app = launchWithFixtures()
+    func testTappingPinOpensTheDetailItsPhotoViewerAndDataPoints() throws {
+        // A device another test left in landscape would fail this one.
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchWithFixtures(["-UITestDataPoints", "mixed"])
         XCTContext.runActivity(named: "testTappingPinOpensBodegaDetail") { _ in tappingPinOpensBodegaDetail(app) }
         XCTContext.runActivity(named: "testThumbnailOpensPagingPhotoViewer") { _ in thumbnailOpensPagingPhotoViewer(app) }
+        XCTContext.runActivity(named: "testDetailDataPointsKeepTheRowInLandscape") { _ in
+            DataPointsParts.detailDataPointsKeepTheRowInLandscape(app)
+        }
     }
 
     /// Tapping a bodega's pin pushes its detail (the Marker-to-Annotation
@@ -222,32 +228,6 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertFalse(failureBody.exists, "failure body stayed after a successful retry")
     }
 
-    /// protects: the map's floating Streets Walked button opens Your Blocks (the menu row before #213 PR 2), and
-    /// a walk seeded by `-UITestWalkedBlocks` (one real Manhattan block from the bundle, in an in-memory store) is
-    /// counted, matched and shown as one VoiceOver element per row: "Manhattan, 1 of 9,300 blocks, less than 0.1
-    /// percent." and the city row likewise (#108 PR 2, design D5, D7, D11; #213 percent format).
-    /// fails_when: the button does not open Your Blocks, the count never lands, the row is not a single element
-    /// with that label, or Done leaves the sheet up.
-    /// no_claim: the layout, colors, detents or the 0.5s counting line (screenshots, live QA); the bundle's
-    /// totals (StreetGridTests); that the fixture walks one block (YourBlocksTests).
-    @MainActor
-    func testYourBlocksShowsTheSeededManhattanBlock() throws {
-        let app = launchWithFixtures(["-UITestWalkedBlocks"])
-        openYourBlocks(app)
-
-        let manhattan = app.descendants(matching: .any)["yourBlocks.row.1"]
-        XCTAssertTrue(manhattan.waitUntilExists(timeout: 10), "the sheet never showed a Manhattan row")
-        XCTAssertTrue(
-            waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
-            "Manhattan row reads \"\(manhattan.label)\""
-        )
-        let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        XCTAssertEqual(city.label, "New York City, 1 of 99,360 blocks, less than 0.1 percent.")
-
-        app.buttons["Done"].tap()
-        XCTAssertTrue(manhattan.waitUntilGone(timeout: 5), "Done left the sheet up")
-    }
-
     /// The walk day `days` before `pinnedNow`'s, as `WalkedDayKey`'s yyyymmdd: New York time, a day starting
     /// at 4 am.
     private static func walkDay(daysBefore days: Int) -> Int {
@@ -260,12 +240,13 @@ final class BodegasNYCUITests: XCTestCase {
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 
-    /// One `-UITestWalkedDays` launch for four Your Walks parts (#236). Each of the first three ends with Done,
-    /// and the sheet keeps its tab, range and path in view state that a new presentation starts afresh (Calendar,
-    /// 1 month), so the next part opens Your Walks as a fresh launch would; the share part, which leaves its form's
-    /// day up, runs last. An activity named after each old test wraps its part, so a failure names it.
+    /// One `-UITestWalkedDays` launch for the Your Walks, Share a Walk and Export parts (#236, #311). Each Your Walks
+    /// part ends with Done, and the sheet and the share form keep their tab, range, path and dates in view state that
+    /// a new presentation starts afresh (Calendar, 1 month, yesterday), so the next part opens Your Walks as a fresh
+    /// launch would; Export, which leaves the Settings menu open, runs last. An activity named after each old test
+    /// wraps its part, so a failure names it.
     @MainActor
-    func testYourWalksCalendarProgressBarsAndShareFromADay() throws {
+    func testYourWalksShareAndExportWithWalkedDays() throws {
         let app = launchWithFixtures(["-UITestWalkedDays"])
         XCTContext.runActivity(named: "testYourWalksOpensAWalkedDay") { _ in yourWalksOpensAWalkedDay(app) }
         XCTContext.runActivity(named: "testYourWalksProgressSwitchesRange") { _ in yourWalksProgressSwitchesRange(app) }
@@ -274,6 +255,15 @@ final class BodegasNYCUITests: XCTestCase {
         }
         XCTContext.runActivity(named: "testShareFromAWalkedDayOpensOnThatDay") { _ in
             shareFromAWalkedDayOpensOnThatDay(app)
+        }
+        XCTContext.runActivity(named: "testShareFromYourWalksOpensOnTheLatestWalkedDay") { _ in
+            shareFromYourWalksOpensOnTheLatestWalkedDay(app)
+        }
+        XCTContext.runActivity(named: "testShareARangeWithNoBlocksDisablesShare") { _ in
+            shareARangeWithNoBlocksDisablesShare(app)
+        }
+        XCTContext.runActivity(named: "testExportHistoryReachesItsConfirmation") { _ in
+            exportHistoryReachesItsConfirmation(app)
         }
     }
 
@@ -415,7 +405,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// the DEBUG stub `UITestFixtures.FlatWalkSnapshotter`; the share sheet itself (out of process).
     @MainActor
     private func shareFromAWalkedDayOpensOnThatDay(_ app: XCUIApplication) {
-        _ = openYourWalks(app)
+        let yesterday = openYourWalks(app)
         let day = Self.walkDay(daysBefore: 3)
         app.buttons["yourWalks.day.\(day)"].tap()
         XCTAssertTrue(
@@ -437,6 +427,10 @@ final class BodegasNYCUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(picture.waitUntilGone(timeout: 5), "Cancel left the form up")
         XCTAssertTrue(entry.exists, "Cancel did not return to the day")
+        // Three walk days before `pinnedNow`'s, as the day's title writes it.
+        tapBack(app, from: "Nov 23, 2026", to: yesterday)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: #177 eng E4: from Your Walks' root, Share a Walk (leading) opens the form on the most recent walked
@@ -445,8 +439,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the Progress tab's copy of the button (the same toolbar item); the picture's look (the DEBUG stub
     /// snapshotter `UITestFixtures.FlatWalkSnapshotter` stands in for MapKit under `-UITestFixtures`).
     @MainActor
-    func testShareFromYourWalksOpensOnTheLatestWalkedDay() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func shareFromYourWalksOpensOnTheLatestWalkedDay(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         let entry = app.buttons["shareWalk.entry"].firstMatch
         XCTAssertTrue(entry.waitUntilExists(timeout: 5), "Your Walks has no Share a Walk button")
@@ -457,6 +450,18 @@ final class BodegasNYCUITests: XCTestCase {
         let expected = "\(Self.spokenDay(Self.walkDay(daysBefore: 1))), 1 block, 1 new, "
         XCTAssertTrue((picture.value as? String)?.hasPrefix(expected) == true, "the picture's value is \(String(describing: picture.value))")
         XCTAssertTrue(app.buttons["shareWalk.share"].isEnabled, "Share is not enabled with a picture")
+        closeShareFormAndYourWalks(app)
+    }
+
+    /// Cancel on the share form, then Done on Your Walks: the map, as a fresh launch has it.
+    @MainActor
+    private func closeShareFormAndYourWalks(_ app: XCUIApplication) {
+        let share = app.buttons["shareWalk.share"]
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(share.waitUntilGone(timeout: 5), "Cancel left the form up")
+        let entry = app.buttons["shareWalk.entry"].firstMatch
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(entry.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: #177 DS4's no-blocks state end to end: moving From to today (no walks) drags To along, the
@@ -467,8 +472,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the over-5,000 and failed states (ShareWalkFormTests; the DEBUG stub snapshotter
     /// `UITestFixtures.FlatWalkSnapshotter` never fails), the date picker's look.
     @MainActor
-    func testShareARangeWithNoBlocksDisablesShare() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func shareARangeWithNoBlocksDisablesShare(_ app: XCUIApplication) {
         _ = openYourWalks(app)
         app.buttons["shareWalk.entry"].firstMatch.tap()
         let picture = app.descendants(matching: .any)["shareWalk.picture"].firstMatch
@@ -500,6 +504,7 @@ final class BodegasNYCUITests: XCTestCase {
         let share = app.buttons["shareWalk.share"]
         XCTAssertTrue(staysFalse(for: 1) { share.isEnabled }, "an empty range can be shared")
         XCTAssertFalse(picture.exists, "an empty range still shows a picture")
+        closeShareFormAndYourWalks(app)
     }
 
     @MainActor
@@ -518,8 +523,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: the share sheet and the file itself (out of process; the file is decoded in unit tests), Export
     /// disabled with no history (WalkHistoryExportViewModelTests), the pulse.
     @MainActor
-    func testExportHistoryReachesItsConfirmation() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+    private func exportHistoryReachesItsConfirmation(_ app: XCUIApplication) {
         let menu = app.navigationBars.firstMatch.buttons["Settings"]
         XCTAssertTrue(menu.waitUntilExists(timeout: 20), "the Settings menu never appeared")
         menu.tap()
@@ -565,7 +569,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// fails_when: the item is missing, disabled with history, or out of D11's order.
     /// no_claim: the system file picker (out of process, checked by hand), Import with no history (view model
     /// tests), the item while another window imports. Runs on the open menu that
-    /// `testExportHistoryReachesItsConfirmation` ends on (#236).
+    /// `exportHistoryReachesItsConfirmation` ends on (#236).
     @MainActor
     private func importHistoryIsInTheOpenMenu(_ app: XCUIApplication) {
         let importItem = app.buttons["Import History\u{2026}"].firstMatch

@@ -112,7 +112,7 @@ struct RegionCatalogTests {
     /// file; no_claim=that 0.01 degrees is the right margin, or that the file's streets are right (the
     /// build script's report).
     @Test func lancasterBoundsAreTheFileBoxGrownByATenthOfADegree() throws {
-        let grid = try StreetGridLoader.bundled(2)
+        let grid = try StreetGridLoader.shared.grid(for: 2)
         let file = grid.vertexBounds
         let bounds = Region.lancaster.bounds
         let tolerance = 0.000_1
@@ -160,7 +160,7 @@ struct RegionCatalogTests {
     /// margin is missing, the loader cannot find region 3's file, or the boxes meet; no_claim=that the file's
     /// streets are right (PR A's build report and satellite sample).
     @Test func bayAreaBoundsAreTheFileBoxGrownByATenthOfADegree() throws {
-        let grid = try StreetGridLoader.bundled(3)
+        let grid = try StreetGridLoader.shared.grid(for: 3)
         let file = grid.vertexBounds
         let bounds = Region.bayArea.bounds
         let tolerance = 0.000_1

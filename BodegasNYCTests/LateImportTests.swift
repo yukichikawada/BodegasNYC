@@ -75,7 +75,7 @@ struct LateImportTests {
     /// one of the four rules reaches other days; no_claim=made-up histories of about 100 fixes, two by
     /// default and six with `TEST_RUNNER_BODEGAS_PERF_TESTS=1`; that the old search was itself right (the
     /// day-scoped tests compare it with whole rebuilds).
-    @Test func theDaysLateFixesChangeAreThoseOfTheSearchItReplaced() throws {
+    @Test func theDaysLateFixesChangeAreThoseOfTheSearchItReplaced() async throws {
         let regions = D.catalog.regions
         var cases = 0, days = 0
         let seeds: [UInt64] = X.exhaustive ? Array(1 ... 6) : [1, 2]
@@ -83,16 +83,18 @@ struct LateImportTests {
             let fixes = Self.history(seed: seed)
             let container = try makeInMemoryModelContainer()
             try D.seed(fixes, in: container.mainContext)
-            let context = WalkedBlockStore.makeContext(container)
             let everything = [("everything", Set(fixes.indices)), ("the newest too", Set(fixes.count - 6 ..< fixes.count))]
-            for (name, chosen) in Self.choices(fixes, seed: seed) + everything {
+            // The choices only read the store, each through a context of its own.
+            let counts = try await inParallel(Self.choices(fixes, seed: seed) + everything) { name, chosen in
+                let context = WalkedBlockStore.makeContext(container)
                 let late = chosen.sorted().map { fixes[$0] }
                 let expected = try LateFixReference.daysChanged(byLate: late, regions: regions, in: context)
                 let found = try WalkedBlockStore.daysChanged(byLate: late, regions: regions, in: context)
                 #expect(found == expected, "seed \(seed), \(name)")
-                cases += 1
-                days += expected.values.compactMap { $0?.count }.reduce(0, +)
+                return expected.values.compactMap { $0?.count }.reduce(0, +)
             }
+            cases += counts.count
+            days += counts.reduce(0, +)
         }
         #expect(cases == seeds.count * 23 && days > cases)
     }
@@ -152,16 +154,17 @@ struct LateImportTests {
         try D.seed(fixes, in: whole.mainContext)
         _ = await X.actor(whole).catchUp()
         let onePass = try X.saved(whole)
-        var scopedPasses = 0
-        for (name, chosen) in Self.choices(fixes, seed: seed) {
+        let scopedPasses = try await inParallel(Self.choices(fixes, seed: seed)) { name, chosen in
+            var scopedPasses = 0
             let late = chosen.sorted().map { fixes[$0] }
             let early = fixes.indices.filter { !chosen.contains($0) }.map { fixes[$0] }
 
             let container = try makeInMemoryModelContainer()
-            try D.seed(early, in: container.mainContext)
+            let context = ModelContext(container)
+            try D.seed(early, in: context)
             let actor = X.actor(container)
             _ = await actor.catchUp()
-            try D.seed(late, in: container.mainContext)
+            try D.seed(late, in: context)
             let expected = try LateFixReference.daysChanged(
                 byLate: late, regions: D.catalog.regions, in: WalkedBlockStore.makeContext(container)
             )
@@ -177,15 +180,17 @@ struct LateImportTests {
             }
 
             let reference = try makeInMemoryModelContainer()
-            try D.seed(early, in: reference.mainContext)
+            let referenceContext = ModelContext(reference)
+            try D.seed(early, in: referenceContext)
             _ = await X.actor(reference).catchUp()
-            try D.seed(late, in: reference.mainContext)
-            try reference.mainContext.delete(model: RegionMatchState.self)
-            try reference.mainContext.save()
+            try D.seed(late, in: referenceContext)
+            try referenceContext.delete(model: RegionMatchState.self)
+            try referenceContext.save()
             _ = await X.actor(reference).catchUp()
             #expect(saved.differences(from: try X.saved(reference)).isEmpty, "\(name) vs whole rebuild")
             #expect(saved.differences(from: onePass).isEmpty, "\(name) vs one pass")
-        }
+            return scopedPasses
+        }.reduce(0, +)
         #expect(scopedPasses > 20)
     }
 }

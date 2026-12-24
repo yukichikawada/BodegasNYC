@@ -84,11 +84,11 @@ struct WindowedRebuildTests {
         return history + (0 ..< 5).map { D.fix(Double($0) * 14, 0, end + Double($0) * 10, .walking) }
     }
 
-    private static func rebuild(
+    private nonisolated static func rebuild(
         _ history: [WalkedPointSnapshot], activity: VehicleActivity, pageSize: Int, chunkSize: Int
     ) async throws -> (X.Saved, BlockMatcher.MatchResult?) {
         let container = try makeInMemoryModelContainer()
-        try D.seed(history, in: container.mainContext)
+        try D.seed(history, in: ModelContext(container))
         let actor = X.actor(container, activity: activity, pageSize: pageSize, chunkSize: chunkSize)
         _ = await actor.catchUp()
         return (try X.saved(container), nil)
@@ -125,13 +125,14 @@ struct WindowedRebuildTests {
                     }), "seed \(seed) marked \(marked) days \(mode)")
                 }
                 #expect(expected.matched.values.allSatisfy { $0 })
-                for pageSize in [1, 2, 3, 5, 8, 13, 64] {
-                    for chunkSize in [3, 100_000] {
-                        let (saved, _) = try await Self.rebuild(fixes, activity: activity, pageSize: pageSize, chunkSize: chunkSize)
-                        let differences = saved.differences(from: expected)
-                        #expect(differences.isEmpty, "seed \(seed) marked \(marked) page \(pageSize) chunk \(chunkSize): \(differences)")
-                        runs += 1
-                    }
+                let sizes = [1, 2, 3, 5, 8, 13, 64].flatMap { page in [3, 100_000].map { (page: page, chunk: $0) } }
+                let differences = try await inParallel(sizes) { size in
+                    try await Self.rebuild(fixes, activity: activity, pageSize: size.page, chunkSize: size.chunk).0
+                        .differences(from: expected)
+                }
+                for (size, found) in zip(sizes, differences) {
+                    #expect(found.isEmpty, "seed \(seed) marked \(marked) page \(size.page) chunk \(size.chunk): \(found)")
+                    runs += 1
                 }
             }
         }

@@ -12,7 +12,7 @@ final class DataPointsUITests: XCTestCase {
     /// Must match `UITestFixtures.bodegaName` in the app target.
     private static let fixtureBodegaName = "Fixture Deli"
     /// `BodegaFilter.Amenity` order; the grid's first row is the first four.
-    private static let captions = ["Cat", "Hot Food", "Nicotine", "Beer", "Lotto", "ATM", "Bathroom"]
+    fileprivate static let captions = ["Cat", "Hot Food", "Nicotine", "Beer", "Lotto", "ATM", "Bathroom"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -72,30 +72,18 @@ final class DataPointsUITests: XCTestCase {
             XCTAssertEqual(cell.value as? String, index < 4 ? "Yes" : "No", "\(Self.captions[index]) has the wrong value")
         }
     }
+}
 
+/// The data points' check in landscape, on the fixture's detail already open with `-UITestDataPoints mixed`
+/// (`BodegasNYCUITests`' pin launch, #311). Ends in portrait with the detail scrolled.
+@MainActor
+enum DataPointsParts {
     /// protects: in landscape (874 pt on the pinned iPhone 17 Pro) the data points keep the one row of seven
     /// (#196 DS1, DS8 and AC 8's landscape capture, attached to the result as "data points landscape").
     /// fails_when: the grid or the stacked rows win at a width that holds the row, or a caption is missing.
     /// no_claim: portrait widths (the other test and `build/qa-196/`), the text size the device is set to
     /// (the pinned device's default, Large).
-    @MainActor
-    func testDetailDataPointsKeepTheRowInLandscape() throws {
-        // A device another test left in landscape would fail this one.
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
-        app.launchArguments += [
-            "-UITestFixtures",
-            "-UITestDataPoints", "mixed",
-            "-firstRun.hasCompletedOnboarding", "YES",
-            "-firstRun.hasSeenStreetsWalkedIntro", "YES"
-        ]
-        app.launchArguments += UITestLaunch.noAnimations
-        app.launch()
-        let pin = app.buttons[Self.fixtureBodegaName].firstMatch
-        XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
-        pin.tap()
-        XCTAssertTrue(app.navigationBars[Self.fixtureBodegaName].waitUntilExists(timeout: 10), "detail never opened")
-
+    static func detailDataPointsKeepTheRowInLandscape(_ app: XCUIApplication) {
         // Restored before any assertion can fail: a device left in landscape
         // fails other UI tests (#160).
         defer { _ = rotate(app, to: .portrait) }
@@ -103,8 +91,8 @@ final class DataPointsUITests: XCTestCase {
         // window, then the cells must stop moving).
         XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
 
-        let cells = Self.captions.map { app.staticTexts[$0].firstMatch }
-        for (caption, cell) in zip(Self.captions, cells) {
+        let cells = DataPointsUITests.captions.map { app.staticTexts[$0].firstMatch }
+        for (caption, cell) in zip(DataPointsUITests.captions, cells) {
             XCTAssertTrue(cell.waitUntilExists(timeout: 5), "no \(caption) data point in landscape")
         }
         let window = app.windows.firstMatch
@@ -131,6 +119,6 @@ final class DataPointsUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "data points landscape"
         shot.lifetime = .keepAlways
-        add(shot)
+        XCTContext.runActivity(named: shot.name ?? "") { $0.add(shot) }
     }
 }

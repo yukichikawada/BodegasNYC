@@ -69,7 +69,6 @@ enum DrivingFixtures {
     }
 
     /// Saves `snapshots` as unmatched `WalkedPoint`s with their evidence.
-    @MainActor
     static func seed(_ snapshots: [WalkedPointSnapshot], in context: ModelContext) throws {
         for snapshot in snapshots {
             let point = WalkedPoint(

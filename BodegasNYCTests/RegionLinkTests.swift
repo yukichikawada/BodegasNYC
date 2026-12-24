@@ -134,7 +134,7 @@ struct RegionLinkTests {
         #expect(inbox.pending?.result == .walk(walk))
         #expect(sink.events == [.sharedWalkOpened(result: .opened)])
 
-        let loader = StreetGridLoader()
+        let loader = StreetGridLoader { try StreetGridLoader.shared.grid(for: $0) }
         let drawing = await SharedWalkDrawing.load(walk, loader: loader)
         guard case .ready(let runs, let known) = drawing else {
             Issue.record("did not draw: \(drawing)")

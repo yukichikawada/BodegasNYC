@@ -36,21 +36,21 @@ struct RegionEquivalenceTests {
     private typealias R = RegionFixtures
     private typealias F = StreetFixtures
 
-    private static func southGrid(_ stamp: UInt32) -> StreetGrid {
+    private nonisolated static func southGrid(_ stamp: UInt32) -> StreetGrid {
         StreetGrid(datasetStamp: stamp, regionID: 1, segments: [
             F.segment(10, [(0, 0), (100, 0)]), F.segment(11, [(100, 0), (200, 0)]),
             F.segment(12, [(-100, 0), (0, 0)]), F.segment(13, [(0, 0), (0, 30)])
         ])
     }
 
-    private static func northGrid(_ stamp: UInt32) -> StreetGrid {
+    private nonisolated static func northGrid(_ stamp: UInt32) -> StreetGrid {
         StreetGrid(datasetStamp: stamp, regionID: 2, segments: [
             F.segment(20, [(0, 80), (100, 80)], area: .lancaster), F.segment(21, [(100, 80), (200, 80)], area: .lancaster),
             F.segment(22, [(-100, 80), (0, 80)], area: .lancaster), F.segment(23, [(0, 60), (0, 80)], area: .lancaster)
         ])
     }
 
-    private static func actor(_ container: ModelContainer, stamps: (UInt32, UInt32) = (1, 2), covered: Bool) -> BlockMatchingActor {
+    private nonisolated static func actor(_ container: ModelContainer, stamps: (UInt32, UInt32) = (1, 2), covered: Bool) -> BlockMatchingActor {
         let coverage = DateInterval(start: F.baseDate.addingTimeInterval(-86_400), duration: 60 * 86_400)
         let south = southGrid(stamps.0), north = northGrid(stamps.1)
         return BlockMatchingActor(
@@ -63,7 +63,7 @@ struct RegionEquivalenceTests {
     }
 
     /// Whether a fixture-plane fix is in no region (the 10 m gap between them).
-    private static func isOutside(_ fix: WalkedPointSnapshot) -> Bool {
+    private nonisolated static func isOutside(_ fix: WalkedPointSnapshot) -> Bool {
         !R.south.bounds.contains(fix.coordinate) && !R.north.bounds.contains(fix.coordinate)
     }
 
@@ -71,7 +71,7 @@ struct RegionEquivalenceTests {
     /// no region between two fixes of one region minutes apart), a jump from one
     /// region to the other, in-out-in crossings of the gap, and two fixes with one timestamp in two
     /// regions. Tagged fixes are the ones to cut batches around.
-    private static func history(_ rng: inout SplitMix) -> [(fix: WalkedPointSnapshot, tagged: Bool)] {
+    private nonisolated static func history(_ rng: inout SplitMix) -> [(fix: WalkedPointSnapshot, tagged: Bool)] {
         var out: [(fix: WalkedPointSnapshot, tagged: Bool)] = []
         var time = 0.0
         func add(_ x: Double, _ y: Double, tagged: Bool = false) {
@@ -136,7 +136,7 @@ struct RegionEquivalenceTests {
         var rides: [UUID: Int]
     }
 
-    private static func snapshot(_ container: ModelContainer) throws -> Snapshot {
+    private nonisolated static func snapshot(_ container: ModelContainer) throws -> Snapshot {
         let points = try ModelContext(container).fetch(FetchDescriptor<WalkedPoint>())
         return Snapshot(
             south: try R.rows(container, region: 1),
@@ -146,7 +146,7 @@ struct RegionEquivalenceTests {
     }
 
     /// The differences between two snapshots, metres compared to 1e-6.
-    private static func differences(_ lhs: Snapshot, _ rhs: Snapshot, ignoringStamp: Bool = false, ignoringEstimate: Bool = false) -> [String] {
+    private nonisolated static func differences(_ lhs: Snapshot, _ rhs: Snapshot, ignoringStamp: Bool = false, ignoringEstimate: Bool = false) -> [String] {
         var found: [String] = []
         func compare(_ name: String, _ left: R.Rows, _ right: R.Rows) {
             if left.blocks != right.blocks { found.append("\(name) blocks \(left.blocks) vs \(right.blocks)") }
@@ -167,11 +167,12 @@ struct RegionEquivalenceTests {
     }
 
     /// Seeds `batches` one after another, a pass after each, relaunching at random.
-    private static func run(_ batches: [[WalkedPointSnapshot]], covered: Bool, rng: inout SplitMix) async throws -> ModelContainer {
+    private nonisolated static func run(_ batches: [[WalkedPointSnapshot]], covered: Bool, rng: inout SplitMix) async throws -> ModelContainer {
         let container = try makeInMemoryModelContainer()
+        let context = ModelContext(container)
         var matcher = actor(container, covered: covered)
         for batch in batches where !batch.isEmpty {
-            try F.seed(batch, in: container.mainContext)
+            try F.seed(batch, in: context)
             if Bool.random(using: &rng) { matcher = actor(container, covered: covered) }
             _ = await matcher.catchUp()
         }
@@ -179,13 +180,13 @@ struct RegionEquivalenceTests {
     }
 
     /// Every way of delivering one seed's history, against one pass over it.
-    private static func failures(seed: UInt64, covered: Bool) async throws -> [String] {
+    private nonisolated static func failures(seed: UInt64, covered: Bool) async throws -> [String] {
         var rng = SplitMix(state: seed &* 7_919)
         let tagged = history(&rng)
         let fixes = tagged.map(\.fix)
         var found: [String] = []
         let whole = try makeInMemoryModelContainer()
-        try F.seed(fixes, in: whole.mainContext)
+        try F.seed(fixes, in: ModelContext(whole))
         _ = await actor(whole, covered: covered).catchUp()
         let expected = try snapshot(whole)
 
@@ -248,10 +249,7 @@ struct RegionEquivalenceTests {
     /// the stamp after the forced rebuild.
     @Test(arguments: [false, true])
     func everyDeliveryEqualsOnePass(covered: Bool) async throws {
-        var found: [String] = []
-        for seed in Self.seeds {
-            found += try await Self.failures(seed: seed, covered: covered)
-        }
+        let found = try await inParallel(Self.seeds) { try await Self.failures(seed: $0, covered: covered) }.flatMap(\.self)
         for failure in found.prefix(20) { print("EQUIVALENCE covered=\(covered) \(failure)") }
         print("EQUIVALENCE covered=\(covered) seeds=\(Self.seeds.count) differences=\(found.count)")
         #expect(found.isEmpty, "\(found.prefix(5).joined(separator: "\n"))")

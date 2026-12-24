@@ -27,6 +27,20 @@ final class SharedWalkUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// One launch for the three kinds of link (#311): each part closes its sheet, which hands over the next link, as
+    /// a tap on it with the map showing would.
+    @MainActor
+    func testAValidATruncatedAndANewerLink() throws {
+        let app = launch([
+            "-UITestOpenURL", Self.validLink, "-UITestOpenURL", Self.truncatedLink, "-UITestOpenURL", Self.newerLink
+        ])
+        XCTContext.runActivity(named: "testAValidLinkShowsTheSendersWalk") { _ in aValidLinkShowsTheSendersWalk(app) }
+        XCTContext.runActivity(named: "testATruncatedLinkShowsTheDamagedLine") { _ in
+            aTruncatedLinkShowsTheDamagedLine(app)
+        }
+        XCTContext.runActivity(named: "testANewerLinkOffersUpdate") { _ in aNewerLinkOffersUpdate(app) }
+    }
+
     @MainActor
     private func launch(_ arguments: [String], onboarded: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
@@ -59,8 +73,7 @@ final class SharedWalkUITests: XCTestCase {
     /// no_claim: the violet drawing and MapKit tiles (no network under -UITestFixtures; captures cover the
     /// colour), a real universal-link tap (the owner's AC 11 device check).
     @MainActor
-    func testAValidLinkShowsTheSendersWalk() throws {
-        let app = launch(["-UITestOpenURL", Self.validLink])
+    private func aValidLinkShowsTheSendersWalk(_ app: XCUIApplication) {
         let map = sharedWalkMap(app)
         XCTAssertTrue(map.waitUntilExists(timeout: 30), "the Shared Walk sheet never presented")
         XCTAssertEqual(map.value as? String, Self.expectedValue)
@@ -89,14 +102,13 @@ final class SharedWalkUITests: XCTestCase {
         XCTAssertTrue(sharedWalkMap(app).waitUntilExists(timeout: 15), "the sheet never presented after onboarding")
     }
 
-    /// protects: eng E2 / amended AC 6: with Your Blocks open when the link lands (handed over 12 s after launch),
+    /// protects: eng E2 / amended AC 6: with Your Blocks open when the link lands (handed over 1 s after it opens),
     /// the Shared Walk sheet does not present over it and does present once Your Blocks is closed.
     /// fails_when: the sheet presents while Your Blocks is up, dismisses it, or never presents after Done.
     /// no_claim: the exact 0.5 s gap (SharedWalkInboxTests), alerts and covers (same read-only check).
     @MainActor
     func testALinkWaitsForAnOpenSheet() throws {
-        let app = launch(["-UITestWalkedBlocks", "-UITestOpenURL", Self.validLink, "-UITestOpenURLDelay", "12"])
-        let launched = Date()
+        let app = launch(["-UITestWalkedBlocks", "-UITestOpenURL", Self.validLink, "-UITestOpenURLOverSheet"])
         // Your Blocks opens from the map's floating Streets Walked button
         // since #213 PR 2 (the menu row before).
         let yourBlocks = app.buttons["map.streetsWalked"]
@@ -109,10 +121,10 @@ final class SharedWalkUITests: XCTestCase {
         yourBlocks.tapAtRest()
         let row = app.descendants(matching: .any)["yourBlocks.row.0"]
         XCTAssertTrue(row.waitUntilExists(timeout: 10), "Your Blocks never opened")
-        XCTAssertLessThan(Date().timeIntervalSince(launched), 12, "Your Blocks opened after the link landed")
-
-        wait(max(0, 16 - Date().timeIntervalSince(launched)))
-        XCTAssertFalse(sharedWalkMap(app).exists, "the Shared Walk sheet presented over Your Blocks")
+        // The link lands 1 s after the sheet is up; then 4 s for it to present, as before #311.
+        XCTAssertTrue(
+            staysFalse(for: 5) { sharedWalkMap(app).exists }, "the Shared Walk sheet presented over Your Blocks"
+        )
         XCTAssertTrue(row.exists, "Your Blocks was dismissed by the link")
 
         app.buttons["Done"].firstMatch.tap()
@@ -126,15 +138,16 @@ final class SharedWalkUITests: XCTestCase {
     /// fails_when: a truncated link shows a walk, another line, or an Update row.
     /// no_claim: every damaged shape (SharedWalkLinkTests).
     @MainActor
-    func testATruncatedLinkShowsTheDamagedLine() throws {
-        let app = launch(["-UITestOpenURL", Self.truncatedLink])
+    private func aTruncatedLinkShowsTheDamagedLine(_ app: XCUIApplication) {
         let message = app.staticTexts["sharedWalk.message"].firstMatch
         XCTAssertTrue(message.waitUntilExists(timeout: 30), "the sheet never showed a line")
-        XCTAssertEqual(message.label, "This link couldn't be opened. Ask them to send it again.")
+        let damaged = "This link couldn't be opened. Ask them to send it again."
+        XCTAssertEqual(message.label, damaged)
         XCTAssertTrue(staysFalse(for: 1) { app.buttons["Update"].exists }, "a damaged link offers Update")
         XCTAssertFalse(sharedWalkMap(app).exists, "a damaged link shows a map")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(message.waitUntilGone(timeout: 5), "Done left the sheet up")
+        // By its words: closing hands over the next link, whose line has the same identifier.
+        XCTAssertTrue(app.staticTexts[damaged].waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
     /// protects: AC 7 (design wording): a version-2 link shows "This walk needs a newer version of the app.
@@ -142,8 +155,7 @@ final class SharedWalkUITests: XCTestCase {
     /// fails_when: the line differs, it reads as damaged, or there is no Update row.
     /// no_claim: that Update opens the App Store (out of process; the URL is unit-tested).
     @MainActor
-    func testANewerLinkOffersUpdate() throws {
-        let app = launch(["-UITestOpenURL", Self.newerLink])
+    private func aNewerLinkOffersUpdate(_ app: XCUIApplication) {
         let message = app.staticTexts["sharedWalk.message"].firstMatch
         XCTAssertTrue(message.waitUntilExists(timeout: 30), "the sheet never showed a line")
         XCTAssertEqual(message.label, "This walk needs a newer version of the app. Update, then tap the link again.")

@@ -11,6 +11,9 @@ nonisolated extension UITestFixtures {
     /// one walk day) is opened at launch, after `-UITestOpenURLDelay` when
     /// given.
     static let importFixtureArgument = "-UITestImportFixture"
+    /// `-UITestOpenURLDelay <seconds>`: opens the file that long after
+    /// launch instead, for a live check with something else on screen.
+    static let openURLDelayArgument = "-UITestOpenURLDelay"
 
     static var importsFixtureFile: Bool {
         isEnabled && CommandLine.arguments.contains(importFixtureArgument)

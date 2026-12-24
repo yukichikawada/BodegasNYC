@@ -7,7 +7,7 @@
 # simulators, and slow or hung UI-test runs on those clones.
 #
 # Usage: scripts/run-tests.sh [--ui] [--only <names>] [timeout_seconds]
-#   --ui                  also run BodegasNYCUITests (all of it, ~280 s).
+#   --ui                  also run BodegasNYCUITests (all of it, ~535 s).
 #   --only <names>        run only these UI tests, plus the unit target.
 #                         Comma-separated, or repeat the option. A name is a
 #                         class (RecapUITests) or Class/testMethod
@@ -19,11 +19,12 @@
 #                         of another class in the same file would pass; no
 #                         file holds two test classes today.
 #                         Example: --only RecapUITests,RecapCardUITests
-#                         (~35 s of UI testing). See CLAUDE.md for when a
+#                         (~31 s of UI testing). See CLAUDE.md for when a
 #                         subset is enough.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
 #   1200s / 20min with --ui: a cold build takes about 7 minutes before
-#   testing starts, then the UI tests about 280 s) too. The first run
+#   testing starts, then the unit tests about 165 s and the UI tests about
+#   535 s on a quiet Mac, 2026-12-23) too. The first run
 #   after build/dd is cold (fresh checkout, worktree, toolchain change) compiles every package and
 #   takes about 7 minutes before testing starts; pass 900 for that one on a
 #   unit-only run (the --ui default of 1200 already covers it).
@@ -33,7 +34,8 @@
 # testing on, xcodebuild fanned --ui runs out to three fresh "Clone N of
 # iPhone 17 Pro" devices and the first UI launch on a clone took ~60s; on
 # 2026-11-04 the unit path's single clone hung at app install for the whole
-# cap. Measured without clones: ~45-55s of testing after a warm build.
+# cap. Measured without clones on 2026-12-23 (#311): 165 s for the unit
+# tests, 698 s for everything with --ui, after a warm build.
 #
 # Toolchain: on macOS 27.2 Xcode 26.6's `xcodebuild test` can no longer
 # reach a simulator's instruments service ("DTServiceHubClient failed to

@@ -135,9 +135,11 @@ final class MilestoneMomentUITests: XCTestCase {
     /// protects=DS6 for a small milestone: a tap opens the list with its row on screen and no celebration, and
     /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
     /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
+    /// The way out of the list is the Start Recording part's (#311): Back, then the button, which closes the sheet. Done
+    /// from the list is `testSeveralOpenTheList`'s.
     @MainActor
-    func testSmallMilestoneOpensTheList() throws {
-        let app = launch("small")
+    func testSmallMilestoneOpensTheListAndStartsRecording() throws {
+        let app = launch("small", ["-UITestLocationAlways"])
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
         XCTAssertTrue(medal.label.hasPrefix("Five percent of Manhattan."), "it reads \"\(medal.label)\"")
@@ -147,9 +149,27 @@ final class MilestoneMomentUITests: XCTestCase {
             app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its row is off screen"
         )
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["map.streetsWalked"].waitUntilHittable(timeout: 5), "Done did not close the sheet")
+        XCTContext.runActivity(named: "testStartRecordingFromTheMedalsList") { _ in
+            startRecordingFromTheMedalsList(app, medal)
+        }
+    }
+
+    /// protects=the QA bug: Start Recording works in Your Blocks opened from the medal, as from the button: it closes
+    /// the sheet and recording is on; fails_when=the sheet stays up or recording stays off; no_claim=the system's
+    /// location prompt (the fixture has Always) and that fixes are then recorded.
+    @MainActor
+    private func startRecordingFromTheMedalsList(_ app: XCUIApplication, _ medal: XCUIElement) {
+        tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
+        let start = app.buttons["Start Recording"].firstMatch
+        XCTAssertTrue(scrollSheet(app, to: start), "no Start Recording")
+        start.tap()
+        let status = app.staticTexts["yourBlocks.status"]
+        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
+        XCTAssertTrue(app.buttons["map.streetsWalked"].waitUntilHittable(timeout: 5), "not back on the map")
         XCTAssertTrue(staysFalse(for: 1) { medal.exists }, "the medal stayed")
+        app.buttons["map.streetsWalked"].tapAtRest()
+        XCTAssertTrue(scrollSheet(app, to: status), "Your Blocks did not reopen")
+        XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "it reads \"\(status.label)\"")
     }
 
     /// protects=owner O3: three new ones are one medal by that name, and a tap opens the list, with no celebration,
@@ -204,31 +224,12 @@ final class MilestoneMomentUITests: XCTestCase {
         }
     }
 
-    /// protects=the QA bug: Start Recording works in Your Blocks opened from the medal, as from the button: it closes
-    /// the sheet and recording is on; fails_when=the sheet stays up or recording stays off; no_claim=the system's
-    /// location prompt (the fixture has Always) and that fixes are then recorded.
-    @MainActor
-    func testStartRecordingFromTheMedalsList() throws {
-        let app = launch("small", ["-UITestLocationAlways"])
-        XCTAssertTrue(medal(app).waitUntilExists(timeout: 60), "no medal")
-        medal(app).tapAtRest()
-        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
-        tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
-        let start = app.buttons["Start Recording"].firstMatch
-        XCTAssertTrue(scrollSheet(app, to: start), "no Start Recording")
-        start.tap()
-        let status = app.staticTexts["yourBlocks.status"]
-        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Start Recording left Your Blocks up")
-        app.buttons["map.streetsWalked"].tapAtRest()
-        XCTAssertTrue(scrollSheet(app, to: status), "Your Blocks did not reopen")
-        XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "it reads \"\(status.label)\"")
-    }
-
     /// protects=a way out while the place is still being read: Dismiss shows, leaves, and does not spend the
     /// celebration, which plays from the list's row after; fails_when=there is no close during the hold, or closing
     /// marks it seen, so the row opens at rest; no_claim=how long a real read takes.
+    /// The celebration that the row plays is the one the second part leaves (#311), so it comes to rest there.
     @MainActor
-    func testLeavingTheHoldKeepsTheCelebration() throws {
+    func testLeavingTheHoldAndTheCelebration() throws {
         let app = launch("area", ["-UITestMilestoneSlowScene", "4"])
         XCTAssertTrue(medal(app).waitUntilExists(timeout: 60), "no medal")
         medal(app).tapAtRest()
@@ -244,8 +245,27 @@ final class MilestoneMomentUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(title.waitUntilExists(timeout: 5), "the row opened nothing")
         XCTAssertTrue(close.waitUntilExists(timeout: 3), "it did not hold again, so it opened at rest")
-        XCTAssertTrue(waitForRest(app, timeout: 20), "the celebration never came to rest")
+        // The hold is 4 s; with it over the celebration plays.
+        XCTAssertTrue(close.waitUntilGone(timeout: 10), "the hold never ended")
+        XCTContext.runActivity(named: "testLeavingRestartsTheCelebration") { _ in leavingRestartsTheCelebration(app) }
         XCTAssertFalse(close.exists)
+    }
+
+    /// protects=a celebration left as it starts: it is not over on return, it plays
+    /// again and comes to rest; fails_when=the return opens at rest, or never gets there;
+    /// no_claim=when it is marked (`MilestonePlaybackTests`).
+    @MainActor
+    private func leavingRestartsTheCelebration(_ app: XCUIApplication) {
+        XCTAssertFalse(app.staticTexts["milestone.date"].exists, "the celebration was over before it was left")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5), "the app never left")
+        // Longer than the whole play: it must not run on behind.
+        XCTAssertFalse(app.wait(for: .runningForeground, timeout: 9))
+        app.activate()
+        let date = app.staticTexts["milestone.date"]
+        XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "the screen closed")
+        XCTAssertTrue(staysFalse(for: 1) { date.exists }, "it came back already over")
+        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
     }
 
     /// Manhattan's row of the full list, from the map.
@@ -256,26 +276,6 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(scrollSheet(app, to: seeAll), "no See All")
         seeAll.tap()
         return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manhattan, 3 of 7")).firstMatch
-    }
-
-    /// protects=a celebration left a second in: it is not over on return, it plays
-    /// again and comes to rest; fails_when=the return opens at rest, or never gets there;
-    /// no_claim=when it is marked (`MilestonePlaybackTests`).
-    @MainActor
-    func testLeavingRestartsTheCelebration() throws {
-        let app = launch("area")
-        XCTAssertTrue(medal(app).waitUntilExists(timeout: 60), "no medal")
-        medal(app).tapAtRest()
-        XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "the medal opened nothing")
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5), "the app never left")
-        // Longer than the whole play: it must not run on behind.
-        XCTAssertFalse(app.wait(for: .runningForeground, timeout: 9))
-        app.activate()
-        let date = app.staticTexts["milestone.date"]
-        XCTAssertTrue(app.staticTexts["milestone.title"].waitUntilExists(timeout: 5), "the screen closed")
-        XCTAssertTrue(staysFalse(for: 1) { date.exists }, "it came back already over")
-        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
     }
 
     /// protects=DS12 in landscape, and #307 DS5: at the largest text the medal and its label are on screen, under the
