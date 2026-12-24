@@ -8,7 +8,10 @@ struct MilestoneMedalLayer: View {
         /// It is about to drop: from here it takes on nothing more.
         let show: (MilestoneOffer) -> Void
         let land: (MilestoneOffer) -> Void
-        let open: (MilestoneOffer) -> Void
+        /// Its tap; `false` when it was refused, and the medal stays.
+        let open: (MilestoneOffer) -> Bool
+        /// What a taken tap opens, now that the medal has swelled.
+        let present: () -> Void
         let dismiss: (MilestoneOffer) -> Void
     }
 
@@ -17,6 +20,8 @@ struct MilestoneMedalLayer: View {
     let face: MilestoneMapMedal.Face?
     let isShown: Bool
     let hasLanded: Bool
+    /// A taken tap, not on screen yet.
+    let opening: MilestoneOffer?
     let isMapInFront: Bool
     /// The floating buttons' leading edge, in this layer; `nil` with none.
     let railMinX: CGFloat?
@@ -30,6 +35,11 @@ struct MilestoneMedalLayer: View {
     /// The one waiting to drop (DS14).
     private var waiting: MilestoneOffer? { isShown || !isMapInFront || face == nil ? nil : offer }
 
+    /// A tap's screen or list waits for the medal's swell, which it would
+    /// cover (DS9), and for the map to be in front. `task(id:)` starts the
+    /// wait again when anything comes over the map, so none is dropped.
+    private var readyToOpen: MilestoneOffer? { isMapInFront ? opening : nil }
+
     var body: some View {
         let arrival = MilestoneMedalMotion.arrival(hasLanded: hasLanded, reduceMotion: reduceMotion)
         GeometryReader { proxy in
@@ -39,8 +49,8 @@ struct MilestoneMedalLayer: View {
                         face: face, area: proxy.size, railMinX: railMinX, isMapInFront: isMapInFront,
                         arrival: arrival, exit: exit,
                         onLand: { actions.land(offer) },
-                        onOpen: { leave(.opened, offer, actions.open) },
-                        onDismiss: { leave(.flicked, offer, actions.dismiss) }
+                        onOpen: { open(offer) },
+                        onDismiss: { dismiss(offer) }
                     )
                     .transition(MilestoneMedalTransition(
                         exit: exit, arrival: arrival, reduceMotion: reduceMotion,
@@ -62,16 +72,26 @@ struct MilestoneMedalLayer: View {
             exit.reason = .displaced
             actions.show(waiting)
         }
+        .task(id: readyToOpen) {
+            guard readyToOpen != nil,
+                  (try? await Task.sleep(for: .seconds(MilestoneMedalMotion.openedSeconds))) != nil else { return }
+            actions.present()
+        }
         // The app's third (D3): never for a return, and only in front.
         .sensoryFeedback(.impact(weight: .light), trigger: hasLanded) { _, landed in landed && isMapInFront }
     }
 
-    /// Marked at once (eng O2); what is left to see is the removal.
-    private func leave(
-        _ reason: MilestoneMedalMotion.Exit, _ offer: MilestoneOffer, _ act: (MilestoneOffer) -> Void
-    ) {
-        exit.reason = reason
-        act(offer)
+    // Both are marked at once (eng O2); what is left to see is the removal.
+
+    private func open(_ offer: MilestoneOffer) {
+        exit.reason = .opened
+        if !actions.open(offer) { exit.reason = .displaced }
+    }
+
+    /// The flick, VoiceOver's Dismiss and its escape.
+    private func dismiss(_ offer: MilestoneOffer) {
+        exit.reason = .flicked
+        actions.dismiss(offer)
     }
 
     private func anchor(_ face: MilestoneMapMedal.Face, in size: CGSize) -> UnitPoint {
@@ -264,7 +284,7 @@ struct MilestoneMapMedal: View {
         .position(x: Layout.leadingInset + face.diameter / 2, y: height - face.diameter / 2)
         // Never over the buttons, the Maps logo or the Legal link (DS8).
         .frame(width: limit, height: height)
-        .clipped()
+        .mask { MilestoneMapRaysEdge() }
         .padding(.bottom, Layout.baseline)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -318,6 +338,25 @@ private struct MilestoneMapDisc: View {
         )
         .frame(width: diameter, height: diameter)
         .background(Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 10, y: 4))
+    }
+}
+
+/// Cuts the rays at their edges and fades them out just before: at the cards'
+/// baseline, the buttons and, in landscape, the safe area.
+private struct MilestoneMapRaysEdge: View {
+    var body: some View {
+        let fade = MilestoneMapMedalLayout.raysFade
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: fade)
+        }
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+            }
+        }
     }
 }
 

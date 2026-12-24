@@ -82,14 +82,19 @@ struct MilestoneMapMedalTests {
         #expect(MilestoneMedal(milestone, in: .newYorkCity) == nil)
     }
 
-    /// protects=S4: several are the newest first, three at most, over their number in words; fails_when=an older one
-    /// is in front, a seen one is in the fan, or a fourth is drawn.
+    /// protects=S4: several are the newest first, three at most, over their number in words, and only the front one
+    /// is struck: the back ones are their own metal and nothing else; fails_when=an older one is in front, a seen one
+    /// is in the fan, a fourth is drawn, or a back medal has a number or a symbol; no_claim=how the fan looks
+    /// (recordings).
     @Test func severalAreAFan() throws {
-        let ids = ["coverage.1.1.10", "blocks.1.500", "first.counted.1.3", "coverage.1.1.5", "coverage.1.1.1"]
+        let ids = ["coverage.1.1.10", "first.driven", "first.counted.1.3", "coverage.1.1.5", "coverage.1.1.1"]
+        let walked: MilestoneMedal.Metal = .walked(Region.newYorkCity.palette)
         for (count, title) in [(2, "Two new milestones."), (3, "Three new milestones."), (5, "Five new milestones.")] {
             let face = try Self.face(Array(ids.prefix(count)))
             #expect(face.title == title && face.medals.count == min(3, count))
-            #expect(face.medals[0].number == "10%" && face.medals[1].number == "500")
+            #expect(face.medals[0].number == "10%")
+            #expect(face.medals.map(\.metal) == Array([walked, .gold, walked].prefix(count)))
+            #expect(face.medals.dropFirst().allSatisfy { $0 == $0.blank && $0.number.isEmpty && $0.symbol == nil })
             #expect(face.diameter == 72 && face.hasRays && face.hint == .listHint)
         }
         var snapshot = try Self.snapshot(ids)
@@ -99,23 +104,26 @@ struct MilestoneMapMedalTests {
         snapshot.earned[1] = EarnedMilestone(milestone: seen.milestone, entry: entry)
         let offer = try #require(MilestoneOffer(snapshot))
         let face = try #require(Face(offer, in: snapshot, lastActive: .newYorkCity))
-        #expect(face.medals.map(\.number) == ["10%", "", "5%"])
+        #expect(face.medals.map(\.metal) == [walked, walked, walked], "the seen drive is in the fan")
     }
 
     /// protects=S4's reveal: the front medal is struck with the count in the last active region's colour, "99+" from
-    /// 100, over the two newest; fails_when=the count is wrong or a medal is missing.
+    /// 100, over the two newest, blank; fails_when=the count is wrong, a medal is missing or a back one is struck;
+    /// no_claim=how the fan looks (recordings).
     @Test func theRevealIsStruckWithItsCount() throws {
         let one = try Self.face(["coverage.1.1.10"], reveal: true, lastActive: .bayArea)
-        #expect(one.medals.map(\.number) == ["1", "10%"])
+        #expect(one.medals.map(\.number) == ["1", ""])
+        #expect(one.medals[1].metal == .walked(Region.newYorkCity.palette))
         #expect(one.medals[0].metal == .walked(Region.bayArea.palette) && one.hasRays)
-        let two = try Self.face(["coverage.1.1.10", "blocks.1.500", "coverage.1.1.5"], reveal: true)
-        #expect(two.medals.map(\.number) == ["3", "10%", "500"] && two.title == "Three milestones so far.")
+        let two = try Self.face(["first.driven", "blocks.1.500", "coverage.1.1.5"], reveal: true)
+        #expect(two.medals.map(\.number) == ["3", "", ""] && two.title == "Three milestones so far.")
+        #expect(two.medals[1].metal == .gold && two.medals.allSatisfy { $0.symbol == nil })
         #expect(MilestoneMedal.count(99, lastActive: .newYorkCity).number == "99")
         #expect(MilestoneMedal.count(100, lastActive: .newYorkCity).number == "99+")
     }
 
     /// protects=DS12: with no snapshot, or one without a milestone the offer names, there is no medal to tap or
-    /// flick; fails_when=something is drawn for it.
+    /// flick; fails_when=something is drawn for it; no_claim=that the layer draws nothing without a face.
     @Test func nothingIsDrawnWithoutTheSnapshot() throws {
         let offer = try #require(MilestoneOffer(try Self.snapshot(["coverage.1.1.10"])))
         #expect(Face(offer, in: nil, lastActive: .newYorkCity) == nil)
@@ -123,7 +131,8 @@ struct MilestoneMapMedalTests {
     }
 
     /// protects=criterion 16: a walk's medal is its own region's walked colour in the phone's appearance, wherever
-    /// the map is, and a drive's is gold; fails_when=it takes the active region's colour or one fixed appearance.
+    /// the map is; fails_when=it takes the active region's colour, or the colours are not that appearance's;
+    /// no_claim=the view's use of them: a view that passed one fixed appearance would still pass (recordings in both).
     @Test func theMetalIsTheRegions() throws {
         let regions: [(String, Region)] = [
             ("coverage.1.1.10", .newYorkCity), ("coverage.2.1.10", .lancaster), ("coverage.3.all.10", .bayArea)
@@ -134,13 +143,15 @@ struct MilestoneMapMedalTests {
             for isDark in [false, true] {
                 let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
                 let walked = UIColor(region.palette.walkedColor).resolvedColor(with: traits)
-                #expect(MilestoneMetalColors.contrast(MilestoneMetalColors(medal.metal, isDark: isDark).base, walked) < 1.01)
+                let base = MilestoneMetalColors(medal.metal, isDark: isDark).base
+                #expect(MilestoneMetalColors.contrast(base, walked) < 1.01)
             }
         }
     }
 
     /// protects=what a tap opens: the screen for one big one, the list at its row for a small one, the list from its
-    /// top for the rest; fails_when=a small one celebrates or a row is lost.
+    /// top for the rest; fails_when=a small one celebrates or a row is lost; no_claim=that the screen or the list
+    /// then shows (`MilestoneMomentUITests`), or that a tap is taken (`MilestoneCardTests`).
     @Test func whatATapOpens() throws {
         func opens(_ ids: [String], reveal: Bool = false) throws -> MilestoneOffer.Destination? {
             MilestoneOffer(try Self.snapshot(ids, reveal: reveal))?.opens
@@ -155,7 +166,8 @@ struct MilestoneMapMedalTests {
     // MARK: Flick
 
     /// protects=criterion 10: 40 pt down, or still going past 120, sends it away and nothing less, up or sideways
-    /// does; fails_when=a short pull, a push up or a pan of the map across it dismisses a milestone unseen.
+    /// does; fails_when=a short pull, a push up or a pan of the map across it dismisses a milestone unseen;
+    /// no_claim=what the gesture reports for a real finger (the UI tests drag 20 and 70 pt).
     @Test func theFlick() {
         func outcome(_ y: CGFloat, x: CGFloat = 0, predicted: CGFloat) -> Flick.Outcome {
             Flick.outcome(translation: CGSize(width: x, height: y), predictedEnd: CGSize(width: x, height: predicted))
@@ -164,11 +176,13 @@ struct MilestoneMapMedalTests {
         #expect(outcome(39, predicted: 119) == .stay)
         #expect(outcome(-60, predicted: -200) == .stay && outcome(-5, predicted: 120) == .stay)
         #expect(outcome(0, x: 200, predicted: 0) == .stay && outcome(0, predicted: 120) == .stay)
-        #expect(Flick.isPastThreshold(CGSize(width: 0, height: 40)) && !Flick.isPastThreshold(CGSize(width: 90, height: 39)))
+        #expect(Flick.isPastThreshold(CGSize(width: 0, height: 40)))
+        #expect(!Flick.isPastThreshold(CGSize(width: 90, height: 39)))
     }
 
     /// protects=DS11: down with the finger, a fifth of the way up and sideways and never over 12 pt; fails_when=it
-    /// lags the finger going down, or can be dragged around the map.
+    /// lags the finger going down, or can be dragged around the map; no_claim=the medal, rays and label moving as one
+    /// (recordings).
     @Test func theObjectFollowsTheFingerDownOnly() {
         #expect(Flick.offset(for: CGSize(width: 0, height: 73)) == CGSize(width: 0, height: 73))
         #expect(Flick.offset(for: CGSize(width: 20, height: -30)) == CGSize(width: 4, height: -6))
@@ -194,7 +208,8 @@ struct MilestoneMapMedalTests {
     }
 
     /// protects=DS12's fan: centres 0, 0.45 and 0.9 of a diameter out, smaller and turned further back, and the label
-    /// tucks under the last one's edge; fails_when=the bound is not where the last medal ends.
+    /// tucks under the last one's edge; fails_when=the bound is not where the last medal ends; no_claim=that the view
+    /// places the medals there (recordings).
     @Test func theFansBounds() {
         #expect((0 ..< 3).map(Layout.fanOffset) == [0, 0.45, 0.9])
         #expect((0 ..< 3).map(Layout.fanDegrees) == [0, 8, 16])
@@ -226,8 +241,8 @@ struct MilestoneMapMedalTests {
         }
     }
 
-    /// protects=DS5 and DS6: every title form is whole within its lines at every text size, at full size on an iPhone 17
-    /// Pro and at three quarters of it or more on the narrowest phone, so none ends in an ellipsis (the text may shrink
+    /// protects=DS5 and DS6: every title form is whole within its lines at every text size, at full size on an iPhone
+    /// 17 Pro and at three quarters of it or more on the narrowest phone, so none ends in an ellipsis (the text may shrink
     /// to half); fails_when=a line limit cuts a title; no_claim=landscape at the largest sizes,
     /// where the height runs out and the text shrinks (capture in `MilestoneMomentUITests`).
     @Test(arguments: DynamicTypeSize.allCases)
@@ -280,7 +295,8 @@ struct MilestoneMapMedalTests {
     }
 
     /// protects=eng E6: the rays turn only with the map in front, and never under Reduce Motion or in Low Power
-    /// Mode; fails_when=they turn behind a sheet, in the background or against either setting; no_claim=their cost.
+    /// Mode; fails_when=the rule lets them turn behind a sheet, in the background or against either setting;
+    /// no_claim=the view's use of it: this is only the yes or no, not that the drawing stops or what turning costs.
     @Test func whenTheRaysTurn() {
         #expect(Motion.raysTurn(isMapInFront: true, reduceMotion: false, isLowPower: false))
         #expect(!Motion.raysTurn(isMapInFront: false, reduceMotion: false, isLowPower: false))
@@ -297,7 +313,8 @@ struct MilestoneMapMedalTests {
         let slot = BrowseMotion.BottomSlot.select(isPlacing: false, card: .milestone(offer))
         #expect(slot == .medal(offer) && !MapScreenView.slotHasCard(slot))
         #expect(BrowseMotion.BottomSlot.select(isPlacing: true, card: .milestone(offer)) == .placing)
-        #expect(BrowseMotion.BottomSlot.select(isPlacing: false, isRewindOpen: true, card: .milestone(offer)) == .rewind)
+        let rewind = BrowseMotion.BottomSlot.select(isPlacing: false, isRewindOpen: true, card: .milestone(offer))
+        #expect(rewind == .rewind)
         #expect(MapScreenView.medalOffer(in: .card(.addTip)) == nil && MapScreenView.medalOffer(in: .empty) == nil)
     }
 }

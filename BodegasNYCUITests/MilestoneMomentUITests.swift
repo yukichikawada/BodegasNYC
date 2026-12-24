@@ -96,7 +96,9 @@ final class MilestoneMomentUITests: XCTestCase {
             XCTAssertTrue(medal.waitUntil("to be back in place", timeout: 5) {
                 $0.exists && abs($0.frame.minY - rest.minY) <= 1 && abs($0.frame.minX - rest.minX) <= 1
             }, "it did not come back to \(rest)")
-            XCTAssertTrue(staysFalse(for: 1) { !medal.exists || title.exists }, "a short drag sent it away or opened it")
+            XCTAssertTrue(
+                staysFalse(for: 1) { !medal.exists || title.exists }, "a short drag sent it away or opened it"
+            )
         }
 
         medal.tapAtRest()
@@ -131,7 +133,8 @@ final class MilestoneMomentUITests: XCTestCase {
     }
 
     /// protects=DS6 for a small milestone: a tap opens the list with its row on screen and no celebration, and
-    /// the medal is gone after; fails_when=it celebrates, or opens elsewhere.
+    /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
+    /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
     @MainActor
     func testSmallMilestoneOpensTheList() throws {
         let app = launch("small")
@@ -168,7 +171,8 @@ final class MilestoneMomentUITests: XCTestCase {
 
     /// protects=owner D1's one-time reveal: the old milestones are one medal, a drag of 70 pt down (in landscape) is
     /// enough to send it away, and a relaunch does not bring it back; the floating buttons then have the frames they
-    /// had beside it; fails_when=it returns, the flick opens something, or the medal moves the buttons.
+    /// had beside it; fails_when=it returns, the flick opens something, or the medal moves the buttons; no_claim=the
+    /// fan's look and the fall (recordings), and VoiceOver's own ways to dismiss it (`MilestoneCardTests`).
     @MainActor
     func testRevealShowsOnce() throws {
         let app = launch("reveal")
@@ -201,7 +205,8 @@ final class MilestoneMomentUITests: XCTestCase {
     }
 
     /// protects=the QA bug: Start Recording works in Your Blocks opened from the medal, as from the button: it closes
-    /// the sheet and recording is on; fails_when=the sheet stays up or recording stays off.
+    /// the sheet and recording is on; fails_when=the sheet stays up or recording stays off; no_claim=the system's
+    /// location prompt (the fixture has Always) and that fixes are then recorded.
     @MainActor
     func testStartRecordingFromTheMedalsList() throws {
         let app = launch("small", ["-UITestLocationAlways"])
@@ -273,8 +278,9 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
     }
 
-    /// protects=DS12 in landscape, and #307 DS5: at the largest text the medal and its label are on screen, under the top
-    /// bar and clear of the floating buttons, in portrait and landscape, and what it opens plays there and comes to rest with the name, count and both buttons
+    /// protects=DS12 in landscape, and #307 DS5: at the largest text the medal and its label are on screen, under the
+    /// top bar and clear of the floating buttons, in portrait and landscape, and what it opens plays there and comes to
+    /// rest with the name, count and both buttons
     /// within reach and inside the window; so at the default size; fails_when=the medal or a button is cut off, or the
     /// words cannot be scrolled to; no_claim=that no lights play there (`MilestonePlaybackTests`), the look (the kept
     /// captures).

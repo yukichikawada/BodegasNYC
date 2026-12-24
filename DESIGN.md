@@ -884,7 +884,9 @@ stands bottom leading, 16pt in, on the cards' baseline, and the floating buttons
 12pt before them as measured, and it is 360pt wide at most. One big milestone: its medal, 96pt, on turning rays. One
 small: 72pt, no rays. Several, and once ever the ones earned before Milestones first ran: a fan of up to three, 72pt,
 newest in front, each next one 0.45 of a diameter to the trailing side, 8 degrees further round and a tenth smaller,
-rays behind the front one; the reveal's front medal is struck with how many there are ("99+" from 100). A medal here
+rays behind the front one, which alone is struck: the back ones are blank metal, since only a sliver of each shows. The
+reveal's front medal has how many there are ("99+" from 100). The rays fade out over the last 16pt before each edge that
+cuts them: the baseline, the buttons and the safe area. A medal here
 has its number at 0.42 of the diameter and no rim words; a first has a symbol, `figure.walk` in the walked colour or
 `car.fill` in gold. Each has a 2pt white outer rim (3pt under Increase Contrast) and a shadow (y 4, blur 10, black at
 35%), so it stands off streets of its own colour.
@@ -895,7 +897,7 @@ the medal's edge. From the accessibility sizes, or where a word would not fit be
 leading aligned, up to 4 lines; a word too wide for the line, or a title too tall for landscape, shrinks the text
 instead of breaking or cutting it. Increase Contrast adds a 1pt separator stroke. The count line is not on the map.
 A tap opens the milestone screen for a big one and the full list, scrolled to the row, for a small one; several and
-the reveal open the list. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
+the reveal open the list. A tap with something over the map does nothing. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
 and it stays up until one of the two. One per open of the app: one on the map never grows, and one held back spends nothing.
 Held back in placement, the first add and Rewind. VoiceOver: one button, "Ten percent of Manhattan. 960 of 9,300
 blocks.", hint "Opens the medal." or "Opens Milestones.", with a Dismiss action and the escape gesture for the flick;

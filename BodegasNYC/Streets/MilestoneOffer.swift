@@ -163,7 +163,8 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
     }
 }
 
-// The medals only the map shows (#307): a first's, and the reveal's count.
+// The medals only the map shows (#307): a first's, the reveal's count, and a
+// fan's back ones.
 nonisolated extension MilestoneMedal {
     private init(metal: Metal, number: String = "", symbol: String? = nil) {
         self.metal = metal
@@ -189,4 +190,7 @@ nonisolated extension MilestoneMedal {
     static func count(_ count: Int, lastActive: Region) -> MilestoneMedal {
         MilestoneMedal(metal: .walked(lastActive.palette), number: count < 100 ? "\(count)" : "99+")
     }
+
+    /// Its metal alone, for the back of a fan.
+    var blank: MilestoneMedal { MilestoneMedal(metal: metal) }
 }

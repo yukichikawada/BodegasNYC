@@ -30,12 +30,14 @@ extension MapScreenView {
                 },
                 isShown: streetsWalkedViewModel.milestoneOffer.isShown,
                 hasLanded: streetsWalkedViewModel.milestoneOffer.hasLanded,
+                opening: streetsWalkedViewModel.milestoneOffer.opening,
                 isMapInFront: isMapInFront,
                 railMinX: floatingRailObstacle?.minX,
                 actions: MilestoneMedalLayer.Actions(
                     show: streetsWalkedViewModel.milestoneCardDidShow,
                     land: streetsWalkedViewModel.milestoneMedalDidLand,
-                    open: openMilestoneOffer,
+                    open: { streetsWalkedViewModel.milestoneMedalTapped($0, isMapInFront: isMapInFront) },
+                    present: presentOpenedMilestone,
                     dismiss: streetsWalkedViewModel.milestoneCardActedOn
                 )
             )
@@ -47,27 +49,18 @@ extension MapScreenView {
         if case .medal(let offer) = slot { offer } else { nil }
     }
 
-    /// The app is active and nothing covers the map: a new medal drops only
-    /// then, and its rays turn only then (#307 DS14).
+    /// The app is active and nothing covers the map: a new medal drops, its
+    /// rays turn and its tap counts only then (#307 DS14).
     var isMapInFront: Bool {
         isForeground && scenePhase == .active && !isOwnSheetUp && !showingStreetsWalkedIntro
-            && sharedWalkInbox?.pending == nil
+            && !historyImportUI.isShowingUnavailable && sharedWalkInbox?.pending == nil
     }
 
-    /// The medal's tap: a big milestone's screen, or the list, at a small
-    /// one's row. Either way the medal's milestones are seen, at once; what
-    /// opens waits for the medal's swell (DS9), which it would cover.
-    func openMilestoneOffer(_ offer: MilestoneOffer) {
-        guard let streetsWalkedViewModel else { return }
-        streetsWalkedViewModel.milestoneCardActedOn(offer)
-        Task {
-            try? await Task.sleep(for: .seconds(MilestoneMedalMotion.openedSeconds))
-            // Something else may have opened over the map meanwhile.
-            if isMapInFront { present(offer, from: streetsWalkedViewModel) }
-        }
-    }
-
-    private func present(_ offer: MilestoneOffer, from streetsWalkedViewModel: StreetsWalkedViewModel) {
+    /// What the medal's tap opens: a big milestone's screen, or the list, at
+    /// a small one's row.
+    private func presentOpenedMilestone() {
+        guard let streetsWalkedViewModel,
+              let offer = streetsWalkedViewModel.takeMilestoneToOpen(isMapInFront: isMapInFront) else { return }
         var row: String?
         switch offer.opens {
         case .screen(let earned):

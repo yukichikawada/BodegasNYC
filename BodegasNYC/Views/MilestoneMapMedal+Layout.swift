@@ -12,6 +12,8 @@ nonisolated enum MilestoneMapMedalLayout {
     /// Between a stacked label and the medal under it.
     static let stackSpacing: CGFloat = 8
     static let raysScale: CGFloat = 2.3
+    /// Over this much before each edge that cuts them, the rays fade out.
+    static let raysFade: CGFloat = 16
 
     /// The cards' own baseline: 8 pt above the attribution clearance.
     @MainActor static var baseline: CGFloat {

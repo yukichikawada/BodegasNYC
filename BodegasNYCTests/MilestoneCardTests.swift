@@ -231,6 +231,70 @@ struct MilestoneCardTests {
         #expect(!viewModel.milestoneOffer.hasLanded)
     }
 
+    // MARK: The tap and the flick
+
+    /// A view model that has walked `M.walk100(1)` and shows its medal: the
+    /// new ones, or the reveal's.
+    private func shown(_ bench: MilestoneBench, reveal: Bool) async throws -> (StreetsWalkedViewModel, MilestoneOffer) {
+        let container = try makeInMemoryModelContainer()
+        let viewModel = try M.viewModel(container, bench.engine())
+        if !reveal { await viewModel.refreshWalkedBlocks() }
+        try F.seed(M.walk100(1), in: container.mainContext)
+        await viewModel.refreshWalkedBlocks()
+        let offer = try #require(viewModel.milestoneOffer.offer)
+        #expect(offer.isReveal == reveal)
+        viewModel.milestoneCardDidShow(offer)
+        return (viewModel, offer)
+    }
+
+    /// protects=a tap is never spent for nothing: with something over the map it is refused, marks nothing and leaves
+    /// the medal; taken, it marks at once, and what it opens waits out anything that comes over the map meanwhile and
+    /// is handed over once; fails_when=a refused tap marks a milestone or spends the once-ever reveal, or a taken one
+    /// opens nothing or twice; no_claim=what counts as in front (`MapScreenView.isMapInFront`), and that the layer
+    /// asks again when the map is back (its `task(id:)`).
+    @Test(arguments: [false, true])
+    func aTapOpensOrDoesNothing(reveal: Bool) async throws {
+        let bench = MilestoneBench(now: M.noon(reveal ? 4 : 0))
+        let (viewModel, offer) = try await shown(bench, reveal: reveal)
+        let before = try bench.saved()
+
+        #expect(!viewModel.milestoneMedalTapped(offer, isMapInFront: false))
+        #expect(viewModel.milestoneOffer.offer == offer && viewModel.milestoneOffer.isShown)
+        #expect(viewModel.milestoneOffer.opening == nil && !viewModel.milestoneOffer.isTurnSpent)
+        // Any mark would have its own task: let one run, then read the file.
+        try await Task.sleep(for: .milliseconds(100))
+        await viewModel.readMilestones()
+        #expect(try bench.saved().reveal == before.reveal && bench.saved().entries == before.entries)
+        #expect(viewModel.milestoneOffer.offer == offer)
+
+        #expect(viewModel.milestoneMedalTapped(offer, isMapInFront: true))
+        #expect(viewModel.milestoneOffer.offer == nil)
+        #expect(!viewModel.milestoneMedalTapped(offer, isMapInFront: true), "a second tap was taken")
+        try await until { try reveal ? bench.saved().reveal == .shown : bench.saved().entries.allSatisfy(\.seen) }
+        await viewModel.readMilestones()
+        #expect(viewModel.takeMilestoneToOpen(isMapInFront: false) == nil)
+        #expect(viewModel.takeMilestoneToOpen(isMapInFront: true) == offer)
+        #expect(viewModel.takeMilestoneToOpen(isMapInFront: true) == nil)
+    }
+
+    /// protects=criterion 14: what VoiceOver's Dismiss, its escape and a committed flick all call marks the new ones
+    /// seen, or the reveal shown, takes the medal and opens nothing, now or later; fails_when=a dismissed one is
+    /// offered again, celebrates, or opens a screen; no_claim=that the three are wired to it (`MilestoneMapMedal`'s
+    /// one `onDismiss`; the UI test flicks, VoiceOver is checked by hand).
+    @Test(arguments: [false, true])
+    func dismissingMarksAndOpensNothing(reveal: Bool) async throws {
+        let bench = MilestoneBench(now: M.noon(reveal ? 4 : 0))
+        let (viewModel, offer) = try await shown(bench, reveal: reveal)
+        viewModel.milestoneCardActedOn(offer)
+        #expect(viewModel.milestoneOffer.offer == nil && viewModel.milestoneOffer.opening == nil)
+        #expect(viewModel.takeMilestoneToOpen(isMapInFront: true) == nil)
+        try await until { try reveal ? bench.saved().reveal == .shown : bench.saved().entries.allSatisfy(\.seen) }
+        #expect(try bench.saved().entries.allSatisfy { reveal || !$0.celebrated })
+        viewModel.milestoneOpenDidEnd()
+        await viewModel.readMilestones()
+        #expect(viewModel.milestoneOffer.offer == nil)
+    }
+
     // MARK: The ledger, across launches
 
     /// protects=DS2 and DS7 end to end: a pass offers the card, showing it

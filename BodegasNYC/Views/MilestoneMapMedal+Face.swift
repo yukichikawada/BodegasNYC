@@ -4,7 +4,8 @@ import SwiftUI
 // DS12), decided without a view.
 extension MilestoneMapMedal {
     nonisolated struct Face: Equatable, Sendable {
-        /// Front first: one medal, or a fan of two or three.
+        /// Front first: one medal, or a fan of two or three. Only the front
+        /// one is struck: of the others too little shows to read.
         let medals: [MilestoneMedal]
         let diameter: CGFloat
         /// Turning rays behind the front medal: for all but a small milestone.
@@ -36,10 +37,12 @@ extension MilestoneMapMedal {
                 medals = [medal(one)]
                 hasRays = isBig
             case .several:
-                medals = earned.filter { offer.ids.contains($0.id) }.prefix(Self.fanCount).map(medal)
+                let fan = earned.filter { offer.ids.contains($0.id) }.prefix(Self.fanCount).map(medal)
+                medals = fan.prefix(1) + fan.dropFirst().map(\.blank)
                 hasRays = true
             case .reveal(let count):
-                medals = [.count(count, lastActive: lastActive)] + earned.prefix(Self.fanCount - 1).map(medal)
+                medals = [.count(count, lastActive: lastActive)]
+                    + earned.prefix(Self.fanCount - 1).map { medal($0).blank }
                 hasRays = true
             }
             diameter = isBig ? Self.bigDiameter : Self.smallDiameter
