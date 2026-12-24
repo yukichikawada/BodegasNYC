@@ -23,7 +23,7 @@ final class RegionUITests: XCTestCase {
     private static let outside = "39.0,-95.0"
     /// The Bay Area walk fixture's San Francisco block, in the Richmond.
     private static let sanFrancisco = "37.78628,-122.49056"
-    /// As `RewindUITests.pinnedNow`: today's walk day is November 26.
+    /// As `RecapUITests.pinnedNow`: today's walk day is November 26.
     private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-27T02:18:00-05:00")!
 
     /// Recording without a prompt; every fix the app asks for reads 1,500 m

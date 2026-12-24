@@ -8,7 +8,7 @@
 //  settle case (eng E4), the combined run cap (spec rule 11), the new-block
 //  strokes (design DS1), today's drawn set against the live layer (AC 4 as
 //  DS1 rewords it), the commands' reach (eng E5) and the new strings. The
-//  rendered card, ruler and pins are in `RewindUITests` and the captures.
+//  rendered card, ruler and pins are in `RewindParts` and the captures.
 //
 
 import CoreGraphics
@@ -33,7 +33,7 @@ struct MapRewindTests {
     /// above both buttons; where the three-button stack leaves under 44 pt but two leave 44 pt or more, Rewind
     /// hides and Streets Walked stays; where two leave under 44 pt both hide; fails_when=Rewind shows without
     /// room, hides Streets Walked first, or changes Locate Me's inset; no_claim=MapKit's measured control
-    /// geometry (`MapFloatingButtonsTests`), the rendered rail (`RewindUITests`, captures).
+    /// geometry (`MapFloatingButtonsTests`), the rendered rail (`RewindParts`, captures).
     @Test func rewindHidesFirstForRoom() {
         let size = CGSize(width: 402, height: 750)
         let roomy = Layout.place(size: size, slotHeight: nil, attributionClearance: 24, controlsBottom: 0,
