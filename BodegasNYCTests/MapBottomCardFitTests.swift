@@ -47,7 +47,6 @@ struct MapBottomCardFitTests {
 
     private struct Card {
         let name: String
-        let keepsCloseClear: Bool
         let view: AnyView
     }
 
@@ -57,18 +56,16 @@ struct MapBottomCardFitTests {
             .noneNearby, .noneOnBlock, .noBodegas, .noFilterMatches, .noSearchMatches(query: "Fixture Deli & Grocery"),
             .loadFailed, .noStreets, .zoomInForBlocks
         ]
-        var closable = RecorderProblem.allCases.map(MapBottomCard.Content.recorder)
-        closable += [.recapOffer(recap), .emptyState(.noStreets)]
-        let contents = empty.map(MapBottomCard.Content.emptyState) + closable
-            + [.firstAdd(MapBottomCard.FirstAdd(hasCat: true))]
+        let contents = empty.map(MapBottomCard.Content.emptyState)
+            + RecorderProblem.allCases.map(MapBottomCard.Content.recorder)
+            + [.recapOffer(recap), .firstAdd(MapBottomCard.FirstAdd(hasCat: true))]
         return contents.map { content in
-            Card(name: "\(content)", keepsCloseClear: closable.contains(content),
-                 view: AnyView(MapBottomCard(content: content, onAction: {}, onDismiss: {})))
+            Card(name: "\(content)", view: AnyView(MapBottomCard(content: content, onAction: {}, onDismiss: {})))
         }
     }
 
     private static func placement() -> Card {
-        Card(name: "placement", keepsCloseClear: false, view: AnyView(
+        Card(name: "placement", view: AnyView(
             PlacementBottomBar(onUseThisLocation: {}, onCancel: {}, onNearMe: {})
         ))
     }
@@ -80,8 +77,7 @@ struct MapBottomCardFitTests {
             range: range, selection: range.today, card: range.card(for: range.today, liveTotal: 312), isOverCap: false,
             onSelect: { _ in }, onClose: {}
         )
-        return Card(name: "Rewind, walks only \(walksOnly)", keepsCloseClear: false,
-                    view: AnyView(view.environment(\.showsWalksOnly, walksOnly)))
+        return Card(name: "Rewind, walks only \(walksOnly)", view: AnyView(view.environment(\.showsWalksOnly, walksOnly)))
     }
 
     /// The card's height as the slot measures it; `scrolls: false` gives it
@@ -108,7 +104,7 @@ struct MapBottomCardFitTests {
     private func host(
         _ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool, omitsSymbol: Bool = false
     ) -> UIHostingController<some View> {
-        let room = scrolls ? phone.room : BottomCardRoom(topMargin: 10_000, topBarCoversClose: false)
+        let room = scrolls ? phone.room : BottomCardRoom(topMargin: 10_000)
         let compact = phone.offer.width > phone.offer.height
         // In a stack as in the slot, which proposes the card's own height again when it places it.
         let host = UIHostingController(rootView: VStack(spacing: 0) { card.view }
@@ -140,7 +136,7 @@ struct MapBottomCardFitTests {
                 let full = height(card, on: phone, size: size, scrolls: false)
                 let bare = height(card, on: phone, size: size, scrolls: false, omitsSymbol: true)
                 let shown = height(card, on: phone, size: size)
-                let most = phone.offer.height + phone.room.allowance(topPadding: 16, keepsCloseClear: card.keepsCloseClear)
+                let most = phone.offer.height + phone.room.allowance(topPadding: 16)
                 #expect(isScrolling(card, on: phone, size: size) == (bare > most), "\(card.name) on \(phone.name)")
                 if full <= most {
                     #expect(shown == full, "\(card.name) on \(phone.name) fits at \(full) pt, is \(shown)")
@@ -155,7 +151,8 @@ struct MapBottomCardFitTests {
 
     /// protects=#291 QA: at the largest text size in landscape, known cards take the form that keeps their controls in
     /// view: "Couldn't reach the map." without its symbol on the SE and the 17 Pro, placement and Rewind whole, the
-    /// recorder's paused card scrolling; fails_when=the rule or a card's height
+    /// recorder's paused card scrolling, and the streets banner whole, which as a card with a close scrolled on the SE
+    /// (#313 E3); fails_when=the rule or a card's height
     /// changes so that one takes another form; no_claim=the add tip and what is drawn
     /// (`BottomCardUITests`). The forms and heights are written down here from the
     /// measured cards and the screens' sizes, not computed from the app's rule.
@@ -163,11 +160,13 @@ struct MapBottomCardFitTests {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)]
         let failed = "\(MapBottomCard.Content.emptyState(.loadFailed))"
         let paused = "\(MapBottomCard.Content.recorder(.needsAlways))"
+        let streets = "\(MapBottomCard.Content.emptyState(.noStreets))"
         let expected: [(phone: String, card: String, form: Form)] = [
             ("SE landscape", failed, .noSymbol), ("17 Pro landscape", failed, .noSymbol),
             ("SE landscape", "placement", .full), ("17 Pro landscape", "placement", .full),
             ("SE landscape", "Rewind, walks only true", .full), ("17 Pro landscape", "Rewind, walks only true", .full),
-            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls)
+            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls),
+            ("SE landscape", streets, .full), ("17 Pro landscape", streets, .full)
         ]
         for row in expected {
             let phone = try #require(Self.phones.first { $0.name == row.phone })
@@ -191,7 +190,7 @@ struct MapBottomCardFitTests {
                 let shown = height(card, on: phone, size: size)
                 #expect(shown == full, "\(card.name) on \(phone.name) is \(shown), not \(full) pt")
                 #expect(!isScrolling(card, on: phone, size: size), "\(card.name) scrolls on \(phone.name)")
-                let most = phone.offer.height + phone.room.allowance(topPadding: 16, keepsCloseClear: card.keepsCloseClear)
+                let most = phone.offer.height + phone.room.allowance(topPadding: 16)
                 #expect(full <= most, "\(card.name) on \(phone.name) needs \(full) of \(most) pt")
             }
         }
@@ -205,14 +204,11 @@ struct MapBottomCardFitTests {
         }
     }
 
-    /// protects=the rule for the margin behind the top bar: a card that keeps its close clear uses it only where the bar's
-    /// trailing buttons are clear of the close (the 17 Pro and Pro Max in landscape, not the SE, the mini or portrait), and any
-    /// other card always; fails_when=a close can end up under those buttons; no_claim=the bar's live width.
-    @Test func theCloseStaysClearOfTheTopBar() {
-        let covered = Self.phones.filter(\.room.topBarCoversClose).map(\.name)
-        #expect(covered == ["SE landscape", "13 mini landscape", "SE portrait", "17 Pro portrait"])
-        let phone = Self.phones[0].room
-        #expect(phone.allowance(topPadding: 16, keepsCloseClear: true) == 20)
-        #expect(phone.allowance(topPadding: 16, keepsCloseClear: false) == 98)
+    /// protects=#313 E3: every card of a fixed height may use the margin behind the top bar, whether or not it can be
+    /// sent away, since none has a close there; the numbers are the screens' own (16 pt padding, 4 pt the eye does not
+    /// see, 78 or 116 pt above the safe area); fails_when=a card scrolls before it has used that margin;
+    /// no_claim=that the scrolling form's close is clear of the bar (`BottomCardUITests`).
+    @Test func aCardMayUseTheMarginBehindTheTopBar() {
+        #expect(Self.phones.map { $0.room.allowance(topPadding: 16) } == [98, 98, 98, 98, 98, 94, 136])
     }
 }

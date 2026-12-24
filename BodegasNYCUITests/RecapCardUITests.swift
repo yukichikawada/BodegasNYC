@@ -20,14 +20,14 @@ import XCTest
 
 final class RecapCardUITests: XCTestCase {
     /// 10 a.m. on November 2, 2026, New York: the last finished month is October.
-    private static let pinnedNow = ISO8601DateFormatter().date(from: "2026-11-02T10:00:00-05:00")!
+    private static let pinnedNow = "2026-11-02T10:00:00-05:00"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
     @MainActor
-    private func launch(storedMonth: String?) -> XCUIApplication {
+    private func launch(storedMonth: String?, now: String = pinnedNow) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-UITestFixtures",
@@ -39,7 +39,7 @@ final class RecapCardUITests: XCTestCase {
             "-streetsWalked.isTrackingEnabled", "NO",
             "-UITestWalkedDays",
             "-UITestRecapCard",
-            "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
+            "-UITestNow", now
         ]
         if let storedMonth { app.launchArguments += ["-recap.retiredMonth", storedMonth] }
         app.launchArguments += UITestLaunch.noAnimations
@@ -54,7 +54,7 @@ final class RecapCardUITests: XCTestCase {
     /// Rewind button needs it too), shows no card.
     /// fails_when=the card is missing, names another month or wrong counts, Play Recap opens another tab or month,
     /// the month waits for a tap, or the card comes back after Play Recap.
-    /// no_claim=the card's look and motion (simulator captures), VoiceOver focus (owner check), Close and opening
+    /// no_claim=the card's look and motion (simulator captures), VoiceOver focus (owner check), the flick (below) and opening
     /// Recap yourself (unit tests), and that iOS keeps the stored value across a real app update.
     @MainActor
     func testPlayRecapOpensRecapPlaysAndRetiresTheCard() throws {
@@ -86,5 +86,35 @@ final class RecapCardUITests: XCTestCase {
         // A beat for the slot's transition, had the card come back.
         Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(relaunched.staticTexts["October is in."].exists, "the card came back after Play Recap")
+    }
+
+    /// protects=#313 D7 and DS3: the month-end card has no Dismiss button; a held drag of 20 pt leaves it where it was; one
+    /// of 60 pt that starts on Play Recap sends it away without playing, and a relaunch, once the walk history has landed,
+    /// does not bring it back; fails_when=the card keeps its x, a short drag retires the month, the drag plays the recap,
+    /// or the month is only hidden for the launch; no_claim=the grabber, the fall and the dip (recordings).
+    /// The clock is a month later than the other test's, so the month that test stores (October) cannot be what hides
+    /// this one. Run twice by itself, the relaunch would read this test's own earlier value.
+    @MainActor
+    func testAFlickDownRetiresTheCard() throws {
+        let now = "2026-12-02T10:00:00-05:00"
+        let app = launch(storedMonth: "2000-01", now: now)
+        let title = app.staticTexts["November is in."]
+        XCTAssertTrue(title.waitUntilExists(timeout: 30), "no month-end card for November")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the card never came to rest")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "the card has an x")
+        let rest = title.frame
+        dragDown(title, by: 20)
+        XCTAssertTrue(title.waitUntil("to be back in place", timeout: 1) { $0.exists && $0.frame == rest })
+        XCTAssertTrue(staysFalse(for: 1) { !title.exists }, "a short drag sent it away")
+
+        dragDown(app.buttons["Play Recap"], by: 60)
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the card up")
+        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["recap.month"].exists }, "the drag played the recap")
+
+        let relaunched = launch(storedMonth: nil, now: now)
+        XCTAssertTrue(
+            relaunched.buttons["map.rewind"].waitUntilExists(timeout: 30), "the walk history never landed after the relaunch"
+        )
+        XCTAssertTrue(staysFalse(for: 1) { relaunched.staticTexts["November is in."].exists }, "the card came back")
     }
 }

@@ -78,9 +78,10 @@ final class FloatingButtonsUITests: XCTestCase {
         XCTAssertLessThan(locateMe.frame.maxY, window.maxY - 24, "Locate Me sits on the attribution row")
     }
 
-    /// protects=with both launch fetches failing the map shows the load-failed card with Retry and no close, and
-    /// Retry loads the pin and removes the card (#213 eng R3); fails_when=a failed load shows a blank map, the
-    /// card can be closed, or Retry does not refetch; no_claim=a failure after a good load (unit tests), the
+    /// protects=with both launch fetches failing the map shows the load-failed card with Retry and no close, a 60 pt
+    /// drag down does not move it (#313 D8), and Retry loads the pin and removes the card (#213 eng R3); fails_when=a
+    /// failed load shows a blank map, the card can be closed or flicked away, or Retry does not refetch; no_claim=the
+    /// other cards that stay (`MapBottomCardTests`), that it does not move during the drag, a failure after a good load (unit tests), the
     /// sheet's failed Results state (unit tests), real network errors (the fixture answers 500).
     @MainActor
     private func aFailedLoadShowsTheLoadFailedCardAndRetryLoadsThePin(_ app: XCUIApplication) {
@@ -91,6 +92,11 @@ final class FloatingButtonsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Try again in a second."].exists, "the load-failed card has no body")
         XCTAssertTrue(staysFalse(for: 1) { app.buttons["Dismiss"].exists }, "the load-failed card can be closed")
         XCTAssertFalse(pin.exists, "a failed load drew the pin")
+
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the load-failed card never came to rest")
+        let rest = title.frame
+        dragDown(title, by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !title.exists || title.frame != rest }, "a drag moved the load-failed card")
 
         let retry = app.buttons["Retry"].firstMatch
         XCTAssertTrue(retry.exists, "the load-failed card has no Retry")

@@ -161,8 +161,8 @@ struct MilestoneMapMedal: View {
                 .padding(.leading, Layout.leadingInset)
                 .padding(.bottom, Layout.baseline)
         }
-        .opacity(MilestoneMedalFlick.isPastThreshold(dragged) ? Motion.pastThresholdOpacity : 1)
-        .animation(.easeOut(duration: 0.15), value: MilestoneMedalFlick.isPastThreshold(dragged))
+        .opacity(BottomSlotFlick.isPastThreshold(dragged) ? Motion.pastThresholdOpacity : 1)
+        .animation(.easeOut(duration: 0.15), value: BottomSlotFlick.isPastThreshold(dragged))
         .task { await arrive() }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange) {
@@ -172,7 +172,7 @@ struct MilestoneMapMedal: View {
     }
 
     private var offset: CGSize {
-        let drag = MilestoneMedalFlick.offset(for: dragged)
+        let drag = BottomSlotFlick.offset(for: dragged)
         return CGSize(width: drag.width, height: drag.height + dip)
     }
 
@@ -234,11 +234,11 @@ struct MilestoneMapMedal: View {
     }
 
     private var drag: some Gesture {
-        DragGesture(minimumDistance: MilestoneMedalFlick.minimumDistance, coordinateSpace: .global)
+        DragGesture(minimumDistance: BottomSlotFlick.minimumDistance, coordinateSpace: .global)
             .updating($isDragging) { _, dragging, _ in dragging = true }
             .onChanged { dragged = $0.translation }
             .onEnded { value in
-                let outcome = MilestoneMedalFlick.outcome(
+                let outcome = BottomSlotFlick.outcome(
                     translation: value.translation, predictedEnd: value.predictedEndTranslation
                 )
                 if outcome == .dismiss { onDismiss() }

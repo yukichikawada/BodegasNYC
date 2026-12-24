@@ -96,6 +96,7 @@ struct MapScreenView: View {
     @State var floatingRailFrame: CGRect?
     @State var floatingRailOpacity: Double = 1 // Reduce Motion's fade on a move
     @AccessibilityFocusState var isStreetsWalkedButtonFocused: Bool
+    @State var returnsFocusFromCard = false // #313, `MapScreenView+CardActions.swift`
     /// This window's identity for the view model's scene count (#123 eng R5).
     @State var streetsSceneToken = StreetsWalkedViewModel.SceneToken.make()
     @Environment(\.scenePhase) var scenePhase
@@ -183,8 +184,7 @@ struct MapScreenView: View {
         BrowseMotion.BottomSlot.select(isPlacing: isPlacingBodega, isRewindOpen: isRewindOpen, card: bottomCardContent)
     }
 
-    /// What the bottom slot shows when the placement card isn't up — see
-    /// `MapBottomCard.select` for the precedence.
+    /// The slot without the placement card; precedence in `MapBottomCard.select`.
     private var bottomCardContent: MapBottomCard.Content? {
         MapBottomCard.select(
             isPlacing: isPlacingBodega,
@@ -324,11 +324,10 @@ struct MapScreenView: View {
         }
     }
 
-    /// Standard map UX for a cluster tap: zoom in rather than navigate,
-    /// since a cluster has no single `Bodega` to show detail for. Halves the
+    /// A cluster has no single `Bodega` to show, so a tap zooms in: half the
     /// settled distance, keeping pitch and heading, never under the landing's
-    /// 420 m and never zooming out (`clusterZoomCamera`, #156). Before the
-    /// first settle, half the launch region.
+    /// 420 m or out (`clusterZoomCamera`, #156). Before the first settle, half
+    /// the launch region.
     private func zoom(into cluster: MapDisplayItem.Cluster) {
         guard let settled = lastSettledCamera else {
             let span = Self.fallbackCamera.span
@@ -347,8 +346,7 @@ struct MapScreenView: View {
 // In an extension (same file, so the private state stays private) to keep the
 // struct body within SwiftLint's type length.
 extension MapScreenView {
-    /// The bottom slot: placement card or `MapBottomCard`, one at a time,
-    /// 24pt clear of the attribution row.
+    /// Placement card or `MapBottomCard`, one at a time, 24pt above the attribution row.
     private func bottomSlotLayer(_ proxy: MapProxy) -> some View {
         VStack(spacing: 0) {
             switch bottomSlot {
@@ -377,6 +375,8 @@ extension MapScreenView {
             }
         }
         .environment(\.bottomCardRoom, BottomCardRoom(safeArea: floatingAreaFrame))
+        .environment(\.isMapInFront, isMapInFront)
+        .onChange(of: bottomSlot) { _, slot in returnFocusFromCard(to: slot) }
         .padding(.bottom, Self.attributionClearance)
         // The floating buttons rise above a card under their column (DS8).
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomSlotHeight = $0 }

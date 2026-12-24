@@ -15,7 +15,7 @@ import Testing
 @MainActor
 struct MilestoneMapMedalTests {
     private typealias Face = MilestoneMapMedal.Face
-    private typealias Flick = MilestoneMedalFlick
+    private typealias Flick = BottomSlotFlick
     private typealias Layout = MilestoneMapMedalLayout
     private typealias Motion = MilestoneMedalMotion
 
