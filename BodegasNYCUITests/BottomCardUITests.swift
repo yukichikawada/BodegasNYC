@@ -3,14 +3,14 @@
 //  BodegasNYCUITests
 //
 //  The map's bottom cards at the largest accessibility text size in landscape
-//  (#291): the "Recording paused." card, which scrolls, and the placement and
-//  Rewind cards, which fit. Runs against the DEBUG `-UITestFixtures` seam; the
+//  (#291): the "Recording paused." card and the add tip, which scroll, and the
+//  placement and Rewind cards, which fit. Runs against the DEBUG `-UITestFixtures` seam; the
 //  paused card uses `-UITestLocationWhenInUse`, so location reads as While
 //  Using whatever the pinned device last granted. In portrait, the same card
 //  leaves no room for Locate Me under MapKit's 3D toggle (#299).
-//  The cards that are flicked away and show no close (#313): the paused card and
-//  the streets banner at the default size, the add tip at the largest; the
-//  recap card is in `RecapCardUITests`.
+//  The cards that are flicked away and show no close (#313), at the default
+//  size: the paused card, the streets banner and the add tip; the recap card is
+//  in `RecapCardUITests`.
 //
 
 import XCTest
@@ -138,37 +138,76 @@ final class BottomCardUITests: XCTestCase {
         XCTAssertEqual(title.frame.minY, card.minY + 16, accuracy: 2, "the title is not the card's first line")
     }
 
-    /// protects=#291 QA and #313: on an iPhone 17 Pro the add tip fits in landscape at the largest text size, so its action
-    /// is on the card and not below a fold, it has no Dismiss, and a 60 pt drag down closes it for the launch without
-    /// starting placement; fails_when=the card scrolls or moves, keeps its x, or comes back after the drag;
-    /// no_claim=other phones (`TipView` renders nothing in a unit host), that it stays closed after a relaunch
-    /// (`-ResetTips` wipes TipKit's store at each launch here). The numbers are main c8919cd's, from before
-    /// cards could scroll, and hold without the close; another pinned device needs its own. The card's top edge, and the
-    /// grabber with it, is above the window here (the kept capture).
+    /// The map with the add tip on it, which shows once a detail was opened and closed.
     @MainActor
-    func testTheAddTipKeepsItsPlaceInLandscapeAtTheLargestTextSize() throws {
+    private func launchWithTheAddTip(size: String) -> XCUIApplication {
         // `-ResetTips`: a tip closed or an add made in an earlier run would keep this one away.
-        let app = launch(recording: false, ["-ResetTips", "-firstRun.hasAddedFirstBodega", "NO"])
-        defer { _ = rotate(app, to: .portrait) }
+        let app = launch(recording: false, size: size, ["-ResetTips", "-firstRun.hasAddedFirstBodega", "NO"])
         let pin = app.buttons["Fixture Deli"].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 30), "the fixture pin never appeared")
         pin.tap()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.waitUntilExists(timeout: 10), "the detail did not open")
         tapBack(app, from: "Fixture Deli", to: app.buttons["Filters"].firstMatch)
-        let add = app.buttons["Add a Bodega"].firstMatch
-        XCTAssertTrue(add.waitUntilExists(timeout: 10), "no add tip after a detail was opened")
-        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
-        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
-        capture("add-tip-ax5-landscape")
-        assertOnTheCard(add, "Add a Bodega", card: "map.addTipCard", app)
-        XCTAssertEqual(add.frame.minY, 257, accuracy: 2)
-        XCTAssertEqual(add.frame.maxY, 334, accuracy: 2)
-        XCTAssertFalse(app.buttons["Dismiss"].exists, "a tip that fits has an x")
+        XCTAssertTrue(app.staticTexts[Self.addTip].waitUntilExists(timeout: 10), "no add tip after a detail was opened")
+        return app
+    }
 
+    private static let addTip = "Know one that's not here?"
+
+    /// protects=#313 DS11: on an iPhone 17 Pro the add tip is too tall for the room in landscape at the largest text
+    /// size, so it scrolls under the top bar with a hittable Dismiss instead of rising behind the bar with its grabber
+    /// off screen; a 60 pt drag leaves it up, Add a Bodega is on the card after a swipe up, and Dismiss closes it for the
+    /// launch; fails_when=the tip rises past the bar, has no way out in view, drops its action, or comes back;
+    /// no_claim=other phones (`TipView` renders nothing in a unit host), that it stays closed after a relaunch
+    /// (`-ResetTips` wipes TipKit's store at each launch here), VoiceOver focus after Dismiss.
+    @MainActor
+    func testTheAddTipScrollsInLandscapeAtTheLargestTextSize() throws {
+        let app = launchWithTheAddTip(size: "UICTContentSizeCategoryAccessibilityXXXL")
+        defer { _ = rotate(app, to: .portrait) }
+        let title = app.staticTexts[Self.addTip]
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
+        capture("add-tip-ax5-landscape")
+        let bar = app.navigationBars.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(title.frame.minY, bar.maxY, "the title is under the top bar")
+        let dismiss = app.buttons["Dismiss"].firstMatch
+        XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss \(dismiss.frame) is not hittable")
+        XCTAssertGreaterThanOrEqual(dismiss.frame.minY, bar.maxY, "Dismiss is under the top bar")
+
+        dragDown(title, by: 60)
+        XCTAssertTrue(staysFalse(for: 1) { !title.exists }, "a drag sent the scrolling tip away")
+        XCTAssertTrue(title.waitUntilAtRest(timeout: 5), "the tip never came back to rest")
+
+        title.swipeUp()
+        let add = app.buttons["Add a Bodega"].firstMatch
+        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the tip never stopped scrolling")
+        assertOnTheCard(add, "Add a Bodega", card: "map.addTipCard", app)
+        capture("add-tip-ax5-landscape-scrolled")
+
+        // By coordinate, as for the paused card.
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)))
+        XCTAssertTrue(dismiss.waitUntilHittable(timeout: 5), "Dismiss did not come back")
+        dismiss.tapAtRest()
+        XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the add tip up")
+        XCTAssertTrue(staysFalse(for: 2) { title.exists }, "the add tip came back")
+    }
+
+    /// protects=#313: at the default size the add tip has no Dismiss, and a 60 pt drag down that starts on Add a Bodega
+    /// closes it for the launch without starting placement; fails_when=the tip keeps its x, stays, comes back, or the
+    /// drag presses its button; no_claim=the fall, where TipKit empties the tip while it leaves (recording), a relaunch.
+    @MainActor
+    func testTheAddTipIsFlickedAway() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchWithTheAddTip(size: "UICTContentSizeCategoryL")
+        let title = app.staticTexts[Self.addTip]
+        let add = app.buttons["Add a Bodega"].firstMatch
+        XCTAssertTrue(add.waitUntilAtRest(timeout: 5), "the add tip never came to rest")
+        XCTAssertFalse(app.buttons["Dismiss"].exists, "a tip that fits has an x")
         dragDown(add, by: 60)
-        XCTAssertTrue(add.waitUntilGone(timeout: 1), "the drag left the add tip up")
+        XCTAssertTrue(title.waitUntilGone(timeout: 1), "the drag left the add tip up")
         XCTAssertTrue(
-            staysFalse(for: 2) { add.exists || app.buttons["Use This Location"].exists },
+            staysFalse(for: 2) { title.exists || app.buttons["Use This Location"].exists },
             "the add tip came back, or the drag pressed its button"
         )
     }

@@ -471,7 +471,9 @@ in `.secondary` because it is the only sign that the card moves, the same size a
 no card grows for it. The whole card is the drag target, its buttons included: a drag that starts on one never
 performs it. The flick is the milestone medal's, one rule (`BottomSlotFlick`, under Motion).
 A card keeps its layout while everything the eye sees of it
-can be on screen, which includes the margin behind the top bar. Past that (accessibility sizes, mostly in landscape)
+can be on screen, which includes the margin behind the top bar. A card that is flicked away is never taller than the
+room under the bar: when it would be, even without its symbol, it scrolls and shows Dismiss (#313 DS11). Past that room
+(accessibility sizes, mostly in landscape)
 decoration goes first: a leading symbol on a row of its own is left out, so it never pushes a control below the fold.
 Only a card still too tall scrolls, inside its own shape under the top bar, title first and the action at the end, its
 scroll indicator flashing once (#291); there a drag scrolls, so a message has a trailing `xmark.circle.fill` close in

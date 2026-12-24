@@ -96,7 +96,8 @@ struct MapBottomCardChrome: ViewModifier {
 
     @ViewBuilder
     private func fixed(_ content: Content) -> some View {
-        let card = BottomCardFitLayout(room: room.height, allowance: room.allowance(topPadding: insets.top)) {
+        let allowance = room.allowance(topPadding: insets.top, showsGrabber: onSwipeAway != nil)
+        let card = BottomCardFitLayout(room: room.height, allowance: allowance) {
             clipped(content.padding(insets))
         }
         if onSwipeAway != nil {

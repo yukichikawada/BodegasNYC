@@ -27,13 +27,15 @@ nonisolated struct BottomCardRoom: Equatable, Sendable {
     }
 
     /// The height past the offered room a card may use without scrolling.
-    /// Its top padding may leave the screen, what shows inside it may not. A
-    /// message's close is only in the scrolling form, which stays inside the
-    /// offered room, so the top bar never covers it (#313). Rewind's tallest
+    /// Its top padding may leave the screen, what shows inside it may not.
+    ///
+    /// A card that is flicked away uses none of it (#313 DS11): the grabber
+    /// sits in that padding and is the only sign of the way out, so the card
+    /// shows whole or takes the scrolling form, which has a close. Rewind's tallest
     /// form (AX5, a region with driving, an iPhone 13 mini in landscape) rises
     /// 17 pt under the bar's edge with its close; scrolling would hide its ruler.
-    func allowance(topPadding: CGFloat) -> CGFloat {
-        topPadding + Self.invisibleEdge + topMargin
+    func allowance(topPadding: CGFloat, showsGrabber: Bool) -> CGFloat {
+        showsGrabber ? 0 : topPadding + Self.invisibleEdge + topMargin
     }
 }
 

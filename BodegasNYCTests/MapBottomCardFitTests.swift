@@ -47,6 +47,7 @@ struct MapBottomCardFitTests {
 
     private struct Card {
         let name: String
+        var swipesAway = false
         let view: AnyView
     }
 
@@ -60,7 +61,8 @@ struct MapBottomCardFitTests {
             + RecorderProblem.allCases.map(MapBottomCard.Content.recorder)
             + [.recapOffer(recap), .firstAdd(MapBottomCard.FirstAdd(hasCat: true))]
         return contents.map { content in
-            Card(name: "\(content)", view: AnyView(MapBottomCard(content: content, onAction: {}, onDismiss: {})))
+            Card(name: "\(content)", swipesAway: content.swipesAway,
+                 view: AnyView(MapBottomCard(content: content, onAction: {}, onDismiss: {})))
         }
     }
 
@@ -81,18 +83,25 @@ struct MapBottomCardFitTests {
     }
 
     /// The card's height as the slot measures it; `scrolls: false` gives it
-    /// room without end above the offer, so it is never swapped.
+    /// room without end, so it is never swapped.
     private func height(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true,
                         omitsSymbol: Bool = false) -> CGFloat {
         host(card, on: phone, size: size, scrolls: scrolls, omitsSymbol: omitsSymbol)
-            .sizeThatFits(in: phone.offer).height
+            .sizeThatFits(in: offer(card, on: phone, scrolls: scrolls)).height
+    }
+
+    /// Room without end is above the offer for a card that may use the margin there, and in the offer itself for one
+    /// that is flicked away, which may not (#313 DS11). Rewind has to be offered the phone's: its reserved lines take
+    /// what they are given.
+    private func offer(_ card: Card, on phone: Phone, scrolls: Bool) -> CGSize {
+        CGSize(width: phone.offer.width, height: card.swipesAway && !scrolls ? 10_000 : phone.offer.height)
     }
 
     /// Whether the card is laid out in its scrolling form: a scroll view is in the hosted card (none of the cards
     /// has one of its own).
     private func isScrolling(_ card: Card, on phone: Phone, size: DynamicTypeSize, scrolls: Bool = true) -> Bool {
         let host = host(card, on: phone, size: size, scrolls: scrolls)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: phone.offer))
+        let window = UIWindow(frame: CGRect(origin: .zero, size: offer(card, on: phone, scrolls: scrolls)))
         window.rootViewController = host
         window.isHidden = false
         window.layoutIfNeeded()
@@ -126,8 +135,9 @@ struct MapBottomCardFitTests {
 
     /// protects=the chrome applies its rule at every text size on every phone shape: a card that fits takes exactly
     /// the height it took before #291, one that fits without its decorative symbol takes that height, and any other
-    /// scrolls under the top bar; fails_when=a card takes a later form than it needs, or grows past the screen's
-    /// top; no_claim=that the rule is right (`theLargestSizeInLandscape`), the add tip (`BottomCardUITests`).
+    /// scrolls under the top bar. "Fits" is inside the offered room for a card that is flicked away (#313 DS11), and
+    /// with the margin above it for any other; fails_when=a card takes a later form than it needs, or grows past the
+    /// screen's top; no_claim=that the rule is right (`theLargestSizeInLandscape`), the add tip (`BottomCardUITests`).
     @Test(arguments: DynamicTypeSize.allCases)
     func aCardTakesTheFirstFormThatFits(size: DynamicTypeSize) throws {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: false), Self.rewind(walksOnly: true)]
@@ -136,7 +146,7 @@ struct MapBottomCardFitTests {
                 let full = height(card, on: phone, size: size, scrolls: false)
                 let bare = height(card, on: phone, size: size, scrolls: false, omitsSymbol: true)
                 let shown = height(card, on: phone, size: size)
-                let most = phone.offer.height + phone.room.allowance(topPadding: 16)
+                let most = phone.offer.height + phone.room.allowance(topPadding: 16, showsGrabber: card.swipesAway)
                 #expect(isScrolling(card, on: phone, size: size) == (bare > most), "\(card.name) on \(phone.name)")
                 if full <= most {
                     #expect(shown == full, "\(card.name) on \(phone.name) fits at \(full) pt, is \(shown)")
@@ -151,8 +161,7 @@ struct MapBottomCardFitTests {
 
     /// protects=#291 QA: at the largest text size in landscape, known cards take the form that keeps their controls in
     /// view: "Couldn't reach the map." without its symbol on the SE and the 17 Pro, placement and Rewind whole, the
-    /// recorder's paused card scrolling, and the streets banner whole, which as a card with a close scrolled on the SE
-    /// (#313 E3); fails_when=the rule or a card's height
+    /// recorder's paused card scrolling; fails_when=the rule or a card's height
     /// changes so that one takes another form; no_claim=the add tip and what is drawn
     /// (`BottomCardUITests`). The forms and heights are written down here from the
     /// measured cards and the screens' sizes, not computed from the app's rule.
@@ -160,13 +169,11 @@ struct MapBottomCardFitTests {
         let cards = try Self.cards() + [Self.placement(), Self.rewind(walksOnly: true)]
         let failed = "\(MapBottomCard.Content.emptyState(.loadFailed))"
         let paused = "\(MapBottomCard.Content.recorder(.needsAlways))"
-        let streets = "\(MapBottomCard.Content.emptyState(.noStreets))"
         let expected: [(phone: String, card: String, form: Form)] = [
             ("SE landscape", failed, .noSymbol), ("17 Pro landscape", failed, .noSymbol),
             ("SE landscape", "placement", .full), ("17 Pro landscape", "placement", .full),
             ("SE landscape", "Rewind, walks only true", .full), ("17 Pro landscape", "Rewind, walks only true", .full),
-            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls),
-            ("SE landscape", streets, .full), ("17 Pro landscape", streets, .full)
+            ("SE landscape", paused, .scrolls), ("17 Pro landscape", paused, .scrolls)
         ]
         for row in expected {
             let phone = try #require(Self.phones.first { $0.name == row.phone })
@@ -190,7 +197,7 @@ struct MapBottomCardFitTests {
                 let shown = height(card, on: phone, size: size)
                 #expect(shown == full, "\(card.name) on \(phone.name) is \(shown), not \(full) pt")
                 #expect(!isScrolling(card, on: phone, size: size), "\(card.name) scrolls on \(phone.name)")
-                let most = phone.offer.height + phone.room.allowance(topPadding: 16)
+                let most = phone.offer.height + phone.room.allowance(topPadding: 16, showsGrabber: false)
                 #expect(full <= most, "\(card.name) on \(phone.name) needs \(full) of \(most) pt")
             }
         }
@@ -204,11 +211,44 @@ struct MapBottomCardFitTests {
         }
     }
 
-    /// protects=#313 E3: every card of a fixed height may use the margin behind the top bar, whether or not it can be
-    /// sent away, since none has a close there; the numbers are the screens' own (16 pt padding, 4 pt the eye does not
-    /// see, 78 or 116 pt above the safe area); fails_when=a card scrolls before it has used that margin;
+    /// protects=#313 DS11: a card that is flicked away shows whole, grabber included, or scrolls and has a close. At the
+    /// largest text size in landscape, on an iPhone SE and a 17 Pro, the streets banner fits without its symbol and every
+    /// other one scrolls; in portrait only two scroll, on the SE; below the accessibility sizes none scrolls or drops its
+    /// symbol, on any phone either way up; fails_when=one rises behind the top bar again, or scrolls at an ordinary text
+    /// size; no_claim=the add tip and what is drawn (`BottomCardUITests`), the accessibility sizes in between
+    /// (`aCardTakesTheFirstFormThatFits`). The forms are written down from the measured heights (273 and 280 pt of room
+    /// in landscape, 569 and 700 in portrait), not computed from the app's rule.
+    @Test func aCardThatIsFlickedAwayShowsWhole() throws {
+        let cards = try Self.cards().filter(\.swipesAway)
+        #expect(cards.count == RecorderProblem.allCases.count + 2)
+        let streets = "\(MapBottomCard.Content.emptyState(.noStreets))"
+        let tallest = [RecorderProblem.denied, .servicesOff].map { "\(MapBottomCard.Content.recorder($0))" }
+        for phone in Self.phones {
+            for card in cards {
+                let largest = form(card, on: phone, size: .accessibility5)
+                switch phone.name {
+                case "SE landscape", "17 Pro landscape":
+                    #expect(largest == (card.name == streets ? .noSymbol : .scrolls), "\(card.name) on \(phone.name)")
+                case "SE portrait":
+                    #expect((largest == .scrolls) == tallest.contains(card.name), "\(card.name) on \(phone.name)")
+                case "17 Pro portrait":
+                    #expect(largest == .full, "\(card.name) on \(phone.name)")
+                default: break
+                }
+                for size in DynamicTypeSize.allCases where !size.isAccessibilitySize {
+                    #expect(form(card, on: phone, size: size) == .full, "\(card.name) on \(phone.name) at \(size)")
+                }
+            }
+        }
+    }
+
+    /// protects=#313 E3 and DS11: a card that stays may use the margin behind the top bar, and one that is flicked away
+    /// none of it; the numbers are the screens' own (16 pt padding, 4 pt the eye does not
+    /// see, 78 or 116 pt above the safe area); fails_when=either kind of card gets the other's margin;
     /// no_claim=that the scrolling form's close is clear of the bar (`BottomCardUITests`).
     @Test func aCardMayUseTheMarginBehindTheTopBar() {
-        #expect(Self.phones.map { $0.room.allowance(topPadding: 16) } == [98, 98, 98, 98, 98, 94, 136])
+        let staying = Self.phones.map { $0.room.allowance(topPadding: 16, showsGrabber: false) }
+        #expect(staying == [98, 98, 98, 98, 98, 94, 136])
+        #expect(Self.phones.allSatisfy { $0.room.allowance(topPadding: 16, showsGrabber: true) == 0 })
     }
 }
