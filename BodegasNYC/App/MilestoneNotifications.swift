@@ -59,7 +59,7 @@ final class MilestoneNotifications {
         return await refreshAccess() == .notAsked
     }
 
-    /// The row came on screen: it is not shown again, whatever is tapped.
+    /// The row came into view: it is not shown again, whatever is tapped.
     func didOffer() {
         guard !hasOffered else { return }
         hasOffered = true

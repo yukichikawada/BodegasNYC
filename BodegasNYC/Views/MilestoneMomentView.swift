@@ -38,6 +38,7 @@ struct MilestoneMomentView: View {
     /// This is the first new one: its resting screen asks about
     /// notifications (#280 PR 4, DS10).
     @State private var offersNotifications = false
+    @State private var isOfferInView = false
     /// There are words below the fold.
     @State private var hasMoreWords = false
     @AccessibilityFocusState private var isTitleFocused: Bool
@@ -92,7 +93,7 @@ struct MilestoneMomentView: View {
         .task(id: scenePhase == .active) { await play() }
         .task { await loadScene() }
         .task { offersNotifications = await viewModel.notifications?.offers(on: moment) ?? false }
-        .onChange(of: offersNotifications && playback.phase == .atRest, initial: true) { _, isUp in
+        .onChange(of: offersNotifications && isOfferInView && playback.phase == .atRest, initial: true) { _, isUp in
             if isUp { viewModel.notifications?.didOffer() }
         }
         .onChange(of: playback.isPlaying) { _, isPlaying in
@@ -222,7 +223,7 @@ struct MilestoneMomentView: View {
     }
 
     private func notifyRow(foot: Double) -> some View {
-        MilestoneNotifyRow {
+        MilestoneNotifyRow { isOfferInView = $0 } onNotify: {
             playback.finish()
             Task {
                 await viewModel.notifications?.requestAccess()
