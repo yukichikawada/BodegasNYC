@@ -7,7 +7,8 @@ import SwiftUI
 ///
 /// [Your Account… or Sign In] · "Streets Walked": [Show Blocks] · [Start or
 /// Stop Recording; while paused "Recording Paused" with Open Settings where it
-/// helps, then Stop Recording] · [Export History…, Import History…] ·
+/// helps, then Stop Recording] · [Milestone Notifications, only after a no
+/// (#280 PR 4)] · [Export History…, Import History…] ·
 /// [Clear History…] · [Show Intro Again] · [Share Usage and Diagnostics,
 /// Privacy Policy, version]. With no Streets Walked (the view model is nil)
 /// only the account and app sections remain. How Streets Walked Works, Your
@@ -18,6 +19,8 @@ enum SettingsMenu {
         /// Carries the "Streets Walked" header.
         case showBlocks(isEnabled: Bool)
         case recording(Recording)
+        /// Turns milestone notifications on after a no (#280 DS10).
+        case milestoneNotifications
         case historyFiles(canExport: Bool, canImport: Bool)
         case clearHistory(isEnabled: Bool)
         case introAgain
@@ -49,6 +52,7 @@ enum SettingsMenu {
         var canExport: Bool
         var canImport: Bool
         var canClear: Bool
+        var offersMilestoneNotifications = false
     }
 
     static func sections(isSignedIn: Bool, streets: Streets?) -> [Section] {
@@ -57,7 +61,10 @@ enum SettingsMenu {
             sections += [
                 // Show Blocks needs something to show (the menu's old rule).
                 .showBlocks(isEnabled: streets.hasHistory),
-                .recording(Recording(streets.recordingState)),
+                .recording(Recording(streets.recordingState))
+            ]
+            if streets.offersMilestoneNotifications { sections.append(.milestoneNotifications) }
+            sections += [
                 .historyFiles(canExport: streets.canExport, canImport: streets.canImport),
                 .clearHistory(isEnabled: streets.canClear)
             ]
@@ -74,7 +81,8 @@ extension SettingsMenu.Streets {
             hasHistory: viewModel.hasHistory,
             canExport: viewModel.canExportHistory,
             canImport: viewModel.canImportHistory,
-            canClear: viewModel.canClearHistory
+            canClear: viewModel.canClearHistory,
+            offersMilestoneNotifications: viewModel.notifications?.showsSettingsItem ?? false
         )
     }
 }

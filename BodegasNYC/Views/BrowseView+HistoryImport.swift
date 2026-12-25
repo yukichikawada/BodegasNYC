@@ -6,6 +6,8 @@ import SwiftUI
 /// a pushed detail is popped, so the map's Streets Walked item and its
 /// import sheet are in front. The map
 /// window then claims the file (`MapScreenView+WalkHistoryImport.swift`).
+/// Goes on the `NavigationStack` itself: its root's tasks do not start under
+/// a detail.
 struct HistoryFileLanding: ViewModifier {
     @Binding var path: [Bodega]
     let isOnboardingShowing: Bool
@@ -20,6 +22,7 @@ struct HistoryFileLanding: ViewModifier {
     private struct Key: Hashable {
         let file: Int?
         let isOnboardingShowing: Bool
+        let isOnMap: Bool
         let scenePhase: ScenePhase
     }
 
@@ -27,6 +30,7 @@ struct HistoryFileLanding: ViewModifier {
         content.task(id: Key(
             file: inbox?.pendingHistoryFile?.id,
             isOnboardingShowing: isOnboardingShowing,
+            isOnMap: path.isEmpty,
             scenePhase: scenePhase
         )) {
             await land()

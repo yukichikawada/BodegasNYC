@@ -45,6 +45,7 @@ extension StreetsWalkedViewModel {
     func milestonesDidClear() async {
         milestoneRecord.snapshot = nil
         milestoneOffer.offer = nil
+        notifications?.historyDidClear()
         if milestoneRecord.isOpen { await readMilestones() }
     }
 

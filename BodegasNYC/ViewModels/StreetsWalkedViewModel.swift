@@ -7,9 +7,9 @@ import SwiftData
 /// as raw fixes, map-matched into walked street blocks
 /// (`BlockMatchingActor`) and drawn as a block overlay (`MapScreenView`).
 ///
-/// Background deliveries only persist raw fixes (eng R2): matching, and the
-/// street data load it needs, run when the scene becomes active, when the
-/// map shows, and per delivery only while the scene is active.
+/// Background deliveries do nothing here (eng R2; `MilestoneBackgroundPass`
+/// has them, #280): passes run when the scene becomes active, when the map
+/// shows, and per delivery only while the scene is active.
 ///
 /// Recording itself is `WalkRecorder`'s (#123): one per process, owned by
 /// `AppDelegate` and started at launch, so it runs with no UI scene. This
@@ -125,6 +125,7 @@ final class StreetsWalkedViewModel {
     @ObservationIgnored var historyImportRequests = 0 // each file read gets the next
     @ObservationIgnored var historyImportTask: Task<Void, Never>?
     let motion: any MotionActivityProviding
+    let notifications: MilestoneNotifications? // #280 PR 4, the app's one (`AppDelegate`)
     private var refreshTask: Task<Void, Never>?
     private let firstCountRetryDelay: Duration
     private var refreshQueued = false
@@ -134,14 +135,14 @@ final class StreetsWalkedViewModel {
 
     /// - Parameters:
     ///   - recorder: the process's one `WalkRecorder` (`AppDelegate`).
-    ///   - matcher: the matching actor; by default one over `modelContainer`
-    ///     with the bundled street data and CoreMotion.
+    ///   - matcher: the matching actor, the app's one (`AppDelegate`); by
+    ///     default one over `modelContainer` with the bundled street data,
+    ///     CoreMotion and no milestones.
     ///   - motion: Motion & Fitness, for the one-time ask (design D6).
     ///   - firstCountRetryDelay: before a failed first count's retry (#113).
     ///   - announce: posts VoiceOver announcements (design DS7).
     ///   - historyTransfer: the app's one (`AppDelegate`); by default one
     ///     over `modelContainer`.
-    ///   - milestones: for the default `matcher` (#280); `nil` finds none.
     init(
         locationPermissionClient: LocationPermissionClient,
         modelContainer: ModelContainer,
@@ -153,7 +154,7 @@ final class StreetsWalkedViewModel {
         announce: @escaping @MainActor (String) -> Void = StreetsWalkedViewModel.postAnnouncement,
         telemetry: Telemetry = Telemetry(sinks: []),
         historyTransfer: WalkHistoryTransfer? = nil,
-        milestones: MilestoneEngine? = nil
+        notifications: MilestoneNotifications? = nil
     ) {
         self.announce = announce
         self.telemetry = telemetry
@@ -164,9 +165,8 @@ final class StreetsWalkedViewModel {
         self.userDefaults = userDefaults
         self.recorder = recorder
         self.motion = motion
-        let matcher = matcher ?? BlockMatchingActor(
-            container: modelContainer, activityProvider: motion, milestones: milestones
-        )
+        self.notifications = notifications
+        let matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
         self.matcher = matcher
         regionSelection = RegionSelection(
             inputs: ActiveRegion.Inputs(
@@ -293,6 +293,7 @@ final class StreetsWalkedViewModel {
         guard isActive else { return }
         recorder.resync()
         refreshMotionAuthorization()
+        Task { await notifications?.refreshAccess() } // back from Settings (#280 PR 4)
         scheduleRefresh()
     }
 
@@ -309,8 +310,8 @@ final class StreetsWalkedViewModel {
     func scheduleRefresh(evenWithoutHistory: Bool = false) {
         hasHistory = storedPointCount() > 0
         guard hasHistory || isTrackingEnabled || evenWithoutHistory else { return }
-        // No pass starts while an import saves (#180): the import refreshes
-        // once its save lands.
+        // None from here while an import saves (#180): it refreshes once its
+        // save lands. `MilestoneBackgroundPass` is not held back.
         guard historyTransferState != .committing else { return }
         guard refreshTask == nil else {
             refreshQueued = true
@@ -321,8 +322,8 @@ final class StreetsWalkedViewModel {
         }
     }
 
-    /// Waits for a pass already running (an import's save waits so no pass
-    /// holds the match state it deletes, #180).
+    /// Waits for a refresh already running (an import's save waits so that
+    /// none holds the match state it deletes, #180).
     func waitForRunningRefresh() async {
         await refreshTask?.value
     }

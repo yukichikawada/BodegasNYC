@@ -78,6 +78,18 @@ struct SettingsMenuTests {
         #expect(paused.contains(.recording(.paused(opensSettings: true))))
     }
 
+    /// protects=#280 DS10: Milestone Notifications has a section of its own right after recording, only while the
+    /// view model offers it; fails_when=it is always there, or elsewhere; no_claim=when it is offered
+    /// (`MilestoneNotificationTests`) and what it opens.
+    @Test func milestoneNotificationsFollowsRecordingWhenOffered() throws {
+        var streets = Self.streets()
+        #expect(!SettingsMenu.sections(isSignedIn: false, streets: streets).contains(.milestoneNotifications))
+        streets.offersMilestoneNotifications = true
+        let sections = SettingsMenu.sections(isSignedIn: false, streets: streets)
+        let recording = try #require(sections.firstIndex(of: .recording(.start)))
+        #expect(sections[recording + 1] == .milestoneNotifications && sections.count == 8)
+    }
+
     /// protects=with no history Show Blocks and Export are disabled while
     /// Import and Clear stay enabled, the old menu's rules carried over (#213
     /// AC 5); a busy transfer disables Export, Import and Clear;

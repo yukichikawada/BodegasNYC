@@ -153,7 +153,6 @@ struct BrowseView: View {
                 .modifier(spotlightWiring)
                 // Your Walks' Recap tab draws the bodegas you added (#221 eng E6).
                 .environment(\.recapBodegas, recapBodegas)
-                .modifier(HistoryFileLanding(path: $path, onboarding: showingOnboarding))
                 .onChange(of: showingOnboarding) { _, isShowing in
                     syncTipParameters()
                     guard !isShowing else { return }
@@ -194,6 +193,13 @@ struct BrowseView: View {
                     }
                 }
         }
+        // On the stack, not its root: while a detail covers the root, no
+        // task of the root's starts, and these two pop that detail (#280).
+        .modifier(HistoryFileLanding(path: $path, onboarding: showingOnboarding))
+        .modifier(MilestoneTapLanding(
+            path: $path, isOnboardingShowing: showingOnboarding,
+            notifications: streetsWalkedViewModel?.notifications
+        ))
     }
 
     /// Add. Declared by `content` after `MapScreenView`, so the map's Your

@@ -142,28 +142,33 @@ extension BlockMatchingActor {
         }
     }
 
-    /// Judges every loaded region and writes what is new, in one write. A
+    /// Judges every loaded region, or those in `ids`, and writes what is new,
+    /// in one write. Returns the new ones it wrote, without the old (D1). A
     /// failure (a read, the seam, the write) leaves the ledger as it was,
     /// and the next pass finds the same again.
-    private func findMilestones(isCurrent: @escaping @Sendable () -> Bool) async {
-        guard let milestones, let record = await milestones.ledger.record(), !record.isClearing else { return }
+    @discardableResult
+    func findMilestones(
+        in ids: Set<Int>? = nil, isCurrent: @escaping @Sendable () -> Bool
+    ) async -> [EarnedMilestone] {
+        guard let milestones, let record = await milestones.ledger.record(), !record.isClearing else { return [] }
         var changes = MilestoneChanges()
         var derived: [Int: Int] = [:]
         do {
-            for (id, store) in stores.sorted(by: { $0.key < $1.key }) where isCurrent() {
+            for (id, store) in stores.sorted(by: { $0.key < $1.key }) where isCurrent() && ids?.contains(id) != false {
                 try judge(store, against: record, into: &changes)
                 derived[id] = store.dayDerivations
             }
-            guard isCurrent() else { return }
+            guard isCurrent() else { return [] }
             if changes != MilestoneChanges() {
                 try willCommit(.milestones)
-                guard await milestones.ledger.commit(changes, isCurrent: isCurrent) else { return }
+                guard await milestones.ledger.commit(changes, isCurrent: isCurrent) else { return [] }
             }
         } catch {
             WalkRecorder.logger.error("milestones: \(error.localizedDescription, privacy: .public)")
-            return
+            return []
         }
         for (id, count) in derived { milestoneCache.regions[id]?.derivedAt = count }
+        return changes.found.filter { !$0.isOld }.map { EarnedMilestone(milestone: $0.milestone, entry: $0.entry) }
     }
 
     private func judge(

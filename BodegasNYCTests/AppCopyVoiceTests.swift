@@ -140,6 +140,7 @@ struct AppCopyVoiceTests {
         + AppCopy.Rewind.allCases.map(\.copy)
         + AppCopy.SoCal.allCases.map(\.copy) // #251 PR C
         + AppCopy.Milestones.allCases.map(\.copy) // #280 PR 2; templates in `MilestonesContentTests`
+        + AppCopy.MilestoneNotifications.allCases.map(\.copy) // #280 PR 4; text in `MilestoneNotificationTests`
         + AppCopy.MilestoneMoment.allCases.map(\.copy) // #280 PR 3; templates in `MilestoneMomentTests`
         + rewindCopy
         + yourBlocksFixtures.flatMap { walked, total in

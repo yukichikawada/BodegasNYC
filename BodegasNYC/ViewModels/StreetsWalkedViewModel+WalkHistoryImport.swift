@@ -157,8 +157,11 @@ extension StreetsWalkedViewModel {
 
     /// Add Walks: saves the preview's new fixes, then counts. The matcher's
     /// generation at this tap is checked again right before the save (eng
-    /// A7); no pass runs during the save, and one that was running is
+    /// A7); no refresh runs during the save, and one that was running is
     /// waited for, so none holds the match state the commit deletes (A1).
+    /// With the app in the background `MilestoneBackgroundPass` may still
+    /// run before or after the save (#280 PR 4): the imported fixes are
+    /// unmatched either way, and the refresh after the save rebuilds.
     func commitHistoryImport() async {
         guard let session = historyImport, case .preview(let preview, _) = session.phase,
               historyTransferState == .previewing(session.request), !isClearingHistory

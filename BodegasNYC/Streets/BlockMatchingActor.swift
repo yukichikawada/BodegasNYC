@@ -288,7 +288,7 @@ actor BlockMatchingActor {
     /// Queries the activity for `plan`, once for every region (none for a
     /// backfill, which judges legs by saved evidence and speed alone, eng
     /// A1), and applies it.
-    private func run(
+    func run(
         _ plan: WalkedBlockStore.Plan,
         on stores: [WalkedBlockStore],
         generation startGeneration: Int

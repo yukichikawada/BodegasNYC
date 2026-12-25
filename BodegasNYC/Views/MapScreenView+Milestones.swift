@@ -4,7 +4,7 @@ import SwiftUI
 // design DS2, DS6). The milestone screen opens from a tap and nothing else.
 extension MapScreenView {
     func milestoneHooks(_ content: some View) -> some View {
-        content
+        milestoneTapHooks(content)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { streetsWalkedViewModel?.milestoneOpenDidEnd() }
             }
@@ -49,9 +49,13 @@ extension MapScreenView {
         if case .medal(let offer) = slot { offer } else { nil }
     }
 
-    /// The app is active and nothing covers the map: a new medal drops, its
-    /// rays turn and its tap counts only then (#307 DS14).
-    var isMapInFront: Bool {
+    /// The map is uncovered and stays so: a new medal drops, its rays turn
+    /// and its tap counts only then (#307 DS14). A tapped notification is
+    /// about to cover it (#280 PR 4).
+    var isMapInFront: Bool { isMapUncovered && milestoneNotifications?.tapped == nil }
+
+    /// The app is active and nothing covers the map.
+    var isMapUncovered: Bool {
         isForeground && scenePhase == .active && !isOwnSheetUp && !showingStreetsWalkedIntro
             && !historyImportUI.isShowingUnavailable && sharedWalkInbox?.pending == nil
     }
@@ -59,10 +63,15 @@ extension MapScreenView {
     /// What the medal's tap opens: a big milestone's screen, or the list, at
     /// a small one's row.
     private func presentOpenedMilestone() {
-        guard let streetsWalkedViewModel,
-              let offer = streetsWalkedViewModel.takeMilestoneToOpen(isMapInFront: isMapInFront) else { return }
+        guard let offer = streetsWalkedViewModel?.takeMilestoneToOpen(isMapInFront: isMapInFront) else { return }
+        open(offer.opens)
+    }
+
+    /// The medal's or a tapped notification's (#280 PR 4).
+    func open(_ destination: MilestoneOffer.Destination) {
+        guard let streetsWalkedViewModel else { return }
         var row: String?
-        switch offer.opens {
+        switch destination {
         case .screen(let earned):
             if let moment = streetsWalkedViewModel.openMilestone(earned) {
                 milestoneMoment = moment
