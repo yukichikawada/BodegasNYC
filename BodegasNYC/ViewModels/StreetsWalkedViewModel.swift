@@ -310,8 +310,8 @@ final class StreetsWalkedViewModel {
     func scheduleRefresh(evenWithoutHistory: Bool = false) {
         hasHistory = storedPointCount() > 0
         guard hasHistory || isTrackingEnabled || evenWithoutHistory else { return }
-        // No pass starts while an import saves (#180): the import refreshes
-        // once its save lands.
+        // None from here while an import saves (#180): it refreshes once its
+        // save lands. `MilestoneBackgroundPass` is not held back.
         guard historyTransferState != .committing else { return }
         guard refreshTask == nil else {
             refreshQueued = true
@@ -322,8 +322,8 @@ final class StreetsWalkedViewModel {
         }
     }
 
-    /// Waits for a pass already running (an import's save waits so no pass
-    /// holds the match state it deletes, #180).
+    /// Waits for a refresh already running (an import's save waits so that
+    /// none holds the match state it deletes, #180).
     func waitForRunningRefresh() async {
         await refreshTask?.value
     }

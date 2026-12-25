@@ -21,6 +21,8 @@ final class FakeMilestoneNotificationCenter: MilestoneNotificationCenter {
     var state: MilestoneNotificationAccess
     /// What the person answers when asked.
     var answer = MilestoneNotificationAccess.allowed
+    /// iOS refuses every notification.
+    var refuses = false
     private(set) var posted: [MilestoneNote] = []
     private(set) var requests = 0
     private(set) var removals = 0
@@ -35,7 +37,10 @@ final class FakeMilestoneNotificationCenter: MilestoneNotificationCenter {
         if state == .notAsked { state = answer }
         return state
     }
-    func post(_ note: MilestoneNote) async throws { posted.append(note) }
+    func post(_ note: MilestoneNote) async throws {
+        if refuses { throw CocoaError(.featureUnsupported) }
+        posted.append(note)
+    }
     func removeDelivered() { removals += 1 }
 }
 
@@ -213,7 +218,9 @@ struct MilestoneBackgroundPassTests {
         let center: FakeMilestoneNotificationCenter
         let backend = FakeWalkBackend()
         let recorder: WalkRecorder
+        let engine: MilestoneEngine
         let matcher: BlockMatchingActor
+        let motion: FakeMotionProvider
         let defaults: UserDefaults
         var time = M.noon(6)
         var isInBackground = true
@@ -226,8 +233,9 @@ struct MilestoneBackgroundPassTests {
             container = try makeInMemoryModelContainer()
             center = FakeMilestoneNotificationCenter(access)
             defaults = try #require(UserDefaults(suiteName: "MilestoneBackgroundPassTests.\(UUID().uuidString)"))
-            let engine = bench.engine()
+            engine = bench.engine()
             matcher = M.actor(container, engine)
+            motion = FakeMotionProvider(authorization: .authorized, activity: activity)
             var clock: () -> Date = { M.noon(6) }
             recorder = WalkRecorder(
                 modelContainer: container, userDefaults: defaults,
@@ -236,7 +244,7 @@ struct MilestoneBackgroundPassTests {
             let notifications = MilestoneNotifications(center: center, ledger: engine.ledger, userDefaults: defaults)
             pass = MilestoneBackgroundPass(
                 matcher: matcher, recorder: recorder, notifications: notifications,
-                motion: FakeMotionProvider(authorization: .authorized, activity: activity), userDefaults: defaults,
+                motion: motion, userDefaults: defaults,
                 now: { clock() }, isInBackground: { [unowned self] in isInBackground },
                 holdProcess: { [unowned self] in
                     holds += 1
@@ -252,6 +260,12 @@ struct MilestoneBackgroundPassTests {
 
         /// One fix `x` metres along y = `y`, at `time`, and its pass if one started.
         func fix(_ x: Double, _ y: Double, speed: Double = 1.4) async {
+            await save(x, y, speed: speed)
+            await pass.running?.value
+        }
+
+        /// The fix alone; its pass may still run.
+        func save(_ x: Double, _ y: Double, speed: Double = 1.4) async {
             let handled = recorder.handledUpdateCount
             let coordinate = F.coordinate(x: x, y: y).clLocationCoordinate
             backend.send([CLLocation(
@@ -259,7 +273,6 @@ struct MilestoneBackgroundPassTests {
                 speed: speed, timestamp: time
             )])
             while recorder.handledUpdateCount == handled { await Task.yield() }
-            await pass.running?.value
         }
 
         /// A walk of the block along y = `y`, saved and not yet matched, that ended a second ago.
@@ -351,6 +364,40 @@ struct MilestoneBackgroundPassTests {
         try harness.walk(0)
         await harness.fix(100, 20, speed: 13)
         #expect(harness.center.posted.map(\.isPassive) == [true])
+    }
+
+    /// protects=owner D3 up to the last step: Clear History while the pass, its milestones already written, asks
+    /// Motion & Fitness whether the phone is driving: nothing is announced and none is left; fails_when=the generation
+    /// is not checked again after the question; no_claim=a clear after iOS has the notification (it is removed then,
+    /// `MilestoneNotificationTests`).
+    @Test func clearHistoryDuringTheMotionQueryStopsTheNotification() async throws {
+        let harness = try await Harness()
+        let viewModel = try M.viewModel(harness.container, harness.engine, matcher: harness.matcher)
+        try harness.walk(0)
+        harness.motion.holdNext()
+        await harness.save(100, 20)
+        await harness.motion.waitUntilHeld()
+        #expect(Set(try harness.bench.saved().entries.map(\.id)) == M.oneBlock)
+        try await viewModel.clearHistory(at: harness.time)
+        harness.motion.release()
+        await harness.pass.running?.value
+        #expect(harness.center.posted.isEmpty && harness.holds == 0)
+        #expect(try harness.bench.saved().entries.isEmpty)
+    }
+
+    /// protects=a notification iOS refuses loses nothing: its milestones stay unseen, and the next open offers them on
+    /// the map; fails_when=a failed post marks them, or stops the pass from ending; no_claim=why iOS would refuse.
+    @Test func aRefusedNotificationLeavesTheMedal() async throws {
+        let harness = try await Harness()
+        harness.center.refuses = true
+        try harness.walk(0)
+        await harness.fix(100, 20)
+        #expect(harness.center.posted.isEmpty && harness.holds == 0 && harness.pass.running == nil)
+        let entries = try harness.bench.saved().entries
+        #expect(Set(entries.map(\.id)) == M.oneBlock && entries.allSatisfy { !$0.seen && !$0.celebrated })
+        let viewModel = try M.viewModel(harness.container, harness.engine, matcher: harness.matcher)
+        await viewModel.refreshWalkedBlocks()
+        #expect(viewModel.milestoneOffer.offer?.ids == M.oneBlock)
     }
 
     // MARK: A relaunched process
