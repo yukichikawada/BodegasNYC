@@ -82,6 +82,10 @@ extension MapScreenView {
             }
         case .recording(let recording):
             recordingSection(recording)
+        case .milestoneNotifications:
+            Section {
+                Button(AppCopy.MilestoneNotifications.menuItem.copy.text, action: openMilestoneNotificationSettings)
+            }
         case .historyFiles:
             if let streetsWalkedViewModel { historyFileSection(streetsWalkedViewModel) }
         case .clearHistory(let isEnabled):

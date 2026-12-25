@@ -35,6 +35,9 @@ struct MilestoneMomentView: View {
     @State private var isShown = false
     /// Nothing has moved for a while: the way out shows.
     @State private var isHoldLong = false
+    /// This is the first new one: its resting screen asks about
+    /// notifications (#280 PR 4, DS10).
+    @State private var offersNotifications = false
     /// There are words below the fold.
     @State private var hasMoreWords = false
     @AccessibilityFocusState private var isTitleFocused: Bool
@@ -88,6 +91,10 @@ struct MilestoneMomentView: View {
         // Restarted from the beginning each time the app comes back.
         .task(id: scenePhase == .active) { await play() }
         .task { await loadScene() }
+        .task { offersNotifications = await viewModel.notifications?.offers(on: moment) ?? false }
+        .onChange(of: offersNotifications && playback.phase == .atRest, initial: true) { _, isUp in
+            if isUp { viewModel.notifications?.didOffer() }
+        }
         .onChange(of: playback.isPlaying) { _, isPlaying in
             if isPlaying { dropRegionMap() }
         }
@@ -145,10 +152,13 @@ struct MilestoneMomentView: View {
                     Color.clear.frame(height: layout.wordsTop - insets.top).accessibilityHidden(true)
                 }
                 ScrollView {
-                    text(foot: foot)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
+                    VStack(spacing: 16) {
+                        text(foot: foot)
+                        if offersNotifications { notifyRow(foot: foot) }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(layout.isCompact ? .center : .top, for: .alignment)
@@ -209,6 +219,20 @@ struct MilestoneMomentView: View {
         .foregroundStyle(.primary)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func notifyRow(foot: Double) -> some View {
+        MilestoneNotifyRow {
+            playback.finish()
+            Task {
+                await viewModel.notifications?.requestAccess()
+                offersNotifications = false
+                isTitleFocused = true
+            }
+        }
+        .opacity(foot)
+        .offset(y: 16 * (1 - foot))
+        .allowsHitTesting(foot > 0)
     }
 
     private var buttons: some View {
