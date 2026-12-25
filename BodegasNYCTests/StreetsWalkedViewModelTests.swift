@@ -441,9 +441,10 @@ struct StreetsWalkedViewModelTests {
     }
 
     /// protects=every window and every Retry get the one view model over the
-    /// app delegate's one recorder and store (spec AC 10, eng R5);
-    /// fails_when=a second request builds a second view model (a second
-    /// matcher over the store) or one over another recorder;
+    /// app delegate's one recorder, matcher and store (spec AC 10, eng R5,
+    /// #280 eng E6); fails_when=a second request builds a second view model,
+    /// one over another recorder, or one with a matcher of its own (a second
+    /// writer of the same masks, with no milestones);
     /// no_claim=`didFinishLaunching` itself (QA code read), and that no
     /// other code constructs a `WalkRecorder` (grep in QA).
     @Test func theAppDelegateBuildsOneSharedViewModel() throws {
@@ -461,6 +462,7 @@ struct StreetsWalkedViewModelTests {
 
         #expect(first === retry)
         #expect(first.recorder === appDelegate.walkRecorder)
+        #expect(first.matcher === appDelegate.blockMatcher && first.matcher.milestones != nil)
     }
 
     /// protects=one view model shared by every window counts scene

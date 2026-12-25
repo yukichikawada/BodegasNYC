@@ -2,14 +2,16 @@ import SwiftData
 import UIKit
 
 /// Owns Streets Walked's process-lifetime pieces (#123): the store, the one
-/// `WalkRecorder`, and the one `StreetsWalkedViewModel`. Recording resumes
-/// in `didFinishLaunching`, which also runs on a background relaunch with
-/// no UI scene, so the location sessions are re-taken before it returns.
+/// `WalkRecorder`, the one `BlockMatchingActor` (#280 eng E6) and the one
+/// `StreetsWalkedViewModel`. Recording resumes in `didFinishLaunching`, which
+/// also runs on a background relaunch with no UI scene, so the location
+/// sessions are re-taken before it returns.
 ///
 /// The view model is built lazily on the first UI request (`RootView`), never
-/// at a background launch, and shared by every window (eng R5). A `nil`
-/// store leaves both `nil`: a corrupt local store must not take down the
-/// bodega-finding core.
+/// at a background launch, and shared by every window (eng R5); it borrows the
+/// matcher, so there is one writer of the walked masks whoever asks for a
+/// pass. A `nil` store leaves all of them `nil`: a corrupt local store must
+/// not take down the bodega-finding core.
 ///
 /// Also owns the one `Telemetry` (#147), built first in `didFinishLaunching`
 /// so a crash during a background relaunch is captured too.
@@ -18,6 +20,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var telemetry = Telemetry(sinks: [])
     private(set) var streetsWalkedContainer: ModelContainer?
     private(set) var walkRecorder: WalkRecorder?
+    /// The process's one matcher (#280 eng E6), with its milestones. Building
+    /// it reads nothing: each street file loads when a pass first needs it.
+    private(set) var blockMatcher: BlockMatchingActor?
+    /// Motion & Fitness, for the matcher and the view model's one-time ask.
+    private let motion = AppDelegate.makeMotionProvider()
     /// The app's one walk history transfer (#180 eng A4), beside the recorder.
     private(set) var walkHistoryTransfer: WalkHistoryTransfer?
     /// Authorization status, accuracy and Location Services (eng C2).
@@ -73,6 +80,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         )
         walkRecorder = recorder
         let telemetry = telemetry
+        let milestones = MilestoneEngine.live(besideStoreOf: container, telemetry: telemetry)
+        #if DEBUG
+        UITestFixtures.seedMilestones(at: milestones.ledger.url)
+        #endif
+        blockMatcher = BlockMatchingActor(container: container, activityProvider: motion, milestones: milestones)
         recorder.onSaveError = { telemetry.record($0, context: "walk_recorder.save") }
         // A change re-reads the problems only; sessions move at activation.
         accessReader.onChange = { [weak recorder] in recorder?.accessDidChange() }
@@ -87,19 +99,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// gets the same instance back, so it never builds a second matcher.
     func streetsWalkedViewModel(locationPermissionClient: LocationPermissionClient) -> StreetsWalkedViewModel? {
         if let streetsWalkedViewModel { return streetsWalkedViewModel }
-        guard let streetsWalkedContainer, let walkRecorder else { return nil }
-        let milestones = MilestoneEngine.live(besideStoreOf: streetsWalkedContainer, telemetry: telemetry)
-        #if DEBUG
-        UITestFixtures.seedMilestones(at: milestones.ledger.url)
-        #endif
+        guard let streetsWalkedContainer, let walkRecorder, let blockMatcher else { return nil }
         let viewModel = StreetsWalkedViewModel(
             locationPermissionClient: locationPermissionClient,
             modelContainer: streetsWalkedContainer,
             recorder: walkRecorder,
-            motion: Self.makeMotionProvider(),
+            motion: motion,
+            matcher: blockMatcher,
             telemetry: telemetry,
-            historyTransfer: walkHistoryTransfer,
-            milestones: milestones
+            historyTransfer: walkHistoryTransfer
         )
         streetsWalkedViewModel = viewModel
         return viewModel

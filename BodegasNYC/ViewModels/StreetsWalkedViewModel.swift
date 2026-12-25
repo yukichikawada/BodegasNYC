@@ -134,14 +134,14 @@ final class StreetsWalkedViewModel {
 
     /// - Parameters:
     ///   - recorder: the process's one `WalkRecorder` (`AppDelegate`).
-    ///   - matcher: the matching actor; by default one over `modelContainer`
-    ///     with the bundled street data and CoreMotion.
+    ///   - matcher: the matching actor, the app's one (`AppDelegate`); by
+    ///     default one over `modelContainer` with the bundled street data,
+    ///     CoreMotion and no milestones.
     ///   - motion: Motion & Fitness, for the one-time ask (design D6).
     ///   - firstCountRetryDelay: before a failed first count's retry (#113).
     ///   - announce: posts VoiceOver announcements (design DS7).
     ///   - historyTransfer: the app's one (`AppDelegate`); by default one
     ///     over `modelContainer`.
-    ///   - milestones: for the default `matcher` (#280); `nil` finds none.
     init(
         locationPermissionClient: LocationPermissionClient,
         modelContainer: ModelContainer,
@@ -152,8 +152,7 @@ final class StreetsWalkedViewModel {
         firstCountRetryDelay: Duration = .milliseconds(500),
         announce: @escaping @MainActor (String) -> Void = StreetsWalkedViewModel.postAnnouncement,
         telemetry: Telemetry = Telemetry(sinks: []),
-        historyTransfer: WalkHistoryTransfer? = nil,
-        milestones: MilestoneEngine? = nil
+        historyTransfer: WalkHistoryTransfer? = nil
     ) {
         self.announce = announce
         self.telemetry = telemetry
@@ -164,9 +163,7 @@ final class StreetsWalkedViewModel {
         self.userDefaults = userDefaults
         self.recorder = recorder
         self.motion = motion
-        let matcher = matcher ?? BlockMatchingActor(
-            container: modelContainer, activityProvider: motion, milestones: milestones
-        )
+        let matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
         self.matcher = matcher
         regionSelection = RegionSelection(
             inputs: ActiveRegion.Inputs(
