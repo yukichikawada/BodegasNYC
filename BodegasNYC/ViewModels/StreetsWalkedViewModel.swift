@@ -7,9 +7,9 @@ import SwiftData
 /// as raw fixes, map-matched into walked street blocks
 /// (`BlockMatchingActor`) and drawn as a block overlay (`MapScreenView`).
 ///
-/// Background deliveries only persist raw fixes (eng R2): matching, and the
-/// street data load it needs, run when the scene becomes active, when the
-/// map shows, and per delivery only while the scene is active.
+/// Background deliveries do nothing here (eng R2; `MilestoneBackgroundPass`
+/// has them, #280): passes run when the scene becomes active, when the map
+/// shows, and per delivery only while the scene is active.
 ///
 /// Recording itself is `WalkRecorder`'s (#123): one per process, owned by
 /// `AppDelegate` and started at launch, so it runs with no UI scene. This
@@ -125,6 +125,7 @@ final class StreetsWalkedViewModel {
     @ObservationIgnored var historyImportRequests = 0 // each file read gets the next
     @ObservationIgnored var historyImportTask: Task<Void, Never>?
     let motion: any MotionActivityProviding
+    let notifications: MilestoneNotifications? // #280 PR 4, the app's one (`AppDelegate`)
     private var refreshTask: Task<Void, Never>?
     private let firstCountRetryDelay: Duration
     private var refreshQueued = false
@@ -152,7 +153,8 @@ final class StreetsWalkedViewModel {
         firstCountRetryDelay: Duration = .milliseconds(500),
         announce: @escaping @MainActor (String) -> Void = StreetsWalkedViewModel.postAnnouncement,
         telemetry: Telemetry = Telemetry(sinks: []),
-        historyTransfer: WalkHistoryTransfer? = nil
+        historyTransfer: WalkHistoryTransfer? = nil,
+        notifications: MilestoneNotifications? = nil
     ) {
         self.announce = announce
         self.telemetry = telemetry
@@ -163,6 +165,7 @@ final class StreetsWalkedViewModel {
         self.userDefaults = userDefaults
         self.recorder = recorder
         self.motion = motion
+        self.notifications = notifications
         let matcher = matcher ?? BlockMatchingActor(container: modelContainer, activityProvider: motion)
         self.matcher = matcher
         regionSelection = RegionSelection(
@@ -290,6 +293,7 @@ final class StreetsWalkedViewModel {
         guard isActive else { return }
         recorder.resync()
         refreshMotionAuthorization()
+        Task { await notifications?.refreshAccess() } // back from Settings (#280 PR 4)
         scheduleRefresh()
     }
 

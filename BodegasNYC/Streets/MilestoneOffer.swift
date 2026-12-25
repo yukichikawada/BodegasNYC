@@ -59,7 +59,12 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     }
 
     var opens: Destination {
-        guard case .one(let earned, _) = kind else { return .list(row: nil) }
+        if case .one(let earned, _) = kind { Self.destination(for: [earned]) } else { .list(row: nil) }
+    }
+
+    /// The same for a notification's milestones (#280 PR 4).
+    static func destination(for milestones: [EarnedMilestone]) -> Destination {
+        guard milestones.count == 1, let earned = milestones.first else { return .list(row: nil) }
         return earned.milestone.size == .big ? .screen(earned) : .list(row: MilestoneLadder(earned.milestone)?.id)
     }
 }

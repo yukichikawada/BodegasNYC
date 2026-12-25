@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The process's one matcher (#280 eng E6), with its milestones. Building
     /// it reads nothing: each street file loads when a pass first needs it.
     private(set) var blockMatcher: BlockMatchingActor?
+    /// Milestone notifications (#280 PR 4): set up with the recorder, before
+    /// `didFinishLaunching` returns, so a tap that launched the app is heard.
+    private(set) var milestoneNotifications: MilestoneNotifications?
+    private(set) var milestoneBackgroundPass: MilestoneBackgroundPass?
     /// Motion & Fitness, for the matcher and the view model's one-time ask.
     private let motion = AppDelegate.makeMotionProvider()
     /// The app's one walk history transfer (#180 eng A4), beside the recorder.
@@ -53,6 +57,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         setUpStreetsWalked(
             container: Self.makeStreetsWalkedContainer(telemetry: telemetry),
             backend: Self.makeWalkLocationBackend(),
+            notificationCenter: Self.makeNotificationCenter(),
             isBackgroundLaunch: application.applicationState == .background
         )
         return true
@@ -60,11 +65,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Builds the recorder over `container` and resumes it, synchronously.
     /// Split out of `didFinishLaunching` so a test can run it over an
-    /// in-memory store and a scripted backend.
+    /// in-memory store, a scripted backend and a scripted notification centre.
     func setUpStreetsWalked(
         container: ModelContainer?,
         backend: any WalkLocationBackend = LiveWalkLocationBackend(),
+        access: (@MainActor () -> LocationAccess)? = nil,
+        notificationCenter: any MilestoneNotificationCenter = LiveMilestoneNotificationCenter(),
         userDefaults: UserDefaults = .standard,
+        isInBackground: @escaping () -> Bool = { UIApplication.shared.applicationState == .background },
         isBackgroundLaunch: Bool
     ) {
         // Walked blocks and the match state (#108) live beside the raw fixes,
@@ -75,7 +83,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let recorder = WalkRecorder(
             modelContainer: container,
             userDefaults: userDefaults,
-            access: { accessReader.access },
+            access: access ?? { accessReader.access },
             backend: backend
         )
         walkRecorder = recorder
@@ -84,7 +92,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
         UITestFixtures.seedMilestones(at: milestones.ledger.url)
         #endif
-        blockMatcher = BlockMatchingActor(container: container, activityProvider: motion, milestones: milestones)
+        let matcher = BlockMatchingActor(container: container, activityProvider: motion, milestones: milestones)
+        blockMatcher = matcher
+        let notifications = MilestoneNotifications(
+            center: notificationCenter, ledger: milestones.ledger, userDefaults: userDefaults
+        )
+        milestoneNotifications = notifications
+        let backgroundPass = MilestoneBackgroundPass(
+            matcher: matcher, recorder: recorder, notifications: notifications, motion: motion,
+            userDefaults: userDefaults, isInBackground: isInBackground
+        )
+        milestoneBackgroundPass = backgroundPass
+        recorder.onPointsSavedForBackgroundPass = { [weak backgroundPass] in backgroundPass?.fixSaved() }
         recorder.onSaveError = { telemetry.record($0, context: "walk_recorder.save") }
         // A change re-reads the problems only; sessions move at activation.
         accessReader.onChange = { [weak recorder] in recorder?.accessDidChange() }
@@ -107,7 +126,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             motion: motion,
             matcher: blockMatcher,
             telemetry: telemetry,
-            historyTransfer: walkHistoryTransfer
+            historyTransfer: walkHistoryTransfer,
+            notifications: milestoneNotifications
         )
         streetsWalkedViewModel = viewModel
         return viewModel
@@ -120,6 +140,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if UITestFixtures.deniesMotion { return UITestDeniedMotionProvider() }
         #endif
         return CoreMotionActivityProvider()
+    }
+
+    /// The system's, except under `-UITestFixtures` (#280 PR 4), where nothing
+    /// may raise its prompt.
+    private static func makeNotificationCenter() -> any MilestoneNotificationCenter {
+        #if DEBUG
+        if UITestFixtures.isEnabled { return FixtureMilestoneNotificationCenter() }
+        #endif
+        return LiveMilestoneNotificationCenter()
     }
 
     /// The live backend, except under `-UITestLocationAlways` (#213 PR 3),

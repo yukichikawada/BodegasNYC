@@ -6,7 +6,8 @@ import SwiftData
 /// Streets Walked's background recorder (#123): one per process, owned by
 /// `AppDelegate` and started from `didFinishLaunching`, so a background
 /// relaunch records with no UI scene. It persists raw fixes only; matching
-/// is `StreetsWalkedViewModel`'s, in the foreground (eng R2).
+/// is `StreetsWalkedViewModel`'s, in the foreground (eng R2), and
+/// `MilestoneBackgroundPass`'s, in the background (#280 PR 4).
 ///
 /// Three pieces of state, kept apart (eng O1): the persisted intent
 /// (`isEnabled`, the `streetsWalked.isTrackingEnabled` key), whether the
@@ -52,6 +53,9 @@ final class WalkRecorder {
     private(set) var saveFailed = false
     /// Called on the main actor after each save that inserted a fix.
     @ObservationIgnored var onPointsSaved: (@MainActor () -> Void)?
+    /// The same, for the background pass (#280 PR 4), which runs in a process
+    /// with no view model to take `onPointsSaved`.
+    @ObservationIgnored var onPointsSavedForBackgroundPass: (@MainActor () -> Void)?
     /// Called on the main actor when a save fails (#147: `AppDelegate`
     /// records it to telemetry).
     @ObservationIgnored var onSaveError: (@MainActor (any Error) -> Void)?
@@ -284,6 +288,8 @@ final class WalkRecorder {
 
     /// The last fix saved (#249: the active region's "last location fix").
     var lastSavedCoordinate: Coordinate? { lastSaved.map { Coordinate($0.coordinate) } }
+    /// Its own speed, negative when the phone gave none.
+    var lastSavedSpeed: CLLocationSpeed? { lastSaved?.speed }
 
     private func record(_ location: CLLocation) {
         guard Self.isTrustworthy(location, now: now()),
@@ -309,6 +315,7 @@ final class WalkRecorder {
         if saveFailed { saveFailed = false }
         lastSaved = location
         onPointsSaved?()
+        onPointsSavedForBackgroundPass?()
     }
 }
 
