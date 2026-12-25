@@ -13,11 +13,30 @@ nonisolated extension UITestFixtures {
     /// notification for these milestones, comma-separated.
     static let milestoneTapArgument = "-UITestMilestoneTap"
     /// `-UITestMilestoneTapOnReturn <ids>`: such a tap each time the app comes
-    /// back from the background.
+    /// back from the background, and none at launch.
     static let milestoneTapOnReturnArgument = "-UITestMilestoneTapOnReturn"
 
     static func milestoneIDs(after flag: String) -> Set<String> {
         Set((argumentValue(after: flag) ?? "").split(separator: ",").map(String.init))
+    }
+
+    /// Runs `action` each time the app comes to the foreground after having
+    /// been in the background. A launch posts `willEnterForeground` too,
+    /// which must not pass for a return.
+    @MainActor
+    static func onReturnFromBackground(_ action: @escaping @MainActor () -> Void) {
+        var hasLeft = false
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { hasLeft = true }
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard hasLeft else { return }
+                hasLeft = false
+                action()
+            }
+        }
     }
 }
 
@@ -35,10 +54,7 @@ final class FixtureMilestoneNotificationCenter: MilestoneNotificationCenter {
         let launch = UITestFixtures.milestoneIDs(after: UITestFixtures.milestoneTapArgument)
         if !launch.isEmpty { onTap(launch) }
         let onReturn = UITestFixtures.milestoneIDs(after: UITestFixtures.milestoneTapOnReturnArgument)
-        guard !onReturn.isEmpty else { return }
-        NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-        ) { _ in MainActor.assumeIsolated { onTap(onReturn) } }
+        if !onReturn.isEmpty { UITestFixtures.onReturnFromBackground { onTap(onReturn) } }
     }
 
     func access() async -> MilestoneNotificationAccess { state }

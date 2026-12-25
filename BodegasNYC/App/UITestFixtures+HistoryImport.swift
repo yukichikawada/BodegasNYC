@@ -14,6 +14,9 @@ nonisolated extension UITestFixtures {
     /// `-UITestOpenURLDelay <seconds>`: opens the file that long after
     /// launch instead, for a live check with something else on screen.
     static let openURLDelayArgument = "-UITestOpenURLDelay"
+    /// `-UITestImportOnReturn`: opens the file when the app comes back from
+    /// the background instead, as a file tapped in Files does.
+    static let importOnReturnArgument = "-UITestImportOnReturn"
 
     static var importsFixtureFile: Bool {
         isEnabled && CommandLine.arguments.contains(importFixtureArgument)
@@ -46,6 +49,14 @@ nonisolated extension UITestFixtures {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try WalkHistoryFile.encode(fixes, exportedAt: now, appVersion: "UI test").write(to: url, options: .atomic)
         } catch {
+            return
+        }
+        if CommandLine.arguments.contains(importOnReturnArgument) {
+            var isOpened = false
+            onReturnFromBackground {
+                if !isOpened { inbox.receive(url) }
+                isOpened = true
+            }
             return
         }
         let delay = argumentValue(after: openURLDelayArgument).flatMap(Double.init) ?? 0

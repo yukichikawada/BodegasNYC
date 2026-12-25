@@ -51,7 +51,8 @@ extension MapScreenView {
 }
 
 /// Goes back to the map for a tapped notification, as `HistoryFileLanding`
-/// does for a file: a pushed detail is popped once nothing is over it.
+/// does for a file: a pushed detail is popped once nothing is over it. Goes on
+/// the `NavigationStack` itself: its root's tasks do not start under a detail.
 struct MilestoneTapLanding: ViewModifier {
     @Binding var path: [Bodega]
     let isOnboardingShowing: Bool
@@ -61,12 +62,14 @@ struct MilestoneTapLanding: ViewModifier {
     private struct Key: Hashable {
         let tap: Int?
         let isOnboardingShowing: Bool
+        let isOnMap: Bool
         let scenePhase: ScenePhase
     }
 
     func body(content: Content) -> some View {
         content.task(id: Key(
-            tap: notifications?.tapped?.id, isOnboardingShowing: isOnboardingShowing, scenePhase: scenePhase
+            tap: notifications?.tapped?.id, isOnboardingShowing: isOnboardingShowing,
+            isOnMap: path.isEmpty, scenePhase: scenePhase
         )) {
             while notifications?.tapped != nil, !path.isEmpty, !Task.isCancelled {
                 if scenePhase == .active, !isOnboardingShowing, !SharedWalkPresenter.isSomethingPresented() {
