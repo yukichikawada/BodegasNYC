@@ -233,7 +233,8 @@ What else changes for 1.5.0:
 - **App Privacy:** unchanged. Milestones are worked out on the device from
   the walk history; the notifications are local (no push, no token, no
   server); the recorder journal (#317) stays on the device and is sent
-  nowhere. `PrivacyInfo.xcprivacy`, `Info.plist`, the entitlements, the Swift
+  nowhere (a walk itself leaves the phone only when its owner shares it).
+  `PrivacyInfo.xcprivacy`, `Info.plist`, the entitlements, the Swift
   packages and `supabase/` are byte-identical to `v1.4.0-10`.
 - **Privacy policy:** the recorder-journal sentence is already live (#320).
   The Milestones paragraph (worked out on the phone, local notifications, a
