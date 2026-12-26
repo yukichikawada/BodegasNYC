@@ -20,12 +20,13 @@ extension RecorderJournal {
 extension AppDelegate {
     /// The process's launch, before the recorder resumes, then the app's
     /// comings and goings; the recorder writes them only while recording is
-    /// turned on. Nothing without a journal.
-    func startJournal(of recorder: WalkRecorder, appNotifications: NotificationCenter, isBackgroundLaunch: Bool) {
+    /// turned on. Nothing without a journal. Who launched the process is not
+    /// said: `applicationState` is `.background` this early in every launch
+    /// of an app with scenes. The first `scene` line tells (the doc).
+    func startJournal(of recorder: WalkRecorder, appNotifications: NotificationCenter) {
         guard recorder.journal != nil else { return }
         let system = ProcessInfo.processInfo.operatingSystemVersion
         recorder.appDidLaunch(RecorderJournal.Launch(
-            isBackground: isBackgroundLaunch,
             build: Int(Bundle.main.appVersion.build) ?? 0,
             osMajor: system.majorVersion,
             osMinor: system.minorVersion

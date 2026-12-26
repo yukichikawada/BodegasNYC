@@ -238,7 +238,6 @@ nonisolated extension RecorderJournal {
     enum ScenePhase: String, Sendable { case active, background }
 
     struct Launch: Sendable, Equatable {
-        var isBackground: Bool
         var build: Int
         var osMajor: Int
         var osMinor: Int
@@ -288,8 +287,7 @@ nonisolated private extension RecorderJournal.Event {
         switch self {
         case .launch(let launch):
             // Written only with the recording intent on.
-            "launch bg=\(launch.isBackground.digit) enabled=1 build=\(launch.build)"
-                + " os=\(launch.osMajor).\(launch.osMinor)"
+            "launch enabled=1 build=\(launch.build) os=\(launch.osMajor).\(launch.osMinor)"
         case .start(let reason): "start why=\(reason.rawValue)"
         case .stop(let reason): "stop why=\(reason.rawValue)"
         case .stationary(let value): "stationary value=\(value.digit)"

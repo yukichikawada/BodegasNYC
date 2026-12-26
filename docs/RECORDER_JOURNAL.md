@@ -29,11 +29,11 @@ The time is UTC to the second. `run` counts the app's launches on this phone, so
 
 | Event | Written when | Keys |
 |---|---|---|
-| `launch` | first line of every process that writes any: at launch, before the recorder resumes, or, when recording was off then, at the moment it is turned on (`start why=start` or `problem` follows) | `bg` 1 when iOS launched it in the background, `enabled` always 1, `build`, `os` |
-| `start` | the recorder takes its location sessions | `why=start` (Start Recording), `launch`, `activation` (the app came forward), `rebuild` |
+| `launch` | the first line a process writes with recording on: at launch, before the recorder resumes, or, when recording was off then, at the moment it is turned on (`start why=start` or `problem` follows). Once per process, so a file started after Clear History has none | `enabled` always 1, `build`, `os` |
+| `start` | the recorder takes its location sessions. Core Location's flags begin clear at every `start`, whatever its `why`: an earlier `diagnostics` line no longer applies | `why=start` (Start Recording), `launch`, `activation` (the app came forward), `rebuild` |
 | `stop` | it gives them up, or Stop Recording is tapped while it is paused | `why=stop` (Stop Recording; nothing is written after it until recording is turned on again), `notAlways`, `rebuild` |
 | `stationary` | Core Location's stationary flag changes; also on a process's first delivery | `value=0/1` |
-| `diagnostics` | Core Location's other flags change | `flags=` comma-joined (`insufficientlyInUse`, `locationUnavailable`, `serviceSessionRequired`, `authorizationRequestInProgress`) or `none` |
+| `diagnostics` | Core Location's other flags change, counted from none at each `start` | `flags=` comma-joined (`insufficientlyInUse`, `locationUnavailable`, `serviceSessionRequired`, `authorizationRequestInProgress`) or `none` |
 | `problem` | what the recorder card would say changes | `value=` `restricted`, `denied`, `servicesOff`, `preciseOff`, `needsAlways`, `saveFailed` or `none` |
 | `streamEnded` | the update stream ended by itself; the next activation restarts it | |
 | `threw` | the update stream threw | `type`, `code` |
@@ -66,16 +66,25 @@ While recording, one line about every 60 seconds:
 
 `kept + inaccurate + stale + close + unsaved = located`.
 
-A minute with nothing delivered is written only after one that had something, as the first of its process, or 10 minutes after the last `minute` line. So a recorder that is running and hearing nothing leaves a line every 10 minutes. With recording off there are no `minute` lines.
+A minute with nothing delivered is written only after one that had something, as the first of its process, or 10 minutes after the last `minute` line. So a recorder that is running and hearing nothing leaves a line every 10 to about 11 minutes. With recording off there are no `minute` lines.
+
+## Who launched the app
+
+The `launch` line does not say; what follows it does:
+
+- a `scene value=active` line within a few seconds: a person opened the app;
+- no `scene value=active` line after it: the system relaunched it in the background. One much later, with the same `run`, is a person opening the app that was already running.
+
+A `launch` followed by `start why=start` was written when recording was turned on, so a person was there.
 
 ## Reading a thin stretch
 
 - `minute` lines with a high `delivered` and `inaccurate` or `stale`: the fixes came and the filter rejected them. `accMax` and `ageMax` say by how much.
 - `minute` lines with a low `delivered`: Core Location sent little. Look for `diagnostics`, `stationary` and `threw` around them.
 - `stop why=stop` and then nothing: recording was turned off. That is not a gap.
-- No lines for more than 10 minutes while recording: a gap. What follows it says what it was:
+- No lines for more than about 12 minutes while recording: a gap. Up to about 11 is an idle recorder. What follows it says what it was:
   - the same `run` goes on: the process was suspended. Its first `minute` line has the long `secs`;
-  - a `launch` with a new `run`: the process died, and that is when iOS or the person started it again;
+  - a `launch` with a new `run`: the process died, and that is when it was started again (by whom: above);
   - nothing: undetermined.
 
 The last lines before a process is suspended or killed can be missing, `terminate` and the `background` line among them.

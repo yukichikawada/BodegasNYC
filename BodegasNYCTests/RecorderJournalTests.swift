@@ -86,9 +86,9 @@ struct RecorderJournalTests {
         let full = Event.minute(.init(counts: counts, seconds: 61, isPartial: false))
         counts = .init()
         let empty = Event.minute(.init(counts: counts, seconds: 12, isPartial: true))
-        let launch = RecorderJournal.Launch(isBackground: true, build: 11, osMajor: 26, osMinor: 5)
+        let launch = RecorderJournal.Launch(build: 11, osMajor: 26, osMinor: 5)
         let expected: [(Event, String)] = [
-            (.launch(launch), "launch bg=1 enabled=1 build=11 os=26.5"),
+            (.launch(launch), "launch enabled=1 build=11 os=26.5"),
             (.start(.activation), "start why=activation"),
             (.stop(.notAlways), "stop why=notAlways"),
             (.stationary(true), "stationary value=1"),

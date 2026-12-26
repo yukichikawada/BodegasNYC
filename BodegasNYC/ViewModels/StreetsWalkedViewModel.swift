@@ -259,8 +259,8 @@ final class StreetsWalkedViewModel {
             try modelContext.delete(model: WalkedPoint.self, where: #Predicate { $0.recordedAt <= tapTime })
             try modelContext.save()
         }
+        await recorder.clearJournal() // #317; no await between the next two, or a refresh gets in ahead of the clear
         matcher.invalidate()
-        await recorder.clearJournal() // the technical log (#317)
         let outcome = await matcher.clearCache()
         for id in regionCounts.keys { regionCounts[id]?.clearWalked() } // every region (#249)
         walkedRunsVersion += 1

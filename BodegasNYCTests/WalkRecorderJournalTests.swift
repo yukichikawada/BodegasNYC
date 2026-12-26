@@ -24,19 +24,25 @@ final class MovableClock {
     func advance(_ seconds: TimeInterval) { now.addTimeInterval(seconds) }
 }
 
-/// The recorder's minute, ended by the test, with how often it was waited for.
+/// The recorder's minute, ended by the test for every task waiting on it, with how often it was waited for.
 actor ScriptedMinute {
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiting: [CheckedContinuation<Void, Never>] = []
     private(set) var waits = 0
 
     func wait() async {
         waits += 1
-        await withCheckedContinuation { waiting = $0 }
+        await withCheckedContinuation { waiting.append($0) }
     }
 
     func end() {
-        waiting?.resume()
-        waiting = nil
+        let ended = waiting
+        waiting = []
+        for continuation in ended { continuation.resume() }
+    }
+
+    /// Returns once `count` waits have begun, or after 2 s, as `waitUntil`.
+    nonisolated func waits(reach count: Int) async {
+        for _ in 0 ..< 2_000 where await waits < count { try? await Task.sleep(for: .milliseconds(1)) }
     }
 }
 
@@ -194,17 +200,14 @@ struct WalkRecorderJournalTests {
         let minute = ScriptedMinute()
         let harness = try Harness(waitForTick: { await minute.wait() })
         defer { harness.folder.remove() }
-        func waits(reach count: Int) async { // for up to 2 s, as `waitUntil`
-            for _ in 0 ..< 2_000 where await minute.waits < count { try? await Task.sleep(for: .milliseconds(1)) }
-        }
         #expect(harness.recorder.tickTask == nil)
 
         try harness.recorder.start()
-        await waits(reach: 1)
+        await minute.waits(reach: 1)
         for count in 2 ... 3 {
             await harness.deliver([WalkUpdate(location: nil)])
             await minute.end()
-            await waits(reach: count)
+            await minute.waits(reach: count)
         }
         #expect(try await harness.events().filter { $0.hasPrefix("minute") }.count == 2)
 
@@ -216,6 +219,34 @@ struct WalkRecorderJournalTests {
         #expect(harness.recorder.tickTask == nil)
         #expect(await minute.waits == 3)
         #expect(try await harness.events().last == "stop why=stop")
+    }
+
+    /// protects=a rebuild (stop then start) leaves one minute running: the first task is cancelled and each minute
+    /// after is one `minute` line; fails_when=the old task goes on ticking beside the new one, so every minute has a
+    /// second, empty line; no_claim=why Core Location asks for a rebuild (scripted).
+    @Test func aRebuildLeavesOneMinuteRunning() async throws {
+        let minute = ScriptedMinute()
+        let harness = try Harness(waitForTick: { await minute.wait() })
+        defer { harness.folder.remove() }
+        try harness.recorder.start()
+        await minute.waits(reach: 1)
+        let first = try #require(harness.recorder.tickTask)
+        await harness.deliver([WalkUpdate(location: nil, diagnostics: [.insufficientlyInUse])])
+
+        harness.recorder.resync()
+        #expect(harness.backend.starts == 2 && first.isCancelled)
+        await minute.waits(reach: 2)
+        for count in 3 ... 4 {
+            await harness.deliver([WalkUpdate(location: nil)])
+            await minute.end()
+            await minute.waits(reach: count)
+        }
+
+        let afterRebuild = try #require(try await harness.events().split(separator: "start why=rebuild").last)
+        #expect(afterRebuild.filter { $0.hasPrefix("minute") }.count == 2, "\(afterRebuild)")
+        #expect(await minute.waits == 4)
+        harness.recorder.stop()
+        await minute.end()
     }
 
     // MARK: Events
@@ -380,6 +411,69 @@ struct WalkRecorderJournalTests {
         while viewModel.isRefreshing { await Task.yield() }
     }
 
+    /// When a match pass meets a Clear History that is waiting on the journal.
+    enum PassDuringClear: CaseIterable {
+        /// Under way before the clear, and free to go on once the fixes are deleted.
+        case underWay
+        /// Asked for once the fixes are deleted.
+        case askedAfterTheDelete
+        /// Asked for once the passes in flight were told to drop their work.
+        case askedAfterTheInvalidation
+    }
+
+    /// protects=Clear History with a journal leaves nothing on the map: no fix, no saved block and no block shown,
+    /// whether a pass was under way or was asked for (as opening Your Blocks does) in either half of the clear;
+    /// fails_when=the main actor is let go between `matcher.invalidate()` and `matcher.clearCache()`, so a pass with
+    /// the new generation queues ahead of the cache clear and shows the deleted blocks after it; no_claim=a slow
+    /// disk, or every interleaving: a pass that finishes inside such a gap is wiped by the clear and hides it, so
+    /// each case is run 10 times with nothing queued before the clear.
+    @Test(arguments: PassDuringClear.allCases)
+    func aPassDuringClearHistoryBringsNoBlockBack(_ pass: PassDuringClear) async throws {
+        for round in 1 ... 10 { try await clearHistory(meeting: pass, round: round) }
+    }
+
+    private func clearHistory(meeting pass: PassDuringClear, round: Int) async throws {
+        let harness = try Harness(intent: true)
+        defer { harness.folder.remove() }
+        let motion = FakeMotionProvider()
+        let matcher = BlockMatchingActor(
+            container: harness.container, activityProvider: motion, loadGrid: { _ in F.cornerGrid() }
+        )
+        let viewModel = StreetsWalkedViewModel(
+            locationPermissionClient: LocationPermissionClient(), modelContainer: harness.container,
+            recorder: harness.recorder, userDefaults: harness.defaults, motion: motion, matcher: matcher,
+            announce: { _ in }
+        )
+        let context = harness.container.mainContext
+        func fixes() throws -> Int { try context.fetchCount(FetchDescriptor<WalkedPoint>()) }
+        try F.seed(F.walk(from: (0, 12), to: (100, 12)), in: context)
+        if pass == .underWay {
+            motion.holdNext()
+            viewModel.scheduleRefresh()
+            await motion.waitUntilHeld()
+        } else {
+            await viewModel.refreshWalkedBlocks()
+            #expect(viewModel.walkedBlockIDs == [100])
+        }
+        harness.recorder.note(.memoryWarning)
+
+        let generation = matcher.generation
+        let clear = Task { try await viewModel.clearHistory(at: F.baseDate.addingTimeInterval(86_400)) }
+        if pass == .askedAfterTheInvalidation {
+            while matcher.generation == generation { await Task.yield() }
+        } else {
+            while try fixes() > 0 { await Task.yield() }
+        }
+        if pass == .underWay { motion.release() } else { viewModel.scheduleRefresh(evenWithoutHistory: true) }
+        try await clear.value
+        while viewModel.isRefreshing { await Task.yield() }
+
+        #expect(try fixes() == 0, "round \(round)")
+        #expect(try context.fetchCount(FetchDescriptor<RegionBlock>()) == 0, "round \(round)")
+        #expect(viewModel.walkedBlockIDs.isEmpty && viewModel.walkedRuns.isEmpty, "round \(round)")
+        #expect(!harness.folder.exists, "round \(round)")
+    }
+
     // MARK: Failure
 
     /// protects=AC 10: with a file where the folder should be, fixes save as before and no error is reported;
@@ -418,7 +512,7 @@ struct WalkRecorderJournalTests {
     }
 
     /// protects=AC 5 and the app's own events: `launch` is a process's first line, before the recorder's start, with
-    /// `bg` as it was and a run one above the last process's; activation, the background, a memory
+    /// a run one above the last process's; activation, the background, a memory
     /// warning and termination follow, the last seconds counted going before the background and the end; and the
     /// folder is beside the store; fails_when=the recorder's line comes first, the run stands still, or an event has
     /// no observer; no_claim=iOS posting these or leaving time to write them; two app delegates stand in for two
@@ -450,10 +544,10 @@ struct WalkRecorderJournalTests {
         let versions = "build=\(Bundle.main.appVersion.build) os=\(system.majorVersion).\(system.minorVersion)"
         let lines = try folder.lines().map { $0.split(separator: " ").dropFirst().joined(separator: " ") }
         #expect(lines.map { $0.hasPrefix("run=1 minute ") ? "run=1 minute" : $0 } == [
-            "run=1 launch bg=1 enabled=1 \(versions)", "run=1 start why=launch",
+            "run=1 launch enabled=1 \(versions)", "run=1 start why=launch",
             "run=1 scene value=active", "run=1 memoryWarning",
             "run=1 minute", "run=1 scene value=background", "run=1 terminate",
-            "run=2 launch bg=0 enabled=1 \(versions)", "run=2 start why=launch"
+            "run=2 launch enabled=1 \(versions)", "run=2 start why=launch"
         ])
         withExtendedLifetime((first, second)) {}
     }
@@ -488,7 +582,7 @@ struct WalkRecorderJournalTests {
         try recorder.start()
         await recorder.journal?.settle()
         let events = try folder.lines().map { $0.split(separator: " ").dropFirst(2).joined(separator: " ") }
-        #expect(events.first?.hasPrefix("launch bg=0 enabled=1 build=") == true)
+        #expect(events.first?.hasPrefix("launch enabled=1 build=") == true)
         #expect(events.dropFirst() == ["start why=start", "stop why=stop", "start why=start"])
         withExtendedLifetime(delegate) {}
     }
@@ -501,11 +595,11 @@ struct WalkRecorderJournalTests {
         let harness = try Harness()
         defer { harness.folder.remove() }
         let recorder = harness.recorder
-        recorder.appDidLaunch(.init(isBackground: false, build: 11, osMajor: 26, osMinor: 5))
+        recorder.appDidLaunch(.init(build: 11, osMajor: 26, osMinor: 5))
         harness.auth.status = .authorizedWhenInUse
         recorder.enable()
         recorder.stop()
-        let paused = ["launch bg=0 enabled=1 build=11 os=26.5", "problem value=needsAlways", "stop why=stop"]
+        let paused = ["launch enabled=1 build=11 os=26.5", "problem value=needsAlways", "stop why=stop"]
         #expect(try await harness.events() == paused)
 
         harness.auth.status = .authorizedAlways

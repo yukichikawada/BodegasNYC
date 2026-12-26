@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             journal: RecorderJournal.live(besideStoreOf: container, userDefaults: userDefaults)
         )
         walkRecorder = recorder
-        startJournal(of: recorder, appNotifications: appNotifications, isBackgroundLaunch: isBackgroundLaunch)
+        startJournal(of: recorder, appNotifications: appNotifications)
         let telemetry = telemetry
         let milestones = MilestoneEngine.live(besideStoreOf: container, telemetry: telemetry)
         #if DEBUG
