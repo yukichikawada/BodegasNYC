@@ -9,6 +9,7 @@
 //  not tested (eng E10).
 //
 
+import CoreLocation
 import Foundation
 import Testing
 
@@ -85,9 +86,9 @@ struct RecorderJournalTests {
         let full = Event.minute(.init(counts: counts, seconds: 61, isPartial: false))
         counts = .init()
         let empty = Event.minute(.init(counts: counts, seconds: 12, isPartial: true))
-        let launch = RecorderJournal.Launch(isBackground: true, isEnabled: false, build: 11, osMajor: 26, osMinor: 5)
+        let launch = RecorderJournal.Launch(isBackground: true, build: 11, osMajor: 26, osMinor: 5)
         let expected: [(Event, String)] = [
-            (.launch(launch), "launch bg=1 enabled=0 build=11 os=26.5"),
+            (.launch(launch), "launch bg=1 enabled=1 build=11 os=26.5"),
             (.start(.activation), "start why=activation"),
             (.stop(.notAlways), "stop why=notAlways"),
             (.stationary(true), "stationary value=1"),
@@ -110,19 +111,26 @@ struct RecorderJournalTests {
         }
         let unnamed = RecorderJournal.line(for: .saveFailed(.init(Unnamed())), at: Self.now, run: 13)
         #expect(unnamed.split(separator: " ").count == 5, "\(unnamed)")
-        #expect(unnamed.hasSuffix(" code=none"))
+        #expect(unnamed.hasSuffix(" code=1"))
     }
 
-    /// protects=an error's type and code in the journal are the ones telemetry reports (eng E9a), and its message is
-    /// not there; fails_when=a second sanitiser drifts from telemetry's, or the text of an error is written;
-    /// no_claim=which errors SwiftData and Core Location throw.
+    /// protects=an error's type and code in the journal are the ones telemetry reports (eng E9a), its message is not
+    /// there, and where telemetry has no code (a Core Location error) the journal has the `NSError` one while
+    /// telemetry's report still has none; fails_when=a second sanitiser drifts from telemetry's, the text of an error
+    /// is written, a Core Location error reads without its code, or the fallback leaks into telemetry; no_claim=which
+    /// errors SwiftData and Core Location throw.
     @Test @MainActor func errorsAreNamedAsTelemetryNamesThem() throws {
         struct Loud: LocalizedError { var errorDescription: String? { "at 40.7505, -73.9934" } }
-        for error in [URLError(.cannotFindHost), Loud()] as [any Error] {
+        let denied = NSError(domain: kCLErrorDomain, code: 1, userInfo: [NSLocalizedDescriptionKey: "at 40.7505"])
+        let codes: [(any Error, telemetry: String?, journal: String)] = [
+            (URLError(.cannotFindHost), "-1003", "-1003"), (Loud(), nil, "1"), (denied, nil, "1")
+        ]
+        for (error, telemetryCode, journalCode) in codes {
             let report = try #require(Telemetry.report(for: error, context: "test"))
             let name = RecorderJournal.ErrorName(error)
-            #expect(name.type == report.errorType && name.code == report.code)
-            #expect(!RecorderJournal.line(for: .threw(name), at: Self.now, run: 1).contains("40.75"))
+            #expect(name.type == report.errorType && report.code == telemetryCode)
+            let line = RecorderJournal.line(for: .threw(name), at: Self.now, run: 1)
+            #expect(line.hasSuffix(" code=\(journalCode)") && !line.contains("40.75"), "\(line)")
         }
     }
 
@@ -180,6 +188,29 @@ struct RecorderJournalTests {
         journal.log(.streamEnded, at: Self.now.addingTimeInterval(Self.day))
         await journal.settle()
         #expect(try folder.names() == (-1 ..< 13).reversed().map { "\(Self.dayName($0)).log" })
+    }
+
+    /// protects=a journal nobody adds to still ages out: pruning keeps the 14 newest days and writes nothing, the
+    /// folder goes with its last day, and without a folder none is made; fails_when=turning recording off keeps its
+    /// lines for good (the privacy policy says up to 14 days), or a prune leaves or makes an empty folder;
+    /// no_claim=an app that is never opened again.
+    @Test func pruningAgesOutAJournalNobodyWrites() async throws {
+        let folder = try JournalFolder()
+        defer { folder.remove() }
+        let journal = RecorderJournal(folder: folder.url, run: 1)
+        journal.prune(at: Self.now)
+        await journal.settle()
+        #expect(!folder.exists)
+
+        for daysAgo in 10 ..< 20 { try folder.write("old\n", day: Self.dayName(daysAgo)) }
+        journal.prune(at: Self.now)
+        await journal.settle()
+        #expect(try folder.names() == (10 ..< 14).reversed().map { "\(Self.dayName($0)).log" })
+        #expect(try folder.lines() == Array(repeating: "old", count: 4))
+
+        journal.prune(at: Self.now.addingTimeInterval(4 * Self.day))
+        await journal.settle()
+        #expect(!folder.exists)
     }
 
     /// protects=AC 8's cap: 3 MB inside the 14 days loses its oldest days, no more of them than it must, until the

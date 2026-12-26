@@ -18,18 +18,18 @@ extension RecorderJournal {
 
 // What the app itself tells the recorder's journal (#317).
 extension AppDelegate {
-    /// The process's first line, before the recorder resumes, then the app's
-    /// comings and goings. Nothing without a journal.
+    /// The process's launch, before the recorder resumes, then the app's
+    /// comings and goings; the recorder writes them only while recording is
+    /// turned on. Nothing without a journal.
     func startJournal(of recorder: WalkRecorder, appNotifications: NotificationCenter, isBackgroundLaunch: Bool) {
         guard recorder.journal != nil else { return }
         let system = ProcessInfo.processInfo.operatingSystemVersion
-        recorder.appDid(.launch(RecorderJournal.Launch(
+        recorder.appDidLaunch(RecorderJournal.Launch(
             isBackground: isBackgroundLaunch,
-            isEnabled: recorder.isEnabled,
             build: Int(Bundle.main.appVersion.build) ?? 0,
             osMajor: system.majorVersion,
             osMinor: system.minorVersion
-        )))
+        ))
         let observed: [(Selector, Notification.Name)] = [
             (#selector(appDidBecomeActive), UIApplication.didBecomeActiveNotification),
             (#selector(appDidEnterBackground), UIApplication.didEnterBackgroundNotification),

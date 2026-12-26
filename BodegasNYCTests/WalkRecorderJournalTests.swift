@@ -282,7 +282,7 @@ struct WalkRecorderJournalTests {
         harness.saves.failing = true
         await harness.deliver([harness.fix(north: 0)])
         let failures = try await harness.events().filter { $0.hasPrefix("saveFailed") }
-        #expect(failures == ["saveFailed type=BodegasNYCTests.SaveSwitch.InjectedFailure code=none"])
+        #expect(failures == ["saveFailed type=BodegasNYCTests.SaveSwitch.InjectedFailure code=1"])
 
         harness.saves.failing = false
         await harness.deliver([harness.fix(north: 20)])
@@ -418,7 +418,7 @@ struct WalkRecorderJournalTests {
     }
 
     /// protects=AC 5 and the app's own events: `launch` is a process's first line, before the recorder's start, with
-    /// `bg` and `enabled` as they were and a run one above the last process's; activation, the background, a memory
+    /// `bg` as it was and a run one above the last process's; activation, the background, a memory
     /// warning and termination follow, the last seconds counted going before the background and the end; and the
     /// folder is beside the store; fails_when=the recorder's line comes first, the run stands still, or an event has
     /// no observer; no_claim=iOS posting these or leaving time to write them; two app delegates stand in for two
@@ -443,7 +443,6 @@ struct WalkRecorderJournalTests {
         ] { notifications.post(name: name, object: nil) }
         first.applicationWillTerminate(UIApplication.shared)
         await recorder.journal?.settle()
-        defaults.set(false, forKey: WalkRecorder.trackingEnabledDefaultsKey)
         let second = launch(container, defaults: defaults, isBackgroundLaunch: false)
         await second.walkRecorder?.journal?.settle()
 
@@ -454,9 +453,76 @@ struct WalkRecorderJournalTests {
             "run=1 launch bg=1 enabled=1 \(versions)", "run=1 start why=launch",
             "run=1 scene value=active", "run=1 memoryWarning",
             "run=1 minute", "run=1 scene value=background", "run=1 terminate",
-            "run=2 launch bg=0 enabled=0 \(versions)"
+            "run=2 launch bg=0 enabled=1 \(versions)", "run=2 start why=launch"
         ])
         withExtendedLifetime((first, second)) {}
+    }
+
+    /// protects=someone who never turned recording on has no log: a process with the intent off, told of its launch,
+    /// scenes, a memory warning and its end, makes no folder, and its run still counts; turning recording on
+    /// mid-process then writes `launch` first and `start` next, once; fails_when=any of those events is written with
+    /// the intent off, or a journal opens without saying which process it is; no_claim=iOS posting these.
+    @Test func nothingIsWrittenUntilRecordingIsTurnedOn() async throws {
+        let folder = try JournalFolder()
+        defer { folder.remove() }
+        let container = try ModelContainer(
+            for: Schema(StreetsWalkedSchema.models),
+            configurations: ModelConfiguration(url: folder.parent.appending(path: "walks.store"))
+        )
+        let defaults = try #require(UserDefaults(suiteName: "WalkRecorderJournalTests.\(UUID().uuidString)"))
+        let notifications = NotificationCenter()
+        let delegate = launch(container, defaults: defaults, notifications: notifications, isBackgroundLaunch: false)
+        let recorder = try #require(delegate.walkRecorder)
+
+        for name in [
+            UIApplication.didBecomeActiveNotification, UIApplication.didReceiveMemoryWarningNotification,
+            UIApplication.didEnterBackgroundNotification
+        ] { notifications.post(name: name, object: nil) }
+        delegate.applicationWillTerminate(UIApplication.shared)
+        await recorder.journal?.settle()
+        #expect(recorder.journal != nil && !folder.exists)
+        #expect(defaults.integer(forKey: RecorderJournal.runDefaultsKey) == 1)
+
+        try recorder.start()
+        recorder.stop()
+        try recorder.start()
+        await recorder.journal?.settle()
+        let events = try folder.lines().map { $0.split(separator: " ").dropFirst(2).joined(separator: " ") }
+        #expect(events.first?.hasPrefix("launch bg=0 enabled=1 build=") == true)
+        #expect(events.dropFirst() == ["start why=start", "stop why=stop", "start why=start"])
+        withExtendedLifetime(delegate) {}
+    }
+
+    /// protects=turning recording on without Always opens the journal with `launch` and the problem, and turning it
+    /// off, paused or recording, ends it: `stop` (after the seconds counted) is the last line, whatever the app does
+    /// next; fails_when=the pause is silent, the stop or its counts are lost, or a scene change, a warning or the
+    /// problem clearing is written after it; no_claim=the Settings round trip.
+    @Test func nothingIsWrittenAfterRecordingIsTurnedOff() async throws {
+        let harness = try Harness()
+        defer { harness.folder.remove() }
+        let recorder = harness.recorder
+        recorder.appDidLaunch(.init(isBackground: false, build: 11, osMajor: 26, osMinor: 5))
+        harness.auth.status = .authorizedWhenInUse
+        recorder.enable()
+        recorder.stop()
+        let paused = ["launch bg=0 enabled=1 build=11 os=26.5", "problem value=needsAlways", "stop why=stop"]
+        #expect(try await harness.events() == paused)
+
+        harness.auth.status = .authorizedAlways
+        recorder.enable()
+        await harness.deliver([WalkUpdate(location: nil, problem: .denied)])
+        harness.clock.advance(9)
+        recorder.stop()
+        for event in [RecorderJournal.Event.scene(.active), .memoryWarning, .scene(.background), .terminate] {
+            recorder.appDid(event)
+        }
+        recorder.tick()
+        recorder.stop()
+        #expect(try await harness.events() == paused + [
+            "start why=start", "stationary value=0", "problem value=denied",
+            "minute secs=9 delivered=1 located=0 kept=0 inaccurate=0 stale=0 close=0 unsaved=0 fast=0 partial=1",
+            "stop why=stop"
+        ])
     }
 
     /// protects=AC 11: a store in memory gets no journal: none on the recorder, no run counted, no folder in the

@@ -1,6 +1,6 @@
 # The recorder journal
 
-A small technical log the Streets Walked recorder keeps on the phone (#317), so a thin stretch in a drive can be traced to its cause: Core Location delivered little, the recorder's own filter threw the fixes away, or the process was not running. It ships in every build and is always on. Nothing in the app reads it, no one using the app sees it, and nothing sends it anywhere.
+A small technical log the Streets Walked recorder keeps on the phone (#317), so a thin stretch in a drive can be traced to its cause: Core Location delivered little, the recorder's own filter threw the fixes away, or the process was not running. It ships in every build and is written only while recording is turned on, paused or not: with recording off no event is written, and a phone where it was never turned on has no journal. Nothing in the app reads it, no one using the app sees it, and nothing sends it anywhere.
 
 It holds times, counts and fixed names. It never holds a position or anything computed from one beyond the counts and the two maxima below.
 
@@ -8,7 +8,7 @@ It holds times, counts and fixed names. It never holds a position or anything co
 
 `Library/Application Support/recorder-journal/YYYY-MM-DD.log`, beside the walk store, one file per UTC day. A store in memory (UI test fixtures) has no journal.
 
-- Kept: today and the 13 days before it, 2 MB (2,097,152 bytes) in all. Older days go at a process's first line and at each new UTC day, by file name. When the folder is full the oldest day goes first; if today alone fills it, today keeps its newest half.
+- Kept: today and the 13 days before it, 2 MB (2,097,152 bytes) in all. Older days go at a process's first line and at each new UTC day, by file name, and with recording off when the app launches, comes forward or goes to the background, so an old journal still ages out. When the folder is full the oldest day goes first; if today alone fills it, today keeps its newest half.
 - Clear History deletes the folder, and the counts not yet written. The next event starts it again.
 - The folder is left out of backups. The files can be written while the phone is locked, but not between a restart and its first unlock: lines from that time are lost.
 - A line that cannot be written is dropped. Recording never waits for the journal or hears of a failure.
@@ -25,13 +25,13 @@ xcrun devicectl device copy from --device <udid> --domain-type appDataContainer 
 2026-12-25T01:47:33Z run=13 <event> key=value ...
 ```
 
-The time is UTC to the second. `run` counts the app's launches on this phone, so every line of one process has the same number.
+The time is UTC to the second. `run` counts the app's launches on this phone, so every line of one process has the same number. Launches with recording off count but leave no lines, so the numbers can skip.
 
 | Event | Written when | Keys |
 |---|---|---|
-| `launch` | first line of every process, before the recorder resumes | `bg` 1 when iOS launched it in the background, `enabled` 1 when recording was left on, `build`, `os` |
+| `launch` | first line of every process that writes any: at launch, before the recorder resumes, or, when recording was off then, at the moment it is turned on (`start why=start` or `problem` follows) | `bg` 1 when iOS launched it in the background, `enabled` always 1, `build`, `os` |
 | `start` | the recorder takes its location sessions | `why=start` (Start Recording), `launch`, `activation` (the app came forward), `rebuild` |
-| `stop` | it gives them up | `why=stop` (Stop Recording), `notAlways`, `rebuild` |
+| `stop` | it gives them up, or Stop Recording is tapped while it is paused | `why=stop` (Stop Recording; nothing is written after it until recording is turned on again), `notAlways`, `rebuild` |
 | `stationary` | Core Location's stationary flag changes; also on a process's first delivery | `value=0/1` |
 | `diagnostics` | Core Location's other flags change | `flags=` comma-joined (`insufficientlyInUse`, `locationUnavailable`, `serviceSessionRequired`, `authorizationRequestInProgress`) or `none` |
 | `problem` | what the recorder card would say changes | `value=` `restricted`, `denied`, `servicesOff`, `preciseOff`, `needsAlways`, `saveFailed` or `none` |
@@ -43,7 +43,7 @@ The time is UTC to the second. `run` counts the app's launches on this phone, so
 | `terminate` | the app was told it is ending; iOS often ends it without telling | |
 | `minute` | see below | see below |
 
-`type` and `code` are what telemetry would report for the error (`Telemetry.typeName(of:)` and `Telemetry.code(of:)`), never its message. `code=none` means telemetry has no code for that type.
+`type` and `code` are what telemetry would report for the error (`Telemetry.typeName(of:)` and `Telemetry.code(of:)`), never its message. Where telemetry has no code for that type (Core Location, SwiftData), `code` is the `NSError` code.
 
 ### `minute`
 
@@ -72,6 +72,7 @@ A minute with nothing delivered is written only after one that had something, as
 
 - `minute` lines with a high `delivered` and `inaccurate` or `stale`: the fixes came and the filter rejected them. `accMax` and `ageMax` say by how much.
 - `minute` lines with a low `delivered`: Core Location sent little. Look for `diagnostics`, `stationary` and `threw` around them.
+- `stop why=stop` and then nothing: recording was turned off. That is not a gap.
 - No lines for more than 10 minutes while recording: a gap. What follows it says what it was:
   - the same `run` goes on: the process was suspended. Its first `minute` line has the long `secs`;
   - a `launch` with a new `run`: the process died, and that is when iOS or the person started it again;

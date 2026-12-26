@@ -20,6 +20,7 @@ actor RecorderJournal {
 
     private enum Command: Sendable {
         case write(Event, Date)
+        case prune(Date)
         case clear(CheckedContinuation<Void, Never>)
         case settle(CheckedContinuation<Void, Never>)
     }
@@ -57,6 +58,12 @@ actor RecorderJournal {
         commands.yield(.write(event, date))
     }
 
+    /// Deletes the days too old at `date` and writes nothing: for a journal
+    /// nobody is adding to, whose lines would otherwise never age out.
+    nonisolated func prune(at date: Date) {
+        commands.yield(.prune(date))
+    }
+
     /// Deletes the folder. Runs in the lines' own queue, joined before this
     /// first suspends: a line handed over earlier goes with the folder, one
     /// handed over later starts a new one.
@@ -78,6 +85,10 @@ actor RecorderJournal {
                 closeFile()
                 sizes = nil
             }
+        case .prune(let date):
+            closeFile()
+            sizes = nil
+            try? deleteOldDays(at: date)
         case .clear(let done):
             closeFile()
             sizes = nil
@@ -113,8 +124,7 @@ actor RecorderJournal {
         closeFile()
         try makeFolder()
         var sizes = try self.sizes ?? listSizes()
-        let oldestKept = Self.day(of: date.addingTimeInterval(-Double(Self.keptDays - 1) * 86_400))
-        for old in sizes.keys where old < oldestKept {
+        for old in Self.oldDays(in: sizes, at: date) {
             try FileManager.default.removeItem(at: url(for: old))
             sizes[old] = nil
         }
@@ -149,6 +159,20 @@ actor RecorderJournal {
     }
 
     // MARK: Retention
+
+    private static func oldDays(in sizes: [String: Int], at date: Date) -> [String] {
+        let oldestKept = day(of: date.addingTimeInterval(-Double(keptDays - 1) * 86_400))
+        return sizes.keys.filter { $0 < oldestKept }
+    }
+
+    /// The folder goes with its last day; without a folder this throws and
+    /// makes none.
+    private func deleteOldDays(at date: Date) throws {
+        let sizes = try listSizes()
+        let old = Self.oldDays(in: sizes, at: date)
+        for day in old { try FileManager.default.removeItem(at: url(for: day)) }
+        if old.count == sizes.count { try FileManager.default.removeItem(at: folder) }
+    }
 
     /// Deletes the oldest days until `count` more bytes fit; with only today
     /// left, today keeps its newest half, so a storm of events never silences
@@ -215,22 +239,23 @@ nonisolated extension RecorderJournal {
 
     struct Launch: Sendable, Equatable {
         var isBackground: Bool
-        var isEnabled: Bool
         var build: Int
         var osMajor: Int
         var osMinor: Int
     }
 
-    /// An error as telemetry may see it: its type and machine code, from the
-    /// same sanitising (eng E9a), never its message. Made only from an error,
-    /// so it cannot carry any other text.
+    /// An error's type and machine code, from telemetry's own sanitising (eng
+    /// E9a), never its message. Where telemetry has no code (Core Location,
+    /// SwiftData) it is the `NSError` one, a bare integer; telemetry's reports
+    /// stay without it. Made only from an error, so it cannot carry any other
+    /// text.
     struct ErrorName: Sendable, Equatable {
         let type: String
-        let code: String?
+        let code: String
 
         init(_ error: any Error) {
             type = Telemetry.typeName(of: error)
-            code = Telemetry.code(of: error)
+            code = Telemetry.code(of: error) ?? String((error as NSError).code)
         }
     }
 
@@ -262,7 +287,8 @@ nonisolated private extension RecorderJournal.Event {
     var text: String {
         switch self {
         case .launch(let launch):
-            "launch bg=\(launch.isBackground.digit) enabled=\(launch.isEnabled.digit) build=\(launch.build)"
+            // Written only with the recording intent on.
+            "launch bg=\(launch.isBackground.digit) enabled=1 build=\(launch.build)"
                 + " os=\(launch.osMajor).\(launch.osMinor)"
         case .start(let reason): "start why=\(reason.rawValue)"
         case .stop(let reason): "stop why=\(reason.rawValue)"
@@ -282,7 +308,7 @@ nonisolated private extension RecorderJournal.Event {
 }
 
 nonisolated private extension RecorderJournal.ErrorName {
-    var text: String { "type=\(Self.token(type)) code=\(code.map(Self.token) ?? "none")" }
+    var text: String { "type=\(Self.token(type)) code=\(Self.token(code))" }
 
     /// A private type's name has spaces in it, which would split the value.
     static func token(_ text: String) -> String {

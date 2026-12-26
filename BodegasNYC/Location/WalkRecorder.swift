@@ -102,6 +102,7 @@ final class WalkRecorder {
     let waitForTick: @Sendable () async throws -> Void
     @ObservationIgnored var tally: RecorderTally
     @ObservationIgnored var tickTask: Task<Void, Never>?
+    @ObservationIgnored var unwrittenLaunch: RecorderJournal.Launch?
 
     /// - Parameters:
     ///   - access: the authorization state, read at launch, at each scene
@@ -163,13 +164,16 @@ final class WalkRecorder {
     /// is a no-op.
     func stop() {
         settleProblems {
-            isEnabled = false
+            if isRecording {
+                stopBackend(why: .stop)
+                Self.logger.info("stop")
+            } else {
+                note(.stop(.stop)) // while paused
+            }
+            isEnabled = false // after the journal's last line (#317)
             accessProblems = []
             deliveryProblem = nil
             saveFailed = false
-            guard isRecording else { return }
-            stopBackend(why: .stop)
-            Self.logger.info("stop")
         }
     }
 
