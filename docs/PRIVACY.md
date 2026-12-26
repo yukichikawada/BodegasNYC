@@ -40,6 +40,15 @@ rides are not counted; without motion activity, drives are not counted
 there. The app keeps only that answer, such as walking or driving, with each
 saved point. Motion data stays on your device.
 
+**Milestones.** The app keeps a record of milestones in the streets you
+have walked and driven, such as your first block or a share of a borough. It
+is worked out on your phone from your Streets Walked history and stays
+there; Clear History removes it. If you turn on milestone notifications,
+they are made by the app on your phone; none are sent from our server. You
+can share a picture of a milestone. It shows the medal, its name, a count
+and a date, with no map or route, and goes only to whoever you pick in the
+share sheet.
+
 **Your account.** Signing in uses Sign in with Apple. We receive a user
 identifier and the email address Apple provides, which may be Apple's private
 relay address. We do not ask for your name. Browsing bodegas works without
