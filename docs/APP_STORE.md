@@ -213,7 +213,41 @@ What else changes for 1.4.0 (#251 PR D, #252 PR C):
   (`bay-area-streets.bin`, 15,958,807 bytes, bundled), on top of Los Angeles
   County's (`la-county-streets.bin`, 14,077,306 bytes, about 14 MB).
 
-**Description** (4000 max; this one is about 1,920):
+**What's New for 1.5.0** (#280 with #307 and #318, #313, and the fixes merged
+since 1.4.0; pasted when its build is attached, `docs/RELEASE.md` step 8):
+
+> Milestones. Your Blocks now keeps a record of what you've walked and driven: your firsts, your blocks and miles, your share of each borough or area, and the freeways you've finished. A new milestone drops onto the map as a medal. Tap it to open it, or flick it down to put it away. The big ones play a celebration when you tap, and you can share one as a picture.
+>
+> Milestone notifications. Get a milestone when it happens, while you're recording with the app in the background. They're off until you tap Notify Me on a milestone.
+>
+> Messages at the bottom of the map are now flicked down and away instead of closed with an x.
+>
+> Locate Me makes room when a tall message is up. Import History shows its whole preview before you add. Share a Walk's date buttons fit long dates. Deleting your account tells you when you need to sign in again first.
+
+What else changes for 1.5.0:
+
+- **Description:** the STREETS WALKED paragraph below gains one sentence
+  ("Milestones mark your firsts and how far you've come, each with a
+  medal."). Nothing else changes.
+- **Promotional text, keywords:** unchanged.
+- **App Privacy:** unchanged. Milestones are worked out on the device from
+  the walk history; the notifications are local (no push, no token, no
+  server); the recorder journal (#317) stays on the device and is sent
+  nowhere. `PrivacyInfo.xcprivacy`, `Info.plist`, the entitlements, the Swift
+  packages and `supabase/` are byte-identical to `v1.4.0-10`.
+- **Privacy policy:** the recorder-journal sentence is already live (#320).
+  The Milestones paragraph (worked out on the phone, local notifications, a
+  picture with no map) waits on the branch `release-1-5-0-privacy-policy`
+  and is merged on release day, as 1.4.0's was (`docs/RELEASE.md`, After
+  approval).
+- **App Review notes:** a Notifications paragraph below: local only, asked
+  from Notify Me, never by itself.
+- **Screenshots:** frame 5, Your Blocks, predates the Milestones section the
+  sheet now has under its counts; the other five screens are unchanged.
+  Retaking it is the owner's call. The Header and Search Results images show
+  the map without a bottom message, so the missing x does not date them.
+
+**Description** (4000 max; this one is about 1,990):
 
 > New York runs on bodegas, and the big map apps treat them as an afterthought: a pin, a wrong closing time, a photo of the awning. My Bodegas is a map of the city's corner stores built by the people who actually use them.
 >
@@ -224,7 +258,7 @@ What else changes for 1.4.0 (#251 PR D, #252 PR C):
 > Drop a pin or use your location to add a bodega. The app checks for duplicates before it saves. Sign in with Apple to add photos, write a review, or flag a listing that closed or changed. Photos are resized on your phone before upload, so no camera or location metadata leaves it.
 >
 > STREETS WALKED
-> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. In New York City, Motion & Fitness filters out rides, so the cab home doesn't count. In Los Angeles County and the San Francisco Bay Area it's called Your Streets, and it counts the streets you drive too, freeways by route. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. Rewind takes the map back day by day, and Recap turns a month of walks into a video you can share. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
+> An optional layer that records the streets you walk, including with the app in the background, and lights them up on your own map. In New York City, Motion & Fitness filters out rides, so the cab home doesn't count. In Los Angeles County and the San Francisco Bay Area it's called Your Streets, and it counts the streets you drive too, freeways by route. Your Blocks shows what share of the city, and of each borough, you've covered. Your Walks, one tap away, is a calendar of the days you walked. Rewind takes the map back day by day, and Recap turns a month of walks into a video you can share. Milestones mark your firsts and how far you've come, each with a medal. The history stays on your phone unless you choose to share a walk. Off by default; tap the walking figure in the map's corner to start.
 >
 > MADE FOR NEW YORK
 > Search by name or address, pins that cluster when you zoom out and label themselves at block level, directions to the door, and a map that reads at night as well as it does at noon.
@@ -264,6 +298,8 @@ bodega,deli,new york,manhattan,brooklyn,queens,bronx,cat,hot food,beer,lotto,atm
 > Browsing the map works without signing in. Adding bodegas, photos, reviews and flags uses Sign in with Apple only, so no demo account is needed; your own Apple Account works.
 >
 > Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks, and in Los Angeles County and the San Francisco Bay Area the streets and freeways they drive, so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. The monthly Recap video is made on the device and handed to the system share sheet the same way; the add-only Photos key is there only so the share sheet can offer Save Video and Save Image, and the app never reads the photo library. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk, or on a simulator play a GPX route that moves along streets in New York City, Los Angeles County or the San Francisco Bay Area (a single fixed location never fills in a block; the built-in City Run and Freeway Drive are in Cupertino, which is inside the Bay Area, so only their legs at walking pace count, as walks), then reopen the app. Motion & Fitness is used only to tell walking from driving and cycling; a drive counts only when it says driving, so a simulator, which has no motion data, shows walks only.
+>
+> Notifications: optional and local only. Milestones are a record, in Your Blocks, of what the user has walked and driven, and the app can notify the user when one is reached while it records in the background. The system prompt appears only after the user taps Notify Me on a milestone's screen (or, if they passed that row by, Milestone Notifications under Settings, the gear); the app never asks by itself. Nothing is sent from a server: there is no push and no remote-notification entitlement.
 >
 > User-generated content: every bodega, review and photo has a "Flag an Issue" action. Three flags hide the item automatically, and the owner reviews flags. The privacy policy (linked in the app's Settings menu, the gear, and in the listing) carries the contact email. Account deletion is in the app: Settings (the gear) → Your Account → Delete Account. It removes the account, its data and the Sign in with Apple grant.
 >

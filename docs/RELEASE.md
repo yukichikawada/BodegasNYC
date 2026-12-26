@@ -311,7 +311,12 @@ promise):
   when submitting.
 - Note anything the reviewer asked for in this file so the next release
   does not re-learn it.
-- **1.4.0 only: publish the privacy policy for driving (#251, #252).** The policy
+- **1.5.0 only: publish the privacy policy's Milestones paragraph (#280).**
+  It waits on the branch `release-1-5-0-privacy-policy`. On the day 1.5.0
+  goes live, open a PR from it (rebase on `main` first if `docs/PRIVACY.md`
+  changed since), set "Last updated" to that day, merge, and check the live
+  page names Milestones, their notifications and the shared picture.
+- **1.4.0 only (done 2026-12-21, PR #285): publish the privacy policy for driving (#251, #252).** The policy
   on `main` describes 1.3.0; the 1.4.0 text waits on the branch
   `release-1-4-0-privacy-policy` (owner decision 2026-12-06). On the day
   1.4.0 goes live, open a PR from that branch (rebase it on `main` first if
