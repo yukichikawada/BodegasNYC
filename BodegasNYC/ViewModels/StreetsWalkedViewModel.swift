@@ -249,10 +249,9 @@ final class StreetsWalkedViewModel {
     }
 
     /// Clear History (PRD §5.1, eng R9): empties the milestones (#280 D3),
-    /// deletes every fix up to `tapTime` (the confirm tap), makes passes in
-    /// flight drop their work (never waiting on one), then clears the block
-    /// cache after them: zero walked, real totals (#113). Fixes after the
-    /// tap survive.
+    /// deletes every fix up to `tapTime` (the confirm tap; later ones stay),
+    /// makes passes in flight drop their work (never waiting on one), then
+    /// clears the block cache after them: zero walked, real totals (#113).
     func clearHistory(at tapTime: Date = Date()) async throws {
         isClearingHistory = true // Export waits (#180 design D7)
         defer { isClearingHistory = false }
@@ -261,6 +260,7 @@ final class StreetsWalkedViewModel {
             try modelContext.save()
         }
         matcher.invalidate()
+        await recorder.clearJournal() // the technical log (#317)
         let outcome = await matcher.clearCache()
         for id in regionCounts.keys { regionCounts[id]?.clearWalked() } // every region (#249)
         walkedRunsVersion += 1

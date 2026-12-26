@@ -137,7 +137,7 @@ final class Telemetry {
 
     /// The Swift type, module-qualified. A `URLError` arrives bridged as an
     /// `NSError`, so it is named explicitly.
-    static func typeName(of error: any Error) -> String {
+    nonisolated static func typeName(of error: any Error) -> String {
         if error is URLError { return String(reflecting: URLError.self) }
         return String(reflecting: type(of: error))
     }
@@ -185,7 +185,7 @@ final class Telemetry {
     /// (or, for its transport failure or a refused session refresh, the kept
     /// error's code, #276 and #287).
     /// Never a message, for any error type.
-    static func code(of error: any Error) -> String? {
+    nonisolated static func code(of error: any Error) -> String? {
         switch error {
         case let error as PostgrestError: error.code
         case let error as AuthError: error.errorCode.rawValue

@@ -103,12 +103,18 @@ extension MilestoneEngine {
         #if DEBUG
         if let kept = UITestFixtures.milestoneLedgerURL { return kept }
         #endif
-        let folder = if let store = container.configurations.first, !store.isStoredInMemoryOnly {
-            store.url.deletingLastPathComponent()
-        } else {
-            URL.temporaryDirectory.appending(path: "milestones-\(UUID().uuidString)", directoryHint: .isDirectory)
-        }
+        let folder = container.storeFolder
+            ?? URL.temporaryDirectory.appending(path: "milestones-\(UUID().uuidString)", directoryHint: .isDirectory)
         return folder.appending(path: "milestones.json")
+    }
+}
+
+nonisolated extension ModelContainer {
+    /// The folder the store's file is in, for the files kept beside it (the
+    /// milestones, the recorder's journal); `nil` for a store in memory.
+    var storeFolder: URL? {
+        guard let store = configurations.first, !store.isStoredInMemoryOnly else { return nil }
+        return store.url.deletingLastPathComponent()
     }
 }
 

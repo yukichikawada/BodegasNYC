@@ -86,7 +86,7 @@ final class WalkRecorder {
     private let userDefaults: UserDefaults
     private let access: @MainActor () -> LocationAccess
     private let backend: any WalkLocationBackend
-    private let now: () -> Date
+    let now: () -> Date
     private let saveContext: @MainActor (ModelContext) throws -> Void
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     /// Bumped on every start and stop, so a loop that outlives its run
@@ -95,19 +95,30 @@ final class WalkRecorder {
     @ObservationIgnored private var lastSaved: CLLocation?
     @ObservationIgnored private var lastStationary: Bool?
     @ObservationIgnored private var lastDiagnostics: Set<WalkUpdate.Diagnostic> = []
+    /// The on-device technical log (#317, `WalkRecorder+Journal.swift`),
+    /// `nil` over a store in memory; its counts since the last line, and the
+    /// task that writes them each minute while recording.
+    let journal: RecorderJournal?
+    let waitForTick: @Sendable () async throws -> Void
+    @ObservationIgnored var tally: RecorderTally
+    @ObservationIgnored var tickTask: Task<Void, Never>?
 
     /// - Parameters:
     ///   - access: the authorization state, read at launch, at each scene
     ///     activation and on each authorization change.
     ///   - saveContext: saves after each insert; a seam for the save-failure
     ///     tests.
+    ///   - waitForTick: returns when the journal's next minute is over; a
+    ///     seam for its tests.
     init(
         modelContainer: ModelContainer,
         userDefaults: UserDefaults = .standard,
         access: @escaping @MainActor () -> LocationAccess,
         backend: any WalkLocationBackend = LiveWalkLocationBackend(),
         now: @escaping () -> Date = Date.init,
-        saveContext: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() }
+        saveContext: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() },
+        journal: RecorderJournal? = nil,
+        waitForTick: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(60)) }
     ) {
         // Inserts and Clear History share the main context, as before (eng R3).
         self.modelContainer = modelContainer
@@ -117,6 +128,9 @@ final class WalkRecorder {
         self.backend = backend
         self.now = now
         self.saveContext = saveContext
+        self.journal = journal
+        self.waitForTick = waitForTick
+        tally = RecorderTally(since: now())
         isEnabled = userDefaults.bool(forKey: Self.trackingEnabledDefaultsKey)
     }
 
@@ -131,7 +145,7 @@ final class WalkRecorder {
             isEnabled = true
             accessProblems = current.problems
             guard !isRecording else { return }
-            startBackend()
+            startBackend(why: .start)
             Self.logger.info("start")
         }
     }
@@ -142,7 +156,7 @@ final class WalkRecorder {
     /// starts at once.
     func enable() {
         settleProblems { isEnabled = true }
-        resync()
+        resync(why: .start)
     }
 
     /// Stops recording, clears the intent and every problem. A second call
@@ -154,7 +168,7 @@ final class WalkRecorder {
             deliveryProblem = nil
             saveFailed = false
             guard isRecording else { return }
-            stopBackend()
+            stopBackend(why: .stop)
             Self.logger.info("stop")
         }
     }
@@ -168,7 +182,7 @@ final class WalkRecorder {
         settleProblems {
             accessProblems = current.problems
             guard current.isAlways else { return }
-            startBackend()
+            startBackend(why: .launch)
             Self.logger.info("resumed at launch (background: \(isBackgroundLaunch, privacy: .public))")
         }
     }
@@ -177,28 +191,29 @@ final class WalkRecorder {
     /// sessions are given up but the intent kept, and the problem says why;
     /// with Always, recording starts if it was paused or skipped, and a dead
     /// loop or one stalled on `insufficientlyInUse` is rebuilt here in the
-    /// foreground, where a new session can activate.
-    func resync() {
+    /// foreground, where a new session can activate. `why` is the journal's
+    /// word for a start from here.
+    func resync(why: RecorderJournal.StartReason = .activation) {
         guard isEnabled else { return }
         let current = access()
         settleProblems {
             accessProblems = classify(current)
             guard current.isAlways else {
                 if isRecording {
-                    stopBackend()
+                    stopBackend(why: .notAlways)
                     Self.logger.info("paused: not Always (status \(current.status.rawValue, privacy: .public))")
                 }
                 return
             }
             guard isRecording else {
-                startBackend()
+                startBackend(why: why)
                 Self.logger.info("resumed on activation")
                 return
             }
             if !isLoopAlive || lastDiagnostics.contains(.insufficientlyInUse) {
                 Self.logger.info("rebuilding sessions (loop alive: \(self.isLoopAlive, privacy: .public))")
-                stopBackend()
-                startBackend()
+                stopBackend(why: .rebuild)
+                startBackend(why: .rebuild)
             }
         }
     }
@@ -226,12 +241,13 @@ final class WalkRecorder {
         let after = topProblem
         guard before != after else { return }
         Self.logger.info("problem \(after.map { "\($0)" } ?? "none", privacy: .public)")
+        note(.problem(after))
         onTopProblemChanged?(before, after)
     }
 
     // MARK: Loop
 
-    private func startBackend() {
+    private func startBackend(why: RecorderJournal.StartReason) {
         loopGeneration += 1
         let generation = loopGeneration
         let stream = backend.start()
@@ -239,6 +255,8 @@ final class WalkRecorder {
         isLoopAlive = true
         lastDiagnostics = []
         deliveryProblem = nil
+        note(.start(why))
+        startTicking()
         loopTask = Task { [weak self] in
             for await update in stream {
                 guard let self, self.loopGeneration == generation else { return }
@@ -248,10 +266,14 @@ final class WalkRecorder {
         }
     }
 
-    private func stopBackend() {
+    private func stopBackend(why: RecorderJournal.StopReason) {
         loopGeneration += 1
         loopTask?.cancel()
         loopTask = nil
+        tickTask?.cancel()
+        tickTask = nil
+        flushTally()
+        note(.stop(why))
         backend.stop()
         isRecording = false
         isLoopAlive = false
@@ -263,18 +285,28 @@ final class WalkRecorder {
         guard generation == loopGeneration else { return }
         isLoopAlive = false
         Self.logger.error("update stream ended while recording")
+        note(.streamEnded)
     }
 
     private func handle(_ update: WalkUpdate) {
+        // The stream's error, not a delivery: its other fields say nothing
+        // (#317 eng O4).
+        if let error = update.thrownError {
+            note(.threw(error))
+            return
+        }
+        let receivedAt = now()
         handledUpdateCount += 1
         if update.isStationary != lastStationary {
             lastStationary = update.isStationary
             Self.logger.info("stationary \(update.isStationary, privacy: .public)")
+            note(.stationary(update.isStationary))
         }
         if update.diagnostics != lastDiagnostics {
             lastDiagnostics = update.diagnostics
             let names = update.diagnostics.map(\.rawValue).sorted().joined(separator: ",")
             Self.logger.info("diagnostics [\(names, privacy: .public)]")
+            note(.diagnostics(update.diagnostics))
         }
         settleProblems {
             if let problem = update.problem {
@@ -282,7 +314,8 @@ final class WalkRecorder {
             } else if update.location != nil, deliveryProblem != nil {
                 deliveryProblem = nil
             }
-            if let location = update.location { record(location) }
+            let outcome = update.location.map { record($0, now: receivedAt) }
+            tally.count(update.location, outcome: outcome, now: receivedAt)
         }
     }
 
@@ -291,10 +324,11 @@ final class WalkRecorder {
     /// Its own speed, negative when the phone gave none.
     var lastSavedSpeed: CLLocationSpeed? { lastSaved?.speed }
 
-    private func record(_ location: CLLocation) {
-        guard Self.isTrustworthy(location, now: now()),
-              Self.keepsFix(distanceFromLastSaved: lastSaved.map { location.distance(from: $0) }, speed: location.speed)
-        else { return }
+    private func record(_ location: CLLocation, now: Date) -> RecorderTally.Outcome {
+        let distance = lastSaved.map { location.distance(from: $0) }
+        if let rejection = Self.rejection(of: location, now: now, distanceFromLastSaved: distance) {
+            return .rejected(rejection)
+        }
         modelContext.insert(
             WalkedPoint(
                 latitude: location.coordinate.latitude,
@@ -309,13 +343,15 @@ final class WalkRecorder {
         } catch {
             Self.logger.error("save failed: \(error.localizedDescription, privacy: .public)")
             onSaveError?(error)
+            note(.saveFailed(RecorderJournal.ErrorName(error)))
             if !saveFailed { saveFailed = true }
-            return
+            return .unsaved
         }
         if saveFailed { saveFailed = false }
         lastSaved = location
         onPointsSaved?()
         onPointsSavedForBackgroundPass?()
+        return .kept
     }
 }
 
@@ -325,8 +361,20 @@ extension WalkRecorder {
     /// Accurate to 50 m and at most 30 s old (moved unchanged from the view
     /// model's `recordLocations`).
     nonisolated static func isTrustworthy(_ location: CLLocation, now: Date) -> Bool {
+        isAccurate(location) && abs(location.timestamp.timeIntervalSince(now)) <= 30
+    }
+
+    private nonisolated static func isAccurate(_ location: CLLocation) -> Bool {
         location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 50
-            && abs(location.timestamp.timeIntervalSince(now)) <= 30
+    }
+
+    /// Why a delivered fix is not saved (#317), `nil` for one that is: the
+    /// two rules, `isTrustworthy` first.
+    nonisolated static func rejection(
+        of location: CLLocation, now: Date, distanceFromLastSaved: CLLocationDistance?
+    ) -> FixRejection? {
+        guard isTrustworthy(location, now: now) else { return isAccurate(location) ? .stale : .inaccurate }
+        return keepsFix(distanceFromLastSaved: distanceFromLastSaved, speed: location.speed) ? nil : .close
     }
 
     /// Keeps a fix at least 15 m from the last saved one, or 45 m when the

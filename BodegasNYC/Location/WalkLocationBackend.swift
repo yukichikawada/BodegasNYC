@@ -21,6 +21,9 @@ nonisolated struct WalkUpdate: Sendable, Equatable {
     /// comes from a delivery).
     var problem: RecorderProblem?
     var diagnostics: Set<Diagnostic>
+    /// Set when this is not a delivery but the stream's error (#317 eng E4),
+    /// the last thing it sends; every other field is then empty.
+    private(set) var thrownError: RecorderJournal.ErrorName?
 
     init(
         location: CLLocation?,
@@ -32,6 +35,11 @@ nonisolated struct WalkUpdate: Sendable, Equatable {
         self.isStationary = isStationary
         self.problem = problem
         self.diagnostics = diagnostics
+    }
+
+    init(threw error: any Error) {
+        self.init(location: nil)
+        thrownError = RecorderJournal.ErrorName(error)
     }
 
     /// Maps a live update to one problem (#123 design DS3): restricted,
@@ -164,6 +172,7 @@ final class LiveWalkLocationBackend: WalkLocationBackend {
             }
         } catch {
             WalkRecorder.logger.error("live updates threw: \(error.localizedDescription, privacy: .public)")
+            continuation.yield(WalkUpdate(threw: error))
         }
     }
 }
