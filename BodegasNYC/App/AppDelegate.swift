@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         notificationCenter: any MilestoneNotificationCenter = LiveMilestoneNotificationCenter(),
         userDefaults: UserDefaults = .standard,
         isInBackground: @escaping () -> Bool = { UIApplication.shared.applicationState == .background },
+        appNotifications: NotificationCenter = .default,
         isBackgroundLaunch: Bool
     ) {
         // Walked blocks and the match state (#108) live beside the raw fixes,
@@ -84,9 +85,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             modelContainer: container,
             userDefaults: userDefaults,
             access: access ?? { accessReader.access },
-            backend: backend
+            backend: backend,
+            journal: RecorderJournal.live(besideStoreOf: container, userDefaults: userDefaults)
         )
         walkRecorder = recorder
+        startJournal(of: recorder, appNotifications: appNotifications)
         let telemetry = telemetry
         let milestones = MilestoneEngine.live(besideStoreOf: container, telemetry: telemetry)
         #if DEBUG

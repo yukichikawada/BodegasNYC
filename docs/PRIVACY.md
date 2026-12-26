@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # My Bodegas Privacy Policy
 
-_Last updated: December 21, 2026_
+_Last updated: December 25, 2026_
 
 My Bodegas is a free iOS app for finding and sharing bodegas in New York
 City. It is made by one person, has no ads, and does not sell personal data.
@@ -26,9 +26,11 @@ highlights the streets and freeways you drive. Each saved point is a
 position and a time, about every 15 meters, or every 45 meters when you are
 moving faster than about 16 miles per hour. This history is kept on your
 device and is never uploaded to us. Nothing leaves your phone unless you
-share a walk or export your history yourself. Turning the feature off stops
-recording; deleting the app deletes the history. The feature is off by
-default.
+share a walk or export your history yourself. The app also keeps a short
+technical log of how recording is working (times and counts, never
+positions) for up to 14 days; it stays on your device and is removed when
+you clear your history. Turning the feature off stops recording; deleting
+the app deletes the history. The feature is off by default.
 
 **Motion (optional).** With your permission the app uses motion activity to
 tell walking from driving and cycling. In New York City, cab and subway
