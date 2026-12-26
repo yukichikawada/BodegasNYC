@@ -20,7 +20,9 @@ The query (exactly what is fetched, page by page):
 
 The dataset stamp is the view's `rowsUpdatedAt`
 (https://data.cityofnewyork.us/api/views/inkn-q76z.json). Changing it makes
-the app rebuild every user's walked-block cache once.
+the app rebuild every user's walked-block cache once. Run
+scripts/build-neighborhoods.py afterwards: its sidecar must carry the same
+stamp (#297).
 
 Rules (spec #108, Implementation 1):
 - A repeated `physicalid` keeps the row with the lowest `objectid`.
@@ -191,6 +193,7 @@ def main():
     for code, count in enumerate(counts, start=1):
         print(f"  {BOROUGH_NAMES[code]} ({code}): {count}")
     print(f"wrote {output} ({len(body)} bytes)")
+    print("now run scripts/build-neighborhoods.py: the neighborhood sidecar must carry this file's stamp")
 
 
 if __name__ == "__main__":

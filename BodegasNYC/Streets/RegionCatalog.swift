@@ -96,6 +96,9 @@ nonisolated struct Region: Sendable, Hashable, Identifiable {
     let distanceStyle: DistanceStyle
     /// The bundled street file's resource name (extension `bin`).
     let streetFile: String
+    /// The bundled neighborhood sidecar's resource name (extension `bin`,
+    /// `Neighborhoods`), or `nil` for a region without one (#297).
+    var neighborhoodFile: String?
     /// In display order (Your Blocks' rows).
     let areas: [Area]
     /// Whose words the region's screens use (#251 design DS2).
@@ -208,6 +211,7 @@ nonisolated extension Region {
         span: 0.2,
         distanceStyle: .blocks,
         streetFile: "nyc-streets",
+        neighborhoodFile: "nyc-neighborhoods",
         // Today's display order (#249 A3), not code order.
         areas: [.manhattan, .brooklyn, .queens, .bronx, .statenIsland]
     )
