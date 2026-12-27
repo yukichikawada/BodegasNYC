@@ -14,6 +14,8 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     let kind: Kind
     /// What a tap or a flick marks seen.
     let ids: Set<String>
+    /// What a tap opens (#307).
+    let opens: Destination
 
     /// `nil` when the ledger has nothing left to say. The reveal comes
     /// first: it is what introduces the feature, and the new ones wait for a
@@ -24,11 +26,13 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
         if ids == nil, snapshot.reveal == .pending, !revealed.isEmpty {
             kind = .reveal(revealed.count)
             self.ids = []
+            opens = .list(row: nil)
             return
         }
         let unseen = snapshot.earned.filter { !$0.entry.seen && ids?.contains($0.id) != false }
         guard let first = unseen.first else { return nil }
         self.ids = Set(unseen.map(\.id))
+        opens = Self.destination(for: unseen)
         kind = unseen.count > 1
             ? .several(unseen.count)
             : .one(first, detail: snapshot.detail(of: first.milestone))
@@ -52,23 +56,25 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
         if case .one(_, let detail) = kind { detail } else { nil }
     }
 
-    /// What a tap opens (#307): the milestone screen for one big milestone;
-    /// the Milestones list otherwise, at a small one's row, but a small one of
-    /// a neighborhood leads to that neighborhood (#297 DS9), which has no row
-    /// in the list.
+    /// Where a milestone leads: one big one to its screen; the rest to the
+    /// Milestones list, a small one at its row. Neighborhoods have no row in
+    /// the list (#297 DS9): a small one leads to its neighborhood, and
+    /// several that are all theirs to the Neighborhoods screen.
     nonisolated enum Destination: Hashable, Sendable {
         case screen(EarnedMilestone)
         case list(row: String?)
         case neighborhood(region: Int, code: String)
+        case neighborhoods(region: Int)
     }
 
-    var opens: Destination {
-        if case .one(let earned, _) = kind { Self.destination(for: [earned]) } else { .list(row: nil) }
-    }
-
-    /// The same for a notification's milestones (#280 PR 4).
+    /// For the medal's milestones or a notification's (#280 PR 4).
     static func destination(for milestones: [EarnedMilestone]) -> Destination {
-        guard milestones.count == 1, let earned = milestones.first else { return .list(row: nil) }
+        guard milestones.count == 1, let earned = milestones.first else {
+            let regions = Set(milestones.map(\.milestone.subject.regionID))
+            guard milestones.allSatisfy({ $0.milestone.family == .neighborhood }), regions.count == 1,
+                  case .some(.some(let region)) = regions.first else { return .list(row: nil) }
+            return .neighborhoods(region: region)
+        }
         if earned.milestone.size == .big { return .screen(earned) }
         if case .neighborhood(let region, let code) = earned.milestone.subject {
             return .neighborhood(region: region, code: code)

@@ -322,6 +322,25 @@ func scrollSheet(_ app: XCUIApplication, to element: XCUIElement) -> Bool {
     return element.exists && element.isHittable
 }
 
+/// Drags the sheet's list 200pt or so at a time, without a fling, until
+/// the middle of `element` is clear of the bar and can be tapped:
+/// `scrollSheet` can carry a row from below the screen to under the bar in one
+/// swipe, and a row under the glass bar still counts as hittable. `towardsTop`
+/// goes back up the list.
+@MainActor
+func creepSheet(_ app: XCUIApplication, to element: XCUIElement, towardsTop: Bool = false) -> Bool {
+    let (low, high) = (CGVector(dx: 0.5, dy: 0.8), CGVector(dx: 0.5, dy: 0.55))
+    let clear = app.frame.height * 0.2 ... app.frame.height * 0.92
+    func isReady() -> Bool { element.exists && element.isHittable && clear.contains(element.frame.midY) }
+    for _ in 0 ..< 24 {
+        if isReady() { return true }
+        let start = app.coordinate(withNormalizedOffset: towardsTop ? high : low)
+        let end = app.coordinate(withNormalizedOffset: towardsTop ? low : high)
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
+    }
+    return isReady()
+}
+
 /// Whether the sheet's list shows `first` above `then`, whatever is on screen:
 /// from the top of the list it scrolls down step by step, noting the step at
 /// which each row is first seen, and on the step where both are seen it

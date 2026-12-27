@@ -52,6 +52,7 @@ extension MilestoneMapMedal {
             case .screen: .rowHint
             case .list: .listHint
             case .neighborhood: .neighborhoodHint
+            case .neighborhoods: .neighborhoodsHint
             }
         }
     }

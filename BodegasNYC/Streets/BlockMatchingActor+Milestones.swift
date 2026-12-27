@@ -15,6 +15,9 @@ nonisolated struct MilestoneEngine: Sendable {
     /// has none or its sidecar is refused, and there are no neighborhoods.
     /// Their blocks are counted only on the grid the sidecar was made with.
     var neighborhoods: @Sendable (Region, StreetGrid) -> Neighborhoods? = { region, _ in region.neighborhoods }
+    /// Off for UI tests that have none: whether a sidecar is refused is known
+    /// only once a count is in, and until then the row reads "—".
+    var listsNeighborhoods = true
     /// Whether each direction of a freeway has a milestone of its own. Off in
     /// v1 (#280 D5): turning it on adds ids and changes none.
     var hasDirectionMilestones = false
@@ -28,6 +31,8 @@ nonisolated struct MilestoneCache {
         let freeways: [FreewayStretch]
         let neighborhoods: NeighborhoodBlocks?
         var measures = MilestoneMeasures()
+        /// What the badges draw, made when a screen first asks (#297 PR 2).
+        var streets: NeighborhoodStreets?
         /// The summary `measures` came from (`WalkedSummary.runsVersion`).
         var runsVersion: Int?
         /// The store's rebuilds and backfills when its days were last

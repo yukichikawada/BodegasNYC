@@ -7,8 +7,9 @@ import SwiftUI
 /// a line with a date stacks when it does not fit and at the accessibility sizes.
 struct MilestoneRowView: View {
     let row: MilestoneRow
-    /// "yourBlocks.milestone" or "milestones.row".
-    let identifierPrefix: String
+    /// "yourBlocks.milestone" or "milestones.row"; `nil` in a link that has
+    /// the identifier itself, since it would be on two elements.
+    let identifierPrefix: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -27,7 +28,7 @@ struct MilestoneRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
-        .accessibilityIdentifier("\(identifierPrefix).\(row.id)")
+        .modifier(RowIdentifier(identifier: identifierPrefix.map { "\($0).\(row.id)" }))
     }
 
     /// `leading` with `trailing` at the row's end, or under it.
@@ -71,6 +72,14 @@ struct MilestoneRowView: View {
             .font(.subheadline)
             .monospacedDigit()
             .foregroundStyle(Color.textMuted)
+    }
+}
+
+private struct RowIdentifier: ViewModifier {
+    let identifier: String?
+
+    func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
     }
 }
 

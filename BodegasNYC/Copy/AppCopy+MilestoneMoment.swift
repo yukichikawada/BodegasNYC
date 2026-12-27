@@ -19,8 +19,12 @@ nonisolated extension AppCopy {
         case rowHint
         /// What the map's medal does for the others (#307).
         case listHint
-        /// What a neighborhood's small medal does (#297 DS9).
+        /// What a neighborhood's small medal, its row in Your Blocks and its
+        /// badge do (#297 DS9).
         case neighborhoodHint
+        /// What the map's medal does for several, all neighborhoods' (#297
+        /// DS9 as amended).
+        case neighborhoodsHint
 
         var copy: CopyString {
             switch self {
@@ -36,6 +40,7 @@ nonisolated extension AppCopy {
             case .rowHint: CopyString(kind: .body, text: "Opens the medal.")
             case .listHint: CopyString(kind: .body, text: "Opens Milestones.")
             case .neighborhoodHint: CopyString(kind: .body, text: "Shows the neighborhood.")
+            case .neighborhoodsHint: CopyString(kind: .body, text: "Opens Neighborhoods.")
             }
         }
     }

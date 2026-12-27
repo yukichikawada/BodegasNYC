@@ -64,12 +64,12 @@ final class NeighborhoodMilestoneUITests: XCTestCase {
 
     /// protects=DS5: its row in Your Blocks has its sentence, two of four tiers and the number now, and the full list
     /// has no row for it; fails_when=the row is missing or has a borough's tiers, or See All lists it; no_claim=what
-    /// a tap on the row opens (PR 2).
+    /// a tap on the row opens (`NeighborhoodsUITests`).
     @MainActor
     private func itsRowIsInYourBlocksOnly(_ app: XCUIApplication) {
         app.buttons["map.streetsWalked"].tapAtRest()
         let row = app.descendants(matching: .any)["yourBlocks.milestone.1.MN0202"]
-        XCTAssertTrue(scrollSheet(app, to: row), "no row in Your Blocks")
+        XCTAssertTrue(creepSheet(app, to: row), "no row in Your Blocks")
         XCTAssertTrue(
             row.label.hasPrefix("Walked half of Greenwich Village, 2 of 4 tiers, ")
                 && row.label.contains("percent now, 75 percent next"),

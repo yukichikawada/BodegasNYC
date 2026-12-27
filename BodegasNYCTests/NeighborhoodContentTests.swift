@@ -220,9 +220,10 @@ struct NeighborhoodContentTests {
 
     // MARK: Where they lead
 
-    /// protects=DS9: a big tier alone opens its medal, a small one alone its neighborhood, from the map's medal and a
-    /// notification alike, and several open the list; fails_when=a small one opens the list, where it has no row;
-    /// no_claim=the neighborhood's screen, which PR 2 adds.
+    /// protects=DS9 as amended: a big tier alone opens its medal, a small one alone its neighborhood, several that are
+    /// all neighborhoods' the Neighborhoods screen, and several with another family among them the list, from the map's
+    /// medal and a notification alike, each with the hint that says so; fails_when=neighborhoods lead to the list, where
+    /// they have no row, or a mixed fan leaves it; no_claim=that the screens open (`NeighborhoodsUITests`).
     @Test func whatATapOpens() throws {
         for (tier, big) in [("25", false), ("50", true), ("75", false), ("finished", true)] {
             let earned = N.earned(N.id(tier))
@@ -235,7 +236,16 @@ struct NeighborhoodContentTests {
             #expect(face.medals.first?.metal == .walked(.newYork))
         }
         let two = [N.earned(N.id("50")), N.earned(N.id("25", N.westVillage))]
-        #expect(MilestoneOffer(try Self.snapshot(120, earned: two))?.opens == .list(row: nil))
+        let fans: [([EarnedMilestone], MilestoneOffer.Destination, AppCopy.MilestoneMoment)] = [
+            (two, .neighborhoods(region: 1), .neighborhoodsHint),
+            (two + [N.earned("coverage.1.1.1")], .list(row: nil), .listHint)
+        ]
+        for (earned, expected, hint) in fans {
+            let snapshot = try Self.snapshot(120, earned: earned)
+            let offer = try #require(MilestoneOffer(snapshot))
+            #expect(offer.opens == expected && MilestoneOffer.destination(for: earned) == expected)
+            #expect(MilestoneMapMedal.Face(offer, in: snapshot, lastActive: .newYorkCity)?.hint == hint)
+        }
     }
 
     /// protects=DS10: the one-time card counts what the list it opens holds, so no neighborhood, and there is none
