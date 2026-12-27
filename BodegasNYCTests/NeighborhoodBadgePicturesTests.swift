@@ -89,12 +89,51 @@ struct NeighborhoodBadgePicturesTests {
         }
     }
 
+    /// For the owner to compare, on the dark card: A, the white shape DS2 first had; B, the shape as the card's ground,
+    /// which is what ships; C, light mode's circle with the white shape. Only here: the app has B alone.
+    ///
+    /// protects=that the picture shows three different faces; fails_when=one comes up without its walked colour;
+    /// no_claim=which is best.
+    @Test func theDarkFinishedVariants() async throws {
+        let city = try Self.city(finished: true)
+        let outlines = NeighborhoodOutlines(city.all)
+        let light = Color(UIColor(resource: .walked).resolvedColor(with: colorTraits(.light, .normal)))
+        let ground = Color(.secondarySystemGroupedBackground)
+        let faces = [("A", Color.walked, Color.white), ("B", .walked, ground), ("C", light, .white)]
+        let look = Look(name: "variants", isDark: true, size: CGSize(width: 1_020, height: 760))
+        let image = try await Self.picture(look) {
+            HStack(spacing: 24) {
+                ForEach(faces, id: \.0) { name, color, inside in
+                    VStack(spacing: 20) {
+                        Text(name).font(.title2.bold())
+                        ForEach([Self.annadale, "MN0801", "MN0601"], id: \.self) { code in
+                            HStack(spacing: 16) {
+                                ForEach([NeighborhoodBadgeView.gridSide, 200], id: \.self) { side in
+                                    NeighborhoodFinishedFace(
+                                        code: code, outline: outlines[badge: code] ?? NeighborhoodBadgeOutline([]),
+                                        streets: city.streets, side: side, color: color, inside: inside
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ground)
+        }
+        try Self.record(image, "finished-dark-variants")
+        #expect(try Self.cyan(image) > 0.1)
+    }
+
     private static func picture(_ look: Look, @ViewBuilder _ content: () -> some View) async throws -> UIImage {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: look.size)
         window.overrideUserInterfaceStyle = look.isDark ? .dark : .light
         window.traitOverrides.accessibilityContrast = look.isHighContrast ? .high : .normal
+        // As in the sheet the screens are in.
+        window.traitOverrides.userInterfaceLevel = .elevated
         window.traitOverrides.preferredContentSizeCategory = look.type
         window.rootViewController = UIHostingController(rootView: content())
         window.isHidden = false

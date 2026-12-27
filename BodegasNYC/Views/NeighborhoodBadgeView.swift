@@ -3,18 +3,21 @@ import SwiftUI
 /// A neighborhood's badge (#297 DS1, DS2): its shape. Under way, the outline
 /// in the walked colour with the walked streets in it, over its four tiers as
 /// the trail's dots; the unwalked streets are hairlines, from 120pt up only,
-/// or a dense one would turn into a grey wash. Finished, the shape in white
-/// with its streets in the walked colour, on a circle of that colour which
-/// fills the frame, and no dots: another shape, never another tint.
+/// or a dense one would turn into a grey wash. Finished, the shape with its
+/// streets in the walked colour, on a circle of that colour which fills the
+/// frame, and no dots: another shape, never another tint.
 ///
 /// Its text is the caller's; it is hidden from VoiceOver.
 struct NeighborhoodBadgeView: View {
     let badge: NeighborhoodsContent.Badge
-    let outline: ProjectedOutline
+    let outline: NeighborhoodBadgeOutline
     let streets: NeighborhoodStreets?
     let side: CGFloat
     let color: Color
+    /// What the badge sits on.
+    let ground: Color
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
 
     static let gridSide: CGFloat = 80
     static let hairlineSide: CGFloat = 120
@@ -23,13 +26,19 @@ struct NeighborhoodBadgeView: View {
     static let outlineWidth: CGFloat = 1.8
     static let highContrastOutlineWidth: CGFloat = 2.4
     static let walkedWidth: CGFloat = 1.1
-    static let finishedWalkedWidth: CGFloat = 0.9
     static let unwalkedWidth: CGFloat = 0.5
 
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                if badge.isFinished { finished } else { underWay }
+                if badge.isFinished {
+                    NeighborhoodFinishedFace(
+                        code: badge.code, outline: outline, streets: streets, side: side, color: color,
+                        inside: NeighborhoodFinishedFace.inside(colorScheme, ground: ground)
+                    )
+                } else {
+                    underWay
+                }
             }
             .frame(width: side, height: side)
             // Kept free under a finished one, so names stand on one line.
@@ -40,35 +49,61 @@ struct NeighborhoodBadgeView: View {
     }
 
     private var growth: CGFloat { side / Self.gridSide }
-    private var size: CGSize { CGSize(width: side, height: side) }
 
     @ViewBuilder
     private var underWay: some View {
         if side >= Self.hairlineSide {
-            lines(walked: false, style: .badge, width: Self.unwalkedWidth, color: Color(.systemGray3))
+            lines(walked: false, width: Self.unwalkedWidth, color: Color(.systemGray3))
         }
-        lines(walked: true, style: .badge, width: Self.walkedWidth, color: color)
-        NeighborhoodShape(outline: outline, style: .badge)
+        lines(walked: true, width: Self.walkedWidth, color: color)
+        NeighborhoodShape(outline: outline.kept, style: .badge)
             .stroke(color, style: StrokeStyle(
                 lineWidth: (contrast == .increased ? Self.highContrastOutlineWidth : Self.outlineWidth) * growth,
                 lineJoin: .round
             ))
     }
 
-    @ViewBuilder
-    private var finished: some View {
-        Circle().fill(color)
-        let shape = NeighborhoodShape(outline: outline, style: .inCircle)
-        shape.fill(.white)
-        shape.stroke(.white, style: StrokeStyle(lineWidth: Self.outlineWidth * growth, lineJoin: .round))
-        lines(walked: true, style: .inCircle, width: Self.finishedWalkedWidth, color: color)
-    }
-
-    private func lines(walked: Bool, style: NeighborhoodFit.Style, width: CGFloat, color: Color) -> some View {
+    private func lines(walked: Bool, width: CGFloat, color: Color) -> some View {
         NeighborhoodStreetLines(
-            codes: [badge.code], outline: outline, isWalked: walked, style: style, size: size,
+            codes: [badge.code], outline: outline.kept, leftOut: outline, isWalked: walked, style: .badge,
+            size: CGSize(width: side, height: side),
             lineWidth: width * growth, color: color, streets: streets
         )
+    }
+}
+
+/// A finished badge's circle (#297 DS2, amended 2026-12-26): the shape on a
+/// circle of the walked colour, its streets in that colour too.
+struct NeighborhoodFinishedFace: View {
+    let code: String
+    let outline: NeighborhoodBadgeOutline
+    let streets: NeighborhoodStreets?
+    let side: CGFloat
+    let color: Color
+    let inside: Color
+
+    static let walkedWidth: CGFloat = 0.9
+
+    /// White, but in dark mode, where the walked colour is a pale one, the
+    /// surface the badge sits on: the shape is cut out of the circle.
+    static func inside(_ scheme: ColorScheme, ground: Color) -> Color { scheme == .dark ? ground : .white }
+
+    var body: some View {
+        let growth = side / NeighborhoodBadgeView.gridSide
+        let shape = NeighborhoodShape(outline: outline.kept, style: .inCircle)
+        ZStack {
+            Circle().fill(color)
+            shape.fill(inside)
+            shape.stroke(
+                inside, style: StrokeStyle(lineWidth: NeighborhoodBadgeView.outlineWidth * growth, lineJoin: .round)
+            )
+            NeighborhoodStreetLines(
+                codes: [code], outline: outline.kept, leftOut: outline, isWalked: true, style: .inCircle,
+                size: CGSize(width: side, height: side), lineWidth: Self.walkedWidth * growth, color: color,
+                streets: streets
+            )
+        }
+        .frame(width: side, height: side)
     }
 }
 

@@ -100,6 +100,7 @@ nonisolated struct ProjectedOutline: Sendable {
 /// with the names.
 nonisolated struct NeighborhoodOutlines: Sendable {
     private let one: [String: ProjectedOutline]
+    private let badges: [String: NeighborhoodBadgeOutline]
     private let codes: [UInt8: [String]]
     private let borough: [UInt8: ProjectedOutline]
 
@@ -107,10 +108,11 @@ nonisolated struct NeighborhoodOutlines: Sendable {
         let one = Dictionary(uniqueKeysWithValues: all.all.map { ($0.code, ProjectedOutline(rings: $0.outline)) })
         codes = Dictionary(grouping: all.all, by: \.areaCode).mapValues { $0.map(\.code) }
         borough = codes.mapValues { ProjectedOutline($0.compactMap { one[$0] }) }
+        badges = Dictionary(uniqueKeysWithValues: all.all.map { ($0.code, NeighborhoodBadgeOutline($0.outline)) })
         self.one = one
     }
 
-    subscript(code: String) -> ProjectedOutline? { one[code] }
+    subscript(badge code: String) -> NeighborhoodBadgeOutline? { badges[code] }
     subscript(borough id: UInt8) -> ProjectedOutline? { borough[id] }
 
     /// Those of borough `id` that are in `codes`, or are not.

@@ -303,10 +303,15 @@ struct NeighborhoodsScreenTests {
     @Test func shapesStayInTheirFrame() throws {
         let frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         for neighborhood in try #require(Region.newYorkCity.neighborhoods).all {
-            let done = try #require(NeighborhoodFit(ProjectedOutline(rings: neighborhood.outline), in: frame, style: .inCircle))
-            let farthest = neighborhood.outline.joined().map { done($0) }.map { hypot($0.x - 50, $0.y - 50) }.max() ?? 0
+            let badge = NeighborhoodBadgeOutline(neighborhood.outline)
+            let done = NeighborhoodShape(outline: badge.kept, style: .inCircle).path(in: frame)
+            var farthest = 0.0
+            done.forEach { element in
+                if case .move(let point) = element { farthest = max(farthest, hypot(point.x - 50, point.y - 50)) }
+                if case .line(let point) = element { farthest = max(farthest, hypot(point.x - 50, point.y - 50)) }
+            }
             #expect((20 ... 45.01).contains(farthest), "\(neighborhood.name)")
-            let box = NeighborhoodShape(rings: neighborhood.outline, style: .badge).path(in: frame).boundingRect
+            let box = NeighborhoodShape(outline: badge.kept, style: .badge).path(in: frame).boundingRect
             #expect(abs(max(box.width, box.height) - 82) < 0.1 && frame.insetBy(dx: 8.9, dy: 8.9).contains(box))
         }
         #expect(NeighborhoodDetailScreen.side(height: 400) == 120)

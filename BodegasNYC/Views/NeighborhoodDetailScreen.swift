@@ -53,8 +53,9 @@ struct NeighborhoodDetailScreen: View {
         let record = viewModel.milestoneRecord.neighborhoods
         return VStack(spacing: 8) {
             NeighborhoodBadgeView(
-                badge: content.badge, outline: record.outlines?[code] ?? ProjectedOutline([]),
-                streets: record.streets, side: Self.side(height: height), color: color
+                badge: content.badge, outline: record.outlines?[badge: code] ?? NeighborhoodBadgeOutline([]),
+                streets: record.streets, side: Self.side(height: height), color: color,
+                ground: Color(.systemGroupedBackground)
             )
             Text(content.badge.name)
                 .font(.title2.bold())

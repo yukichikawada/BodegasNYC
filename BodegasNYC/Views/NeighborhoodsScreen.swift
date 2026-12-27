@@ -216,8 +216,9 @@ private struct NeighborhoodGrid: View {
     private func cell(_ badge: NeighborhoodsContent.Badge) -> some View {
         VStack(spacing: 2) {
             NeighborhoodBadgeView(
-                badge: badge, outline: outlines?[badge.code] ?? ProjectedOutline([]), streets: streets,
-                side: NeighborhoodBadgeView.gridSide, color: color
+                badge: badge, outline: outlines?[badge: badge.code] ?? NeighborhoodBadgeOutline([]), streets: streets,
+                side: NeighborhoodBadgeView.gridSide, color: color,
+                ground: Color(.secondarySystemGroupedBackground)
             )
             .padding(.bottom, 2)
             Text(badge.name)

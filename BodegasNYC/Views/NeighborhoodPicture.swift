@@ -20,19 +20,24 @@ nonisolated enum NeighborhoodPicture {
         let scale: CGFloat
     }
 
-    /// `outline` is what the picture is fitted to.
+    /// `outline` is what the picture is fitted to; `leftOut`, the pieces of
+    /// it whose streets are not drawn.
     @concurrent
-    static func make(_ key: Key, outline: ProjectedOutline, streets: NeighborhoodStreets) async -> CGImage? {
+    static func make(
+        _ key: Key, outline: ProjectedOutline, leftOut: NeighborhoodBadgeOutline? = nil, streets: NeighborhoodStreets
+    ) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
         if let kept = cached(key) { return kept }
-        guard let image = draw(key, outline: outline, streets: streets) else { return nil }
+        guard let image = draw(key, outline: outline, leftOut: leftOut, streets: streets) else { return nil }
         cache.images.setObject(image, forKey: Name(key), cost: image.bytesPerRow * image.height)
         return image
     }
 
     static func cached(_ key: Key) -> CGImage? { cache.images.object(forKey: Name(key)) }
 
-    static func draw(_ key: Key, outline: ProjectedOutline, streets: NeighborhoodStreets) -> CGImage? {
+    static func draw(
+        _ key: Key, outline: ProjectedOutline, leftOut: NeighborhoodBadgeOutline? = nil, streets: NeighborhoodStreets
+    ) -> CGImage? {
         let frame = CGRect(origin: .zero, size: key.size)
         guard let fit = NeighborhoodFit(outline, in: frame, style: key.style),
               let context = CGContext(
@@ -49,7 +54,7 @@ nonisolated enum NeighborhoodPicture {
         context.setStrokeColor(gray: 0, alpha: 1)
         // A stroke for each block: 4 ms for the densest badge
         // (`NeighborhoodsScreenPerformanceTests`).
-        for line in streets.lines(of: key.codes, walked: key.isWalked) {
+        for line in streets.lines(of: key.codes, walked: key.isWalked) where leftOut?.leavesOut(line) != true {
             context.addLines(between: line.map { fit($0) })
             context.strokePath()
         }
@@ -81,6 +86,7 @@ nonisolated enum NeighborhoodPicture {
 struct NeighborhoodStreetLines: View {
     let codes: [String]
     let outline: ProjectedOutline
+    var leftOut: NeighborhoodBadgeOutline?
     let isWalked: Bool
     let style: NeighborhoodFit.Style
     let size: CGSize
@@ -112,7 +118,9 @@ struct NeighborhoodStreetLines: View {
         .frame(width: size.width, height: size.height)
         .task(id: key) {
             guard let key, let streets,
-                  let made = await NeighborhoodPicture.make(key, outline: outline, streets: streets),
+                  let made = await NeighborhoodPicture.make(
+                      key, outline: outline, leftOut: leftOut, streets: streets
+                  ),
                   !Task.isCancelled else { return }
             withAnimation(reduceMotion || image != nil ? nil : .easeOut(duration: Self.fade)) { image = made }
         }
