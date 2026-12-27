@@ -76,7 +76,7 @@ extension YourBlocksSheet {
         }
         .accessibilityIdentifier("yourBlocks.neighborhoods")
         .accessibilityFocused($focusedRow, equals: .neighborhoods)
-        .task(id: viewModel.neighborhoodsVersion) { await viewModel.loadNeighborhoods() }
+        .task(id: viewModel.neighborhoodsLoad) { await viewModel.loadNeighborhoods() }
     }
 }
 

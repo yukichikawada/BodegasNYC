@@ -194,8 +194,10 @@ nonisolated extension NeighborhoodsContent {
                 finished: started.count { $0.finish != nil },
                 badges: started.map(\.badge)
             )
+            // A tier no day row shows is dated when it was found, which says
+            // nothing about when anyone walked.
             let days = started.flatMap { standing in
-                standing.kept.values.map(\.entry.day)
+                standing.kept.values.map(\.entry).filter(\.isDayKnown).map(\.day)
                     + [input.latest[standing.neighborhood.code]].compactMap(\.self)
             }
             return (borough, days.max())

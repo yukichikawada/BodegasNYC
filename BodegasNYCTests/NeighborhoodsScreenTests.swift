@@ -115,6 +115,28 @@ struct NeighborhoodsScreenTests {
         #expect(sorted == sorted.prefix(3).sorted() + sorted.suffix(2).sorted())
     }
 
+    /// protects=DS4's "most recent progress": a tier whose day no one knows, dated the day it was found, is not progress,
+    /// so its borough stands by its walks alone; fails_when=the day a tier was found puts its borough first, or a borough
+    /// with nothing else is left out; no_claim=the order inside a borough, and the date a neighborhood's screen shows.
+    @Test func aTierWithNoKnownDayIsNotRecent() throws {
+        func undated(_ code: String) throws -> EarnedMilestone {
+            var entry = N.earned(N.id("25", code), 20261125).entry
+            entry.isDayKnown = false
+            return EarnedMilestone(milestone: try #require(MilestoneCatalog.milestone(id: entry.id)), entry: entry)
+        }
+        let counts = [Self.village: 60, Self.prospectHeights: 40, Self.annadale: 410]
+        let latest = [Self.village: 20261110, Self.prospectHeights: 20261103]
+        let content = NeighborhoodsContent(try Self.input(
+            counts, earned: [undated(Self.prospectHeights), undated(Self.annadale)], latest: latest
+        ))
+        #expect(content.boroughs.map(\.id) == [1, 3, 5])
+        // The same day, known, is.
+        let known = NeighborhoodsContent(try Self.input(
+            counts, earned: [N.earned(N.id("25", Self.prospectHeights), 20261125)], latest: latest
+        ))
+        #expect(known.boroughs.map(\.id) == [3, 1, 5])
+    }
+
     /// protects=DS4: the order stays while the screen is open: numbers change in place, one that begins goes last in its
     /// borough, and one with nothing left goes; fails_when=a count that passes another's moves a badge, a new one is
     /// left out, or an emptied borough stays; no_claim=when the screen settles its order (`NeighborhoodsUITests`).
@@ -297,9 +319,22 @@ struct NeighborhoodsScreenTests {
         #expect(count == expected)
     }
 
+    /// protects=a word is never broken: the widest is found by its width, not its letters; and a title's dot ends a line,
+    /// with the name otherwise as it is; fails_when=a short wide word is passed over for longer narrow ones, or a dot can
+    /// start a line; no_claim=where a line breaks (captures).
+    @Test func wordsAndDots() {
+        let narrow = ["illillil", "lillilli", "iliilill", "llilliil", "ililllil"]
+        let widest = NeighborhoodGridWords.widest(["WWWWWWW"] + narrow, at: .large)
+        #expect(widest == NeighborhoodGridWords.widest(["WWWWWWW"], at: .large))
+        #expect(widest > NeighborhoodGridWords.widest(narrow, at: .large))
+        #expect(AppCopy.wrappingPlaces("SoHo \u{00B7} Little Italy") == "SoHo\u{00A0}\u{00B7} Little Italy")
+        #expect(AppCopy.wrappingPlaces("Greenwich Village") == "Greenwich Village")
+    }
+
     /// protects=DS2 and DS6's geometry: no corner of any finished shape leaves its circle, one under way leaves room at
-    /// the frame's edge, and the detail's badge is 30 percent of the height, 200pt at most; fails_when=a long shape's
-    /// corner pokes out of the circle, or the badge outgrows either limit; no_claim=how it looks (captures).
+    /// the frame's edge, and the detail's badge is 30 percent of the height, 200pt at most and never too small to show the
+    /// streets not walked; fails_when=a long shape's corner pokes out of the circle, the badge outgrows either limit, or
+    /// a half sheet's has no hairlines; no_claim=how it looks (captures).
     @Test func shapesStayInTheirFrame() throws {
         let frame = CGRect(x: 0, y: 0, width: 100, height: 100)
         for neighborhood in try #require(Region.newYorkCity.neighborhoods).all {
@@ -314,7 +349,11 @@ struct NeighborhoodsScreenTests {
             let box = NeighborhoodShape(outline: badge.kept, style: .badge).path(in: frame).boundingRect
             #expect(abs(max(box.width, box.height) - 82) < 0.1 && frame.insetBy(dx: 8.9, dy: 8.9).contains(box))
         }
-        #expect(NeighborhoodDetailScreen.side(height: 400) == 120)
+        #expect(NeighborhoodDetailScreen.side(height: 600) == 180)
+        for height in [0.0, 300, 350, 400] {
+            #expect(NeighborhoodDetailScreen.side(height: height) == 120)
+            #expect(NeighborhoodDetailScreen.side(height: height) >= NeighborhoodBadgeView.hairlineSide)
+        }
         #expect(NeighborhoodDetailScreen.side(height: 750) == 200)
     }
 }

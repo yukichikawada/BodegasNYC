@@ -98,6 +98,53 @@ struct NeighborhoodStreetsTests {
         }
     }
 
+    /// protects=DS4: streets kept from an earlier count do not settle the order; the last count's do, and so does having
+    /// waited; fails_when=the sheet opened again orders by the old streets, or never lists anything when the new ones do
+    /// not come; no_claim=that the wait is a second, and how the screen comes up (`NeighborhoodsUITests`).
+    @Test func oldStreetsDoNotSettleTheOrder() async throws {
+        let container = try Self.container(M.walk100(0))
+        let viewModel = try M.viewModel(container, N.engine(MilestoneBench(now: M.noon(9))))
+        #expect(viewModel.neighborhoodsAreSettled(hasWaited: false)) // no numbers: nothing to order
+        viewModel.yourBlocksDidOpen()
+        await viewModel.refreshWalkedBlocks()
+        #expect(viewModel.milestoneRecord.neighborhoods.streets == nil)
+        #expect(!viewModel.neighborhoodsAreSettled(hasWaited: false))
+        await viewModel.loadNeighborhoods()
+        #expect(viewModel.neighborhoodsAreSettled(hasWaited: false))
+
+        try F.seed(M.walk300(2), in: ModelContext(container))
+        await viewModel.refreshWalkedBlocks()
+        #expect(viewModel.milestoneRecord.neighborhoods.streets?.latest == [N.village: M.key(0)])
+        #expect(!viewModel.neighborhoodsAreSettled(hasWaited: false))
+        #expect(viewModel.neighborhoodsAreSettled(hasWaited: true))
+        await viewModel.loadNeighborhoods()
+        #expect(viewModel.milestoneRecord.neighborhoods.streets?.latest == [N.village: M.key(2)])
+        #expect(viewModel.neighborhoodsAreSettled(hasWaited: false))
+    }
+
+    /// protects=the streets are asked for again once there are some: a count whose milestones were not judged (the ledger
+    /// could not be written) has none, and the next pass judges them without a new count; fails_when=what the screens'
+    /// task runs on is the same before and after, so an open screen never gets its streets; no_claim=that SwiftUI runs
+    /// the task again.
+    @Test func streetsJudgedAfterTheirCountAreAskedFor() async throws {
+        let bench = MilestoneBench(now: M.noon(9))
+        let folder = bench.url.deletingLastPathComponent()
+        try Data().write(to: folder) // a file where the ledger's folder goes
+        let viewModel = try M.viewModel(try Self.container(M.walk100(0)), N.engine(bench))
+        viewModel.yourBlocksDidOpen()
+        await viewModel.refreshWalkedBlocks()
+        await viewModel.loadNeighborhoods()
+        let counted = viewModel.neighborhoodsLoad
+        #expect(counted.version != nil && viewModel.milestoneRecord.neighborhoods.streets == nil)
+
+        try FileManager.default.removeItem(at: folder)
+        await viewModel.refreshWalkedBlocks()
+        #expect(viewModel.neighborhoodsLoad.version == counted.version)
+        #expect(viewModel.neighborhoodsLoad != counted)
+        await viewModel.loadNeighborhoods()
+        #expect(viewModel.milestoneRecord.neighborhoods.streets?.latest == [N.village: M.key(0)])
+    }
+
     /// protects=what is drawn: the picture has ink where the walked street runs and nowhere else, the same key gives the
     /// kept one, and with nothing to fit there is none, so the outline stands alone; fails_when=the picture is empty,
     /// upside down, or has the unwalked streets in it; no_claim=its colour and widths by eye (captures).

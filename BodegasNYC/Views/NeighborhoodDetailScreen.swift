@@ -45,7 +45,7 @@ struct NeighborhoodDetailScreen: View {
                 Button(AppCopy.doneAction.copy.text, action: onDone)
             }
         }
-        .task(id: viewModel.neighborhoodsVersion) { await viewModel.loadNeighborhoods() }
+        .task(id: viewModel.neighborhoodsLoad) { await viewModel.loadNeighborhoods() }
         .milestoneCover($moment, viewModel: viewModel) { focusedTier = openedTier }
     }
 
@@ -57,7 +57,7 @@ struct NeighborhoodDetailScreen: View {
                 streets: record.streets, side: Self.side(height: height), color: color,
                 ground: Color(.systemGroupedBackground)
             )
-            Text(content.badge.name)
+            Text(AppCopy.wrappingPlaces(content.badge.name))
                 .font(.title2.bold())
                 .foregroundStyle(.primary)
                 .accessibilityLabel(AppCopy.spokenPlaces(content.badge.name))
@@ -75,7 +75,11 @@ struct NeighborhoodDetailScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    static func side(height: CGFloat) -> CGFloat { min(largestBadge, (height * 0.3).rounded()) }
+    /// Never under the size that shows the streets not walked: at the medium
+    /// detent 30% of the height is.
+    static func side(height: CGFloat) -> CGFloat {
+        min(largestBadge, max(NeighborhoodBadgeView.hairlineSide, (height * 0.3).rounded()))
+    }
 
     @ViewBuilder
     private func row(_ tier: NeighborhoodDetailContent.Tier) -> some View {

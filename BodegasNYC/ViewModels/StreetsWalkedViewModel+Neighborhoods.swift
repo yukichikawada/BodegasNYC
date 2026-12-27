@@ -38,8 +38,31 @@ extension StreetsWalkedViewModel {
 
     var neighborhoodsRow: NeighborhoodsContent.Row? { neighborhoodsInput.flatMap(NeighborhoodsContent.row) }
 
-    /// Moves when the region is counted again: what is drawn is asked for then.
+    /// The region's last count (`WalkedSummary.runsVersion`).
     var neighborhoodsVersion: Int? { neighborhoodsRegion.flatMap { regionCounts[$0.id]?.runsVersion } }
+
+    /// When this changes, what is drawn is asked for again
+    /// (`loadNeighborhoods`): the region was counted again, or its milestones
+    /// were judged for the first time. A count can come without them (the
+    /// ledger would not open), and there are no streets until a later pass
+    /// judges them, which leaves the version as it was.
+    struct NeighborhoodsLoad: Hashable {
+        let version: Int?
+        let isJudged: Bool
+    }
+
+    var neighborhoodsLoad: NeighborhoodsLoad {
+        NeighborhoodsLoad(version: neighborhoodsVersion, isJudged: neighborhoodsInput?.shares != nil)
+    }
+
+    /// Whether the screen may list the neighborhoods and settle their order:
+    /// the streets are the last count's, not an earlier one's, or it
+    /// `hasWaited` for them long enough. With no numbers there is no order.
+    func neighborhoodsAreSettled(hasWaited: Bool) -> Bool {
+        guard !hasWaited, neighborhoodsInput?.shares != nil else { return true }
+        guard let streets = milestoneRecord.neighborhoods.streets else { return false }
+        return streets.runsVersion == neighborhoodsVersion
+    }
 
     /// The names and outlines, then the last count's streets, both made off
     /// the main actor. Asked for when Your Blocks' row comes on screen, so

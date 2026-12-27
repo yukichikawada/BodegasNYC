@@ -7,6 +7,12 @@
 //  1,597), the fewest (Stuyvesant Town, 114), one in four parts (the Upper East
 //  Side) and a long name (Breezy Point). The pictures go with the run.
 //
+//  Opt-in (`TEST_RUNNER_BODEGAS_NEIGHBORHOOD_TESTS=1`, or
+//  `TEST_RUNNER_BODEGAS_PERF_TESTS=1`), as the timings are: 18 s, and mostly
+//  for eyes. Every run checks the finished badge's contrast
+//  (`NeighborhoodBadgeOutlineTests`) and that walked streets are drawn, where
+//  they are (`NeighborhoodStreetsTests.thePicture`).
+//
 
 import SwiftUI
 import Testing
@@ -14,7 +20,10 @@ import UIKit
 
 @testable import BodegasNYC
 
-@Suite(.serialized)
+@Suite(.serialized, .enabled(
+    if: ["BODEGAS_NEIGHBORHOOD_TESTS", "BODEGAS_PERF_TESTS"].contains { ProcessInfo.processInfo.environment[$0] == "1" },
+    "set TEST_RUNNER_BODEGAS_NEIGHBORHOOD_TESTS=1 for the pictures"
+))
 @MainActor
 struct NeighborhoodBadgePicturesTests {
     private static let annadale = "SI0304"

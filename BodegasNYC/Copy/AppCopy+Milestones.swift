@@ -202,6 +202,12 @@ nonisolated extension AppCopy {
         text.replacingOccurrences(of: walksSeparator, with: ", ")
     }
 
+    /// `text` for a title of several lines: a dot between places ends a line
+    /// and never starts one.
+    static func wrappingPlaces(_ text: String) -> String {
+        text.replacingOccurrences(of: walksSeparator, with: "\u{00A0}\u{00B7} ")
+    }
+
     /// A row's name inside a sentence: "the Bronx", "the Bay".
     static func inSentence(_ place: String) -> String {
         if place == YourBlocks.bronx.copy.text { return "the \(place)" }

@@ -909,8 +909,9 @@ second line); over them at the accessibility sizes. On the map every neighborhoo
 under Increase Contrast), one under way has its walked streets in the walked colour, 0.55pt, and a finished one is solid,
 edged in the panel's colour so two side by side stay two. Under a divider the badges: three columns where a cell is at least
 104pt, more from 540pt wide, two at the accessibility sizes, fewer while a word of a name is wider than a cell; 6pt between
-columns, 14pt between rows, top aligned. A cell is the badge, the full name (`.caption` semibold, three lines, never cut at
-the accessibility sizes) and the percent now, or "Finished" (`.caption` `textMuted`). After the last borough, in `.footnote`
+columns, 14pt between rows, top aligned. A cell is the badge, the name (`.caption` semibold, up to three lines, a longer one
+cut there; whole at the accessibility sizes and on the neighborhood's own screen) and the percent now, or "Finished"
+(`.caption` `textMuted`). After the last borough, in `.footnote`
 `textMuted`: "A neighborhood is finished at 95% of its blocks." No search.
 *The badge* is the neighborhood's shape, 80pt here: its outline in the walked colour, 1.8pt (2.4pt under Increase
 Contrast), the walked streets in it at 1.1pt, and under it four dots, the record's own. Strokes grow with the badge. The
@@ -929,8 +930,9 @@ borough walked in last is first (a block walked for the first time, or a tier); 
 to the next tier, then the finished, newest first, ties by name. The order holds while the screen is open; numbers and
 pictures change in place. The dots and the finished look are what was earned and stay if a count drops; the percent is the
 one now, rounded down.
-*A neighborhood's own screen*, from its badge: the badge at 200pt or 30% of the height, whichever is less, the name in
-`.title2` bold on as many lines as it takes (the bar has none), "58% · 155 of 268 blocks" in `.body`, then "A quarter",
+*A neighborhood's own screen*, from its badge: the badge at 30% of the height, 120pt at least, so its unwalked hairlines
+show at the medium detent too, and 200pt at most, the name in `.title2` bold on as many lines as it takes, a dot between
+places ending a line and never starting one (the bar has no title), "58% · 155 of 268 blocks" in `.body`, then "A quarter",
 "Half", "Three quarters" and "Finished", one row each, with the day it was earned trailing, "46 more blocks" on the next
 one, and nothing on a later one. An earned Half or Finished has a chevron and opens its own medal, hint "Opens the medal.";
 Done there comes back. One finished whose count has dropped reads "Finished · 91% now".

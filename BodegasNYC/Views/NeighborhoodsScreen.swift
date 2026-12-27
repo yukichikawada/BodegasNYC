@@ -16,9 +16,9 @@ struct NeighborhoodsScreen: View {
     /// Closes the whole sheet.
     let onDone: () -> Void
     @State private var order: NeighborhoodsContent.Order?
-    /// The last borough walked in comes first, which the streets say. They
-    /// are there when the screen opens from its row; opened from the map,
-    /// it waits this long for them at most.
+    /// The last borough walked in comes first, which the streets say. The
+    /// last count's are there when the screen opens from its row; opened from
+    /// the map, or during a count, it waits this long for them at most.
     @State private var isWaiting = true
     @State private var width: CGFloat = 0
     @State private var opened: String?
@@ -30,10 +30,11 @@ struct NeighborhoodsScreen: View {
     var body: some View {
         let input = viewModel.neighborhoodsInput
         let record = viewModel.milestoneRecord.neighborhoods
-        let settled = record.streets != nil || !isWaiting || input?.shares == nil
+        let settled = viewModel.neighborhoodsAreSettled(hasWaited: !isWaiting)
         ScrollViewReader { reader in
             ScrollView {
-                if let input, settled {
+                // Listed once, it stays: a count that lands later does not blank it.
+                if let input, settled || order != nil {
                     content(NeighborhoodsContent(input).ordered(by: order), input: input)
                 }
             }
@@ -48,7 +49,7 @@ struct NeighborhoodsScreen: View {
                 Button(AppCopy.doneAction.copy.text, action: onDone)
             }
         }
-        .task(id: viewModel.neighborhoodsVersion) { await viewModel.loadNeighborhoods() }
+        .task(id: viewModel.neighborhoodsLoad) { await viewModel.loadNeighborhoods() }
         .task {
             try? await Task.sleep(for: Self.patience)
             isWaiting = false
@@ -195,7 +196,7 @@ private struct NeighborhoodGrid: View {
     var body: some View {
         let count = NeighborhoodColumns.count(
             width: width, container: container, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
-            widestWord: Self.widestWord(badges.map(\.name), at: dynamicTypeSize)
+            widestWord: NeighborhoodGridWords.widest(badges.map(\.name), at: dynamicTypeSize)
         )
         let column = GridItem(.flexible(), spacing: NeighborhoodColumns.spacing, alignment: .top)
         LazyVGrid(columns: Array(repeating: column, count: count), spacing: 14) {
@@ -235,16 +236,17 @@ private struct NeighborhoodGrid: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .top)
         .contentShape(Rectangle())
     }
+}
 
+/// The words of the names in a grid.
+enum NeighborhoodGridWords {
     /// The widest word of `names` in the cell's type. A name breaks at its
     /// spaces and after a hyphen.
-    static func widestWord(_ names: [String], at size: DynamicTypeSize) -> CGFloat {
+    static func widest(_ names: [String], at size: DynamicTypeSize) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         let base = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
         let font = UIFont.systemFont(ofSize: base.pointSize, weight: .semibold)
         let words = Set(names.flatMap { $0.replacing("-", with: "- ").split(separator: " ").map(String.init) })
-        // The longest few are enough: no short word is wider.
-        let longest = words.sorted { $0.count > $1.count }.prefix(4)
-        return longest.map { ($0 as NSString).size(withAttributes: [.font: font]).width.rounded(.up) }.max() ?? 0
+        return words.map { ($0 as NSString).size(withAttributes: [.font: font]).width.rounded(.up) }.max() ?? 0
     }
 }
