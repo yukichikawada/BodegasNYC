@@ -58,16 +58,35 @@ nonisolated struct MilestoneRecord: Codable, Sendable, Equatable {
         set { clearing = newValue ? true : nil }
     }
 
+    /// When neighborhoods were first judged here (#297): a tier of one
+    /// earned on an earlier walk day is old, as `firstRanAt` is for the rest.
+    /// Absent before, and after Clear History.
+    var neighborhoodsFirstRanAt: Date?
+    /// Absent while empty, as in every file from before neighborhoods.
+    private var neighborhoodRegions: Set<Int>?
+    /// The regions whose neighborhoods have been judged at least once.
+    var neighborhoodRegionsEvaluated: Set<Int> {
+        get { neighborhoodRegions ?? [] }
+        set { neighborhoodRegions = newValue.isEmpty ? nil : newValue }
+    }
+
     init(firstRanAt: Date, regionsWithMasksAtFirstRun: Set<Int> = []) {
         self.firstRanAt = firstRanAt
         self.regionsWithMasksAtFirstRun = regionsWithMasksAtFirstRun
     }
 
-    /// Whether one of `region`'s milestones dated `day` was earned before
+    /// Whether `milestone`, of `region` and dated `day`, was earned before
     /// Milestones first ran (D1). Undated, it is old only at the region's
     /// first evaluation, and only if the region had saved masks back then.
-    func isOld(earnedOn day: WalkedDayKey?, in region: Region) -> Bool {
-        if let day { return day < WalkedDayKey(date: firstRanAt, in: region.timeZone) }
+    /// A neighborhood's goes by when neighborhoods first ran instead, and
+    /// undated by their first evaluation there (#297 E9).
+    func isOld(_ milestone: Milestone, earnedOn day: WalkedDayKey?, in region: Region) -> Bool {
+        let isNeighborhood = milestone.family == .neighborhood
+        if let day {
+            let first = isNeighborhood ? neighborhoodsFirstRanAt ?? firstRanAt : firstRanAt
+            return day < WalkedDayKey(date: first, in: region.timeZone)
+        }
+        if isNeighborhood { return !neighborhoodRegionsEvaluated.contains(region.id) }
         return !evaluatedRegions.contains(region.id) && regionsWithMasksAtFirstRun.contains(region.id)
     }
 }
@@ -81,12 +100,13 @@ nonisolated struct EarnedMilestone: Sendable, Hashable, Identifiable {
 }
 
 // What the screens read (#280 PR 2 and 3). Entries this build does not know
-// are left out (eng E3).
+// are left out (eng E3), and neighborhoods it cannot name (#297 E4).
 nonisolated extension MilestoneRecord {
     /// Newest first; on one day, the last found first.
     func earned(in catalog: RegionCatalog = .shipped) -> [EarnedMilestone] {
         let shown = entries.compactMap { entry in
-            MilestoneCatalog.milestone(id: entry.id, in: catalog).map { EarnedMilestone(milestone: $0, entry: entry) }
+            MilestoneCatalog.milestone(id: entry.id, in: catalog)
+                .flatMap { $0.subject.isNamed(in: catalog) ? EarnedMilestone(milestone: $0, entry: entry) : nil }
         }
         return shown.enumerated().sorted {
             ($0.element.entry.earnedDay, $0.offset) > ($1.element.entry.earnedDay, $1.offset)
@@ -117,6 +137,9 @@ nonisolated struct MilestoneChanges: Sendable, Equatable {
     /// Days re-derived after a rebuild, by id; applied only when earlier.
     var days: [String: WalkedDayKey] = [:]
     var evaluatedRegions: Set<Int> = []
+    /// Neighborhoods judged for the first time, and when that began.
+    var neighborhoodRegions: Set<Int> = []
+    var neighborhoodsFirstRanAt: Date?
 }
 
 /// What the ledger tells the app, for telemetry.
@@ -211,7 +234,11 @@ actor MilestoneLedger {
         }
         next.entries += found.map(\.entry)
         next.evaluatedRegions.formUnion(changes.evaluatedRegions)
-        if next.reveal == .none, found.contains(where: \.isOld) { next.reveal = .pending }
+        next.neighborhoodRegionsEvaluated.formUnion(changes.neighborhoodRegions)
+        next.neighborhoodsFirstRanAt = next.neighborhoodsFirstRanAt ?? changes.neighborhoodsFirstRanAt
+        // Old neighborhood tiers get no card (#297 DS10).
+        let hasOld = found.contains { $0.isOld && $0.milestone.family != .neighborhood }
+        if next.reveal == .none, hasOld { next.reveal = .pending }
         guard write(next, isCurrent: isCurrent) else { return false }
         let new = found.filter { !$0.isOld }.map(\.milestone)
         if !new.isEmpty { notify(.earned(new)) }

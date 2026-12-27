@@ -2,9 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// What the milestone screen draws behind its medal (#280 PR 3, design DS3):
-/// a place's walked blocks in the order they light up, a freeway's line, or
-/// a region's blocks. Decorative: no text on the screen comes from it, and
-/// none says it is every block (past `maxLines` it is a sample).
+/// a place's blocks in the order they light up (a neighborhood's walked ones
+/// only, #297), or a freeway's line. Decorative: no text on the screen comes
+/// from it, and none says it is every block (past `maxLines` it is a sample).
 nonisolated struct MilestoneScene: Sendable, Equatable {
     nonisolated struct Line: Sendable, Equatable {
         let coordinates: [Coordinate]
@@ -42,8 +42,8 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
     /// About how many of a place's blocks are read to find its extent.
     private static let boundsSample = 10_000
 
-    /// What the camera fits: the whole place for a share of it, else what
-    /// is drawn.
+    /// What the camera fits: the whole place for a share of it (its outline
+    /// for a neighborhood), else what is drawn.
     let bounds: Bounds
     let lines: [Line]
 
@@ -51,7 +51,10 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
     ///
     /// - Parameter first: the first block counted there, where the wave
     ///   starts; the lowest id when no day shows one.
-    init?(_ milestone: Milestone, grid: StreetGrid, walked: Set<UInt32>, driven: Set<UInt32>, first: UInt32?) {
+    init?(
+        _ milestone: Milestone, grid: StreetGrid, neighborhoods: NeighborhoodBlocks? = nil,
+        walked: Set<UInt32>, driven: Set<UInt32>, first: UInt32?
+    ) {
         var bounds = Bounds()
         switch milestone.subject {
         case .route(_, let id), .routeDirection(_, let id, _):
@@ -60,21 +63,40 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
             lines = WalkedOverlay.runs(walkedIDs: Set(blocks), grid: grid).prefix(Self.maxLines).map {
                 Line(coordinates: WalkedOverlay.simplified($0.coordinates), isDriven: true, order: 0)
             }
-        case .area, .region, .anywhere:
-            var area: UInt8?
-            if case .area(_, let code) = milestone.subject { area = code }
-            lines = Self.blocks(in: area, grid: grid, walked: walked, driven: driven, first: first)
-            if case .percent = milestone.goal { bounds = Self.bounds(of: area, grid: grid) }
+        case .area, .region, .anywhere, .neighborhood:
+            let isInside = Self.isInside(milestone.subject, grid: grid, neighborhoods: neighborhoods)
+            lines = Self.blocks(where: isInside, grid: grid, walked: walked, driven: driven, first: first)
+            if case .neighborhood(_, let code) = milestone.subject {
+                neighborhoods?.neighborhoods.neighborhood(code: code)?.outline.joined().forEach { bounds.add($0) }
+            } else if case .percent = milestone.goal {
+                bounds = Self.bounds(where: isInside, grid: grid)
+            }
         }
         guard !lines.isEmpty else { return nil }
         if bounds.isEmpty { lines.forEach { $0.coordinates.forEach { bounds.add($0) } } }
         self.bounds = bounds
     }
 
-    /// The street blocks of `area` (of every area without one), nearest the
-    /// first first, sampled evenly past `maxLines`.
+    /// Whether a street block of the grid, by its index, counts for a share
+    /// of `subject`: any for a region; none for a neighborhood not known.
+    static func isInside(
+        _ subject: MilestoneSubject, grid: StreetGrid, neighborhoods: NeighborhoodBlocks?
+    ) -> (Int) -> Bool {
+        switch subject {
+        case .area(_, let code): return { grid.areaCode(for: $0) == code }
+        case .neighborhood(_, let code):
+            guard let neighborhoods, let position = neighborhoods.neighborhoods.position(of: code) else {
+                return { _ in false }
+            }
+            return { neighborhoods.holds(segment: $0, at: position) }
+        case .anywhere, .region, .route, .routeDirection: return { _ in true }
+        }
+    }
+
+    /// The street blocks `isInside`, nearest the first first, sampled evenly
+    /// past `maxLines`.
     private static func blocks(
-        in area: UInt8?, grid: StreetGrid, walked: Set<UInt32>, driven: Set<UInt32>, first: UInt32?
+        where isInside: (Int) -> Bool, grid: StreetGrid, walked: Set<UInt32>, driven: Set<UInt32>, first: UInt32?
     ) -> [Line] {
         struct Block {
             let id: UInt32
@@ -83,8 +105,7 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
         }
         let found = walked.union(driven).sorted().compactMap { id -> Block? in
             guard let index = grid.index(ofPhysicalID: id), grid.roadClass(for: index) == StreetGrid.streetClass,
-                  area == nil || grid.areaCode(for: index) == area,
-                  let start = grid.polyline(for: index).first else { return nil }
+                  isInside(index), let start = grid.polyline(for: index).first else { return nil }
             return Block(id: id, index: index, start: start)
         }
         guard let origin = found.first(where: { $0.id == first }) ?? found.first else { return [] }
@@ -102,10 +123,10 @@ nonisolated struct MilestoneScene: Sendable, Equatable {
         }
     }
 
-    private static func bounds(of area: UInt8?, grid: StreetGrid) -> Bounds {
+    private static func bounds(where isInside: (Int) -> Bool, grid: StreetGrid) -> Bounds {
         var bounds = Bounds()
         let blocks = (0 ..< grid.segmentCount).filter {
-            grid.roadClass(for: $0) == StreetGrid.streetClass && (area == nil || grid.areaCode(for: $0) == area)
+            grid.roadClass(for: $0) == StreetGrid.streetClass && isInside($0)
         }
         for position in stride(from: 0, to: blocks.count, by: max(1, blocks.count / boundsSample)) {
             grid.polyline(for: blocks[position]).first.map { bounds.add($0) }
@@ -134,15 +155,25 @@ extension BlockMatchingActor {
             // What the milestone counted: driven blocks only where a share does.
             var driven: Set<UInt32> = []
             if case .percent = milestone.goal, store.region.hasDriving { driven = summary.drivenIDs }
+            var neighborhoods: NeighborhoodBlocks?
+            if case .neighborhood = milestone.subject {
+                neighborhoods = NeighborhoodBlocks(
+                    actor.milestones?.neighborhoods(store.region, store.grid), grid: store.grid
+                )
+            }
             var first: UInt32?
             switch milestone.subject {
             case .route, .routeDirection: break
-            case .area, .region, .anywhere:
+            case .area, .region, .anywhere, .neighborhood:
                 let modes: [TravelMode] = driven.isEmpty ? [.walking] : [.walking, .driving]
-                first = Self.firstBlock(of: milestone.subject, in: store, modes: modes)
+                let isInside = MilestoneScene.isInside(
+                    milestone.subject, grid: store.grid, neighborhoods: neighborhoods
+                )
+                first = Self.firstBlock(where: isInside, in: store, modes: modes)
             }
             return MilestoneScene(
-                milestone, grid: store.grid, walked: summary.walkedIDs, driven: driven, first: first
+                milestone, grid: store.grid, neighborhoods: neighborhoods,
+                walked: summary.walkedIDs, driven: driven, first: first
             )
         }
     }
@@ -151,15 +182,14 @@ extension BlockMatchingActor {
     /// by the day rows: those in memory if a screen has loaded them, else
     /// read here and dropped.
     private static func firstBlock(
-        of subject: MilestoneSubject, in store: WalkedBlockStore, modes: [TravelMode]
+        where isInside: (Int) -> Bool, in store: WalkedBlockStore, modes: [TravelMode]
     ) -> UInt32? {
         guard let rows = try? store.days ?? store.loadDays() else { return nil }
         let grid = store.grid
         func counts(_ id: UInt32) -> Bool {
             guard let index = grid.index(ofPhysicalID: id),
                   grid.roadClass(for: index) == StreetGrid.streetClass else { return false }
-            if case .area(_, let code) = subject { return grid.areaCode(for: index) == code }
-            return true
+            return isInside(index)
         }
         let firsts = modes.compactMap { mode -> (day: WalkedDayKey, id: UInt32)? in
             let masks = rows[mode]?.masks ?? [:]

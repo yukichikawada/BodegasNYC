@@ -94,9 +94,14 @@ extension MilestoneEngine {
     /// test fixtures) gets a file of its own in the temporary directory, so
     /// one never dates its milestones against another's history.
     static func live(besideStoreOf container: ModelContainer, telemetry: Telemetry) -> MilestoneEngine {
-        MilestoneEngine(ledger: MilestoneLedger(url: ledgerURL(besideStoreOf: container), notify: { notice in
+        let ledger = MilestoneLedger(url: ledgerURL(besideStoreOf: container), notify: { notice in
             Task { @MainActor in telemetry.report(notice) }
-        }))
+        })
+        var engine = MilestoneEngine(ledger: ledger)
+        #if DEBUG
+        if UITestFixtures.hidesNeighborhoods { engine.neighborhoods = { _, _ in nil } }
+        #endif
+        return engine
     }
 
     static func ledgerURL(besideStoreOf container: ModelContainer) -> URL {

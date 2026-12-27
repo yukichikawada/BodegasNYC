@@ -16,11 +16,19 @@ nonisolated enum MilestoneTiers {
     static let miles = [10, 50, 100, 250, 500, 1_000]
     /// Percent of a freeway's main lanes, each way, that counts as all of it.
     static let freewayPercent = 95
+    /// Percent of a neighborhood's street blocks, walked (#297), and the
+    /// percent that counts as finished: one gated street must not make a
+    /// neighborhood impossible (owner O3).
+    static let neighborhoodPercents = [25, 50, 75]
+    static let neighborhoodFinishPercent = 95
 
     /// Where a milestone starts to be a big one (design DS2).
     static let bigPercent = 10
     static let bigBlocks = 1_000
     static let bigMiles = 100
+    /// Half is the one most people reach, so of the three percents it alone
+    /// celebrates (#297 O1); so does finishing.
+    static let bigNeighborhoodPercent = 50
 
     static let millimetersPerMile = 1_609_344
 }
@@ -33,6 +41,7 @@ nonisolated enum MilestoneFamily: String, Sendable, CaseIterable {
     case blocks
     case miles
     case first
+    case neighborhood
 }
 
 /// A big milestone gets the celebration, a small one a line (design DS2).
@@ -52,12 +61,15 @@ nonisolated enum MilestoneSubject: Sendable, Hashable {
     case area(region: Int, code: UInt8)
     case route(region: Int, id: UInt16)
     case routeDirection(region: Int, id: UInt16, direction: String)
+    /// By the city's code ("MN0202"), so a rebuilt sidecar changes no id.
+    case neighborhood(region: Int, code: String)
 
     /// `nil` for `anywhere`, whose milestones every region can reach.
     var regionID: Int? {
         switch self {
         case .anywhere: nil
-        case .region(let region), .area(let region, _), .route(let region, _), .routeDirection(let region, _, _): region
+        case .region(let region), .area(let region, _), .route(let region, _), .routeDirection(let region, _, _),
+             .neighborhood(let region, _): region
         }
     }
 }
@@ -78,6 +90,21 @@ nonisolated enum MilestoneGoal: Sendable, Hashable {
     case firstDriven
     /// One freeway block driven (6 of 10 tenths, as any block).
     case firstFreeway
+    /// This share of the neighborhood's blocks walked. A case of its own,
+    /// since size, id and family are all read from the goal (#297 E11).
+    case neighborhoodPercent(Int)
+    /// `MilestoneTiers.neighborhoodFinishPercent` of them.
+    case neighborhoodFinished
+
+    /// The percent of a place's blocks this asks for; `nil` for a goal that
+    /// is no share of a place.
+    var sharePercent: Int? {
+        switch self {
+        case .percent(let tier), .neighborhoodPercent(let tier): tier
+        case .neighborhoodFinished: MilestoneTiers.neighborhoodFinishPercent
+        default: nil
+        }
+    }
 }
 
 /// One milestone of the catalog (#280). Its id is built from its family,
@@ -93,6 +120,7 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
         case .miles: .miles
         case .freeway: if case .routeDirection = subject { .freewayDirection } else { .freeway }
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway: .first
+        case .neighborhoodPercent, .neighborhoodFinished: .neighborhood
         }
     }
 
@@ -101,7 +129,8 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
         case .percent(let tier): tier >= MilestoneTiers.bigPercent
         case .blocks(let tier): tier >= MilestoneTiers.bigBlocks
         case .miles(let tier): tier >= MilestoneTiers.bigMiles
-        case .freeway: true
+        case .neighborhoodPercent(let tier): tier == MilestoneTiers.bigNeighborhoodPercent
+        case .freeway, .neighborhoodFinished: true
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway: false
         }
         return isBig ? .big : .small
@@ -109,7 +138,8 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
 
     /// "coverage.1.3.25" (region 1, area 3, 25 percent), "coverage.1.all.25"
     /// (the region's total), "blocks.1.500", "miles.2.50", "freeway.2.405",
-    /// "freeway.2.405.north", "first.counted.1.3", "first.walked".
+    /// "freeway.2.405.north", "first.counted.1.3", "first.walked",
+    /// "neighborhood.1.MN0202.50", "neighborhood.1.MN0202.finished".
     var id: String {
         switch goal {
         case .percent(let tier): "coverage.\(subjectKey).\(tier)"
@@ -120,7 +150,12 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
         case .firstWalked: "first.walked"
         case .firstDriven: "first.driven"
         case .firstFreeway: "first.freeway"
+        case .neighborhoodPercent, .neighborhoodFinished: "neighborhood.\(subjectKey).\(neighborhoodTierKey)"
         }
+    }
+
+    private var neighborhoodTierKey: String {
+        if case .neighborhoodPercent(let tier) = goal { "\(tier)" } else { "finished" }
     }
 
     private var regionKey: String { subject.regionID.map(String.init) ?? "any" }
@@ -132,6 +167,7 @@ nonisolated struct Milestone: Sendable, Hashable, Identifiable {
         case .area(let region, let code): "\(region).\(code)"
         case .route(let region, let id): "\(region).\(id)"
         case .routeDirection(let region, let id, let direction): "\(region).\(id).\(direction)"
+        case .neighborhood(let region, let code): "\(region).\(code)"
         }
     }
 }
@@ -157,11 +193,13 @@ nonisolated enum MilestoneCatalog {
 
     /// `region`'s milestones. `routes` are its street file's. With
     /// `directions`, each route that has them gains one per direction and
-    /// every other id stays: v1 passes none (#280 D5).
+    /// every other id stays: v1 passes none (#280 D5). With `neighborhoods`,
+    /// each gains its four, after all the others.
     static func milestones(
         in region: Region,
         routes: [StreetGrid.Route],
-        directions: FreewayDirections? = nil
+        directions: FreewayDirections? = nil,
+        neighborhoods: Neighborhoods? = nil
     ) -> [Milestone] {
         fixed(in: region) + routes.flatMap { route in
             (directions?.route(id: route.id)?.directions ?? []).map {
@@ -170,7 +208,15 @@ nonisolated enum MilestoneCatalog {
                     goal: .freeway
                 )
             } + [Milestone(subject: .route(region: region.id, id: route.id), goal: .freeway)]
+        } + (neighborhoods?.all ?? []).flatMap {
+            Self.neighborhood(.neighborhood(region: region.id, code: $0.code))
         }
+    }
+
+    /// A neighborhood's four, lowest first.
+    static func neighborhood(_ subject: MilestoneSubject) -> [Milestone] {
+        (MilestoneTiers.neighborhoodPercents.map { MilestoneGoal.neighborhoodPercent($0) } + [.neighborhoodFinished])
+            .map { Milestone(subject: subject, goal: $0) }
     }
 
     /// The places with a coverage row in Your Blocks: the region's total and
@@ -195,7 +241,8 @@ nonisolated enum MilestoneCatalog {
     /// The milestone `id` names, or `nil` for one this build does not know
     /// (kept in the ledger, not shown: eng E3). Needs no street file, so an
     /// unloaded region's earned freeways still resolve: any route number of
-    /// a region that drives is taken as known.
+    /// a region that drives is taken as known, and any code of one with
+    /// neighborhoods (whether it has a name is `MilestoneSubject.isNamed(in:)`).
     static func milestone(id: String, in catalog: RegionCatalog = .shipped) -> Milestone? {
         if let match = anywhere.first(where: { $0.id == id }) { return match }
         let parts = id.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
@@ -208,6 +255,9 @@ nonisolated enum MilestoneCatalog {
                 : .routeDirection(region: region.id, id: route, direction: parts[3])
             let candidate = Milestone(subject: subject, goal: .freeway)
             return candidate.id == id ? candidate : nil
+        }
+        if parts[0] == MilestoneFamily.neighborhood.rawValue, region.neighborhoodFile != nil, parts.count == 4 {
+            return neighborhood(.neighborhood(region: region.id, code: parts[2])).first { $0.id == id }
         }
         return fixed(in: region).first { $0.id == id }
     }

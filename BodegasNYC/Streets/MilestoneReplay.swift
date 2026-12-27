@@ -14,6 +14,8 @@ nonisolated struct MilestoneReplay {
     /// The freeways asked about, and which of them each block is in.
     private let freeways: [FreewayStretch]
     private var freewaysOfBlock: [UInt32: [Int]] = [:]
+    /// `nil` when no neighborhood is asked about.
+    private let neighborhoods: NeighborhoodBlocks?
 
     /// The days of `milestones` (all of `region` or `anywhere`); one with no
     /// day the rows can show is absent. `freeways` are the region's, every
@@ -23,9 +25,12 @@ nonisolated struct MilestoneReplay {
         rows: [TravelMode: WalkedDayRows],
         grid: StreetGrid,
         region: Region,
-        freeways: [FreewayStretch] = []
+        freeways: [FreewayStretch] = [],
+        neighborhoods: NeighborhoodBlocks? = nil
     ) -> [String: WalkedDayKey] {
-        var replay = MilestoneReplay(milestones, grid: grid, region: region, freeways: freeways)
+        var replay = MilestoneReplay(
+            milestones, grid: grid, region: region, freeways: freeways, neighborhoods: neighborhoods
+        )
         var pending = milestones
         var found: [String: WalkedDayKey] = [:]
         let days = rows.values.reduce(into: Set<WalkedDayKey>()) { days, mode in
@@ -43,8 +48,14 @@ nonisolated struct MilestoneReplay {
         return found
     }
 
-    private init(_ milestones: [Milestone], grid: StreetGrid, region: Region, freeways: [FreewayStretch]) {
+    private init(
+        _ milestones: [Milestone], grid: StreetGrid, region: Region, freeways: [FreewayStretch],
+        neighborhoods: NeighborhoodBlocks?
+    ) {
         self.grid = grid
+        self.neighborhoods = milestones.contains { $0.family == .neighborhood } ? neighborhoods : nil
+        // Every total from the start: a share of nothing is never reached.
+        measures.neighborhoods = self.neighborhoods?.shares(walked: [], grid: grid) ?? [:]
         countsDriven = region.hasDriving
         let asked = Set(milestones.compactMap { milestone -> UInt16? in
             switch milestone.subject {
@@ -91,6 +102,8 @@ nonisolated struct MilestoneReplay {
     private mutating func addWalked(_ id: UInt32) {
         guard let index = grid.index(ofPhysicalID: id) else { return }
         measures.walkedBlocks += 1
+        // Walked, whatever was driven before: a neighborhood counts no drive.
+        if let code = neighborhoods?.code(ofSegment: index) { measures.neighborhoods[code]?.count += 1 }
         // Driven on an earlier day, a street block is counted already.
         if countsDriven, BlockMatcher.isWalked(mask: driven[id] ?? 0),
            grid.roadClass(for: index) == StreetGrid.streetClass { return }

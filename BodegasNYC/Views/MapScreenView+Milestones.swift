@@ -67,6 +67,11 @@ extension MapScreenView {
         open(offer.opens)
     }
 
+    /// A small neighborhood milestone was tapped, on its medal or its
+    /// notification: its detail screen (#297 DS9), which PR 2 adds and opens
+    /// here. Until then nothing opens; the tap has already marked it seen.
+    private func openNeighborhood(region: Int, code: String) {}
+
     /// The medal's or a tapped notification's (#280 PR 4).
     func open(_ destination: MilestoneOffer.Destination) {
         guard let streetsWalkedViewModel else { return }
@@ -80,6 +85,9 @@ extension MapScreenView {
             row = MilestoneLadder(earned.milestone)?.id
         case .list(let id):
             row = id
+        case .neighborhood(let region, let code):
+            openNeighborhood(region: region, code: code)
+            return
         }
         streetsSheetOrigin = .mapButton
         streetsSheet = .milestones(row: row)

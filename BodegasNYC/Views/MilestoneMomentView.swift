@@ -201,6 +201,7 @@ struct MilestoneMomentView: View {
         VStack(spacing: 8) {
             Text(moment.title)
                 .font(.display(.largeTitle))
+                .accessibilityLabel(AppCopy.spokenPlaces(moment.title))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($isTitleFocused)
                 .accessibilityIdentifier("milestone.title")

@@ -15,7 +15,7 @@ extension StreetsWalkedViewModel {
         for _ in 0 ..< 20 {
             await readMilestones()
             earned = milestoneRecord.snapshot?.earned.filter { tap.milestones.contains($0.id) } ?? []
-            guard earned.count == 1, let one = earned.first, case .percent = one.milestone.goal,
+            guard earned.count == 1, let one = earned.first, one.milestone.goal.sharePercent != nil,
                   milestoneRecord.snapshot?.detail(of: one.milestone) == nil else { break }
             guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return nil }
         }

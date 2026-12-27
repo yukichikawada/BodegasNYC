@@ -66,8 +66,20 @@ nonisolated extension AppCopy {
         case .firstWalked: return Milestones.firstWalked.copy
         case .firstDriven: return Milestones.firstDriven.copy
         case .firstFreeway: return Milestones.firstFreeway.copy
+        case .neighborhoodPercent, .neighborhoodFinished: text = "\(neighborhoodVerb(milestone.goal)) \(place)."
         }
         return CopyString(kind: .body, text: text)
+    }
+
+    /// How a neighborhood's sentence starts (#297 DS8): "Walked half of".
+    private static func neighborhoodVerb(_ goal: MilestoneGoal) -> String {
+        guard case .neighborhoodPercent(let tier) = goal else { return "Finished" }
+        return switch tier {
+        case 25: "Walked a quarter of"
+        case 50: "Walked half of"
+        case 75: "Walked three quarters of"
+        default: "Walked \(spelledOut(tier)) percent of"
+        }
     }
 
     /// A row's name in the full list: "Manhattan", "Blocks walked", "the
@@ -106,7 +118,7 @@ nonisolated extension AppCopy {
     /// "3.2% now · 5% next"; "100% now" with no tier left.
     static func milestoneShare(_ percent: AreaProgress.Percent, next: MilestoneGoal?) -> MilestoneLine {
         var parts = [part("\(percentText(percent)) now", spoken: "\(spokenPercent(percent)) now")]
-        if case .percent(let tier) = next { parts.append(part("\(tier)% next", spoken: "\(tier) percent next")) }
+        if let tier = next?.sharePercent { parts.append(part("\(tier)% next", spoken: "\(tier) percent next")) }
         return MilestoneLine(parts: parts)
     }
 
@@ -156,7 +168,7 @@ nonisolated extension AppCopy {
     /// A row's one VoiceOver element (DS11): "Manhattan, 3 of 7 tiers, 12
     /// percent now, 25 percent next, December 3, 2026.".
     static func milestoneRowLabel(title: String, tiers: [Bool], numbers: String?, date: String?) -> CopyString {
-        let name = title.hasSuffix(".") ? String(title.dropLast()) : title
+        let name = spokenPlaces(title.hasSuffix(".") ? String(title.dropLast()) : title)
         let earned = tiers.isEmpty ? nil : "\(tiers.count(where: \.self)) of \(tiers.count) tiers"
         return CopyString(
             kind: .body, text: [name, earned, numbers, date].compactMap(\.self).joined(separator: ", ") + "."
@@ -179,7 +191,15 @@ nonisolated extension AppCopy {
         case .anywhere, .region: region.placeName
         case .area(_, let code): region.area(code: code)?.name ?? region.placeName
         case .route(_, let id), .routeDirection(_, let id, _): freewayName(id, in: region.voice)
+        // Never the code on screen: one with no name is not shown (#297 E4).
+        case .neighborhood(_, let code): region.neighborhoods?.neighborhood(code: code)?.name ?? code
         }
+    }
+
+    /// `text` as VoiceOver hears it: the dots of a neighborhood of several
+    /// places ("SoHo · Little Italy") are pauses.
+    static func spokenPlaces(_ text: String) -> String {
+        text.replacingOccurrences(of: walksSeparator, with: ", ")
     }
 
     /// A row's name inside a sentence: "the Bronx", "the Bay".

@@ -36,6 +36,8 @@ nonisolated extension UITestFixtures {
         case several
         /// Only old ones, the reveal pending.
         case reveal
+        /// Half of Greenwich Village (#297), over walks that reach it.
+        case neighborhood
 
         /// The place a seed outside New York City walks.
         var place: (region: Region, area: Area)? {
@@ -63,6 +65,20 @@ nonisolated extension UITestFixtures {
         return Double(arguments[flag + 1])
     }()
 
+    /// Only the `neighborhood` seed has any (#297): the walks of the others
+    /// would earn tiers of neighborhoods those suites say nothing about.
+    static var hidesNeighborhoods: Bool { isEnabled && milestoneCardSeed != .neighborhood }
+
+    private static let seededNeighborhood = "MN0202"
+
+    /// 120 of its blocks, of 203.
+    private static func neighborhoodBlocks(grid: StreetGrid) -> [Int] {
+        guard let neighborhoods = NeighborhoodBlocks(Region.newYorkCity.neighborhoods, grid: grid) else { return [] }
+        return Array((0 ..< grid.segmentCount).filter {
+            neighborhoods.code(ofSegment: $0) == seededNeighborhood && (50 ... 400).contains(grid.length(of: $0))
+        }.prefix(120))
+    }
+
     /// One file for every launch with a card seed; `nil` otherwise.
     static var milestoneLedgerURL: URL? {
         milestoneCardSeed == nil
@@ -72,13 +88,16 @@ nonisolated extension UITestFixtures {
     /// 480 Manhattan blocks (5.1 percent) and 240 in Brooklyn (1.0 percent),
     /// each a walk of its own 25 minutes apart, the last one days before the
     /// other regions' fixtures begin. For the `area` card, 960 in Manhattan
-    /// (10.3 percent) and none in Brooklyn.
+    /// (10.3 percent) and none in Brooklyn; for the `neighborhood` one, that
+    /// neighborhood's alone.
     static func milestoneWalksFixture(grid: StreetGrid, now: Date) -> [WalkedPointSnapshot] {
         guard seedsMilestones else { return [] }
         if let place = milestoneCardSeed?.place { return milestoneWalks(in: place.region, area: place.area, now: now) }
-        let blocks = milestoneCardSeed == .area
-            ? fixtureBlocks(grid: grid, count: 960)
-            : fixtureBlocks(grid: grid, count: 480) + fixtureBlocks(grid: grid, area: .brooklyn, count: 240)
+        let blocks = switch milestoneCardSeed {
+        case .area: fixtureBlocks(grid: grid, count: 960)
+        case .neighborhood: neighborhoodBlocks(grid: grid)
+        default: fixtureBlocks(grid: grid, count: 480) + fixtureBlocks(grid: grid, area: .brooklyn, count: 240)
+        }
         let spacing: TimeInterval = 25 * 60
         let zone = Region.newYorkCity.timeZone
         let end = WalkedDayKey(date: now, in: zone).advanced(by: -5, in: zone).noon(in: zone)
@@ -130,6 +149,15 @@ nonisolated extension UITestFixtures {
         return record
     }()
 
+    /// Which of `milestoneRecord`'s one of these seeds leaves to be seen.
+    private static func unseenIDs(for seed: MilestoneCardSeed?) -> Set<String> {
+        switch seed {
+        case .small: ["coverage.1.1.5"]
+        case .first: ["first.counted.1.1"]
+        default: ["coverage.1.1.5", "blocks.1.500", undatedID]
+        }
+    }
+
     /// `milestoneRecord` with what `seed`'s card has to say.
     static func milestoneRecord(for seed: MilestoneCardSeed?) -> MilestoneRecord {
         var record = milestoneRecord
@@ -159,10 +187,12 @@ nonisolated extension UITestFixtures {
                 ))
             }
             add(id, 20261121)
-        case .small: unsee(["coverage.1.1.5"])
-        case .first: unsee(["first.counted.1.1"])
-        case .several: unsee(["coverage.1.1.5", "blocks.1.500", undatedID])
+        case .small, .first, .several: unsee(unseenIDs(for: seed))
         case .reveal: record.reveal = .pending
+        case .neighborhood:
+            add("neighborhood.1.\(seededNeighborhood).25", 20261114)
+            record.entries[record.entries.count - 1].seen = true
+            add("neighborhood.1.\(seededNeighborhood).50", 20261121)
         case nil: break
         }
         return record

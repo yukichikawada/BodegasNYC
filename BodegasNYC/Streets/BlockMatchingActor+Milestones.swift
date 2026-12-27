@@ -11,6 +11,10 @@ nonisolated struct MilestoneEngine: Sendable {
     var directions: @Sendable (Region, StreetGrid) -> FreewayDirections? = {
         FreewayDirections.load($0, grid: $1)
     }
+    /// Read once per region with the directions (#297); `nil` where a region
+    /// has none or its sidecar is refused, and there are no neighborhoods.
+    /// Their blocks are counted only on the grid the sidecar was made with.
+    var neighborhoods: @Sendable (Region, StreetGrid) -> Neighborhoods? = { region, _ in region.neighborhoods }
     /// Whether each direction of a freeway has a milestone of its own. Off in
     /// v1 (#280 D5): turning it on adds ids and changes none.
     var hasDirectionMilestones = false
@@ -22,6 +26,7 @@ nonisolated struct MilestoneCache {
     nonisolated struct RegionState {
         let milestones: [Milestone]
         let freeways: [FreewayStretch]
+        let neighborhoods: NeighborhoodBlocks?
         var measures = MilestoneMeasures()
         /// The summary `measures` came from (`WalkedSummary.runsVersion`).
         var runsVersion: Int?
@@ -101,6 +106,13 @@ extension BlockMatchingActor {
                 measures: measures, next: nextMilestones(regionID: id, earned: earned)
             )
         }
+        // Named by the sidecar, but its blocks do not fit this street file:
+        // there is no number to show, so nothing of them is (#297 criterion 7).
+        snapshot.earned.removeAll { earned in
+            guard case .neighborhood(let region, _) = earned.milestone.subject,
+                  let numbers = snapshot.regions[region] else { return false }
+            return numbers.measures.neighborhoods.isEmpty
+        }
         return snapshot
     }
 
@@ -178,6 +190,7 @@ extension BlockMatchingActor {
     ) throws {
         let region = store.region
         let state = try refreshedMilestones(of: store)
+        let record = opening(neighborhoodsOf: state, in: region, record, &changes)
         let kept = Set(record.entries.map(\.id))
         let reached = (state.milestones + MilestoneCatalog.anywhere).filter { $0.isReached(in: state.measures) }
         let new = reached.filter { !kept.contains($0.id) }
@@ -195,7 +208,8 @@ extension BlockMatchingActor {
         WalkedPassProfile.mark("milestones: day rows")
         let days = rows.map {
             MilestoneReplay.days(
-                of: new + again, rows: $0, grid: store.grid, region: region, freeways: state.freeways
+                of: new + again, rows: $0, grid: store.grid, region: region, freeways: state.freeways,
+                neighborhoods: state.neighborhoods
             )
         } ?? [:]
         WalkedPassProfile.mark("milestones: replay")
@@ -210,6 +224,24 @@ extension BlockMatchingActor {
         }
     }
 
+    /// `record` as `region`'s neighborhoods are judged by (#297 E9): from the
+    /// first time any are, a tier of an earlier walk day is old. A ledger that
+    /// has judged nothing at all, new or just cleared, began with them, so a
+    /// walk between a Clear History and the next pass is new.
+    private func opening(
+        neighborhoodsOf state: MilestoneCache.RegionState, in region: Region,
+        _ record: MilestoneRecord, _ changes: inout MilestoneChanges
+    ) -> MilestoneRecord {
+        guard state.neighborhoods != nil else { return record }
+        if !record.neighborhoodRegionsEvaluated.contains(region.id) { changes.neighborhoodRegions.insert(region.id) }
+        guard record.neighborhoodsFirstRanAt == nil else { return record }
+        var opened = record
+        opened.neighborhoodsFirstRanAt = changes.neighborhoodsFirstRanAt
+            ?? (record.evaluatedRegions.isEmpty ? record.firstRanAt : ledgerNow)
+        changes.neighborhoodsFirstRanAt = opened.neighborhoodsFirstRanAt
+        return opened
+    }
+
     private var ledgerNow: Date { milestones?.ledger.now() ?? Date() }
 
     /// The region's milestones with the saved numbers, worked out again only
@@ -220,11 +252,16 @@ extension BlockMatchingActor {
         var state = milestoneCache.regions[id] ?? {
             let directions = milestones?.directions(store.region, store.grid)
             let listed = milestones?.hasDirectionMilestones == true ? directions : nil
+            let neighborhoods = NeighborhoodBlocks(
+                milestones?.neighborhoods(store.region, store.grid), grid: store.grid
+            )
             return MilestoneCache.RegionState(
                 milestones: MilestoneCatalog.milestones(
-                    in: store.region, routes: store.grid.routes, directions: listed
+                    in: store.region, routes: store.grid.routes, directions: listed,
+                    neighborhoods: neighborhoods?.neighborhoods
                 ),
-                freeways: FreewayStretch.all(of: store.grid, directions: directions)
+                freeways: FreewayStretch.all(of: store.grid, directions: directions),
+                neighborhoods: neighborhoods
             )
         }()
         let summary = try store.summary()
@@ -235,6 +272,7 @@ extension BlockMatchingActor {
                 walkedMillimeters: walked,
                 driven: try store.loadMasks()[.driving] ?? [:],
                 freeways: state.freeways,
+                neighborhoods: state.neighborhoods,
                 grid: store.grid,
                 region: store.region
             )
@@ -257,7 +295,7 @@ nonisolated extension MilestoneChanges {
     mutating func add(
         _ milestone: Milestone, on day: WalkedDayKey?, in region: Region, record: MilestoneRecord, now: Date
     ) {
-        let isOld = record.isOld(earnedOn: day, in: region)
+        let isOld = record.isOld(milestone, earnedOn: day, in: region)
         let entry = MilestoneEntry(
             id: milestone.id,
             earnedDay: (day ?? WalkedDayKey(date: now, in: region.timeZone)).value,
