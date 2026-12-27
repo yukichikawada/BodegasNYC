@@ -19,6 +19,11 @@ nonisolated extension UITestFixtures {
     /// `-UITestMilestoneRelaunch`: keeps the ledger an earlier launch with
     /// `-UITestMilestoneCard` left, as a real relaunch does.
     static let milestoneRelaunchArgument = "-UITestMilestoneRelaunch"
+    /// `-UITestMilestoneCardOnReturn <kinds>`: on each return from the
+    /// background the ledger starts over with the next of these kinds,
+    /// comma-separated, so one launch can show several medals (#328). The
+    /// walks stay the launch's, so a kind must be one they support.
+    static let milestoneCardOnReturnArgument = "-UITestMilestoneCardOnReturn"
 
     nonisolated enum MilestoneCardSeed: String {
         /// Ten percent of Manhattan, over walks that reach it.
@@ -190,6 +195,27 @@ nonisolated extension UITestFixtures {
               let data = try? JSONEncoder().encode(milestoneRecord(for: milestoneCardSeed)) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url)
+    }
+
+    /// `-UITestMilestoneCardOnReturn`. The ledger has the new record before
+    /// this returns, so before the scene is active and its refresh reads it:
+    /// the main thread waits, which is safe because the ledger never needs it.
+    @MainActor
+    static func reseedMilestonesOnReturn(in ledger: MilestoneLedger) {
+        guard seedsMilestones else { return }
+        var kinds = (argumentValue(after: milestoneCardOnReturnArgument) ?? "").split(separator: ",")
+            .compactMap { MilestoneCardSeed(rawValue: String($0)) }
+        guard !kinds.isEmpty else { return }
+        onReturnFromBackground {
+            guard !kinds.isEmpty else { return }
+            let record = milestoneRecord(for: kinds.removeFirst())
+            let isReplaced = DispatchSemaphore(value: 0)
+            Task.detached {
+                await ledger.replace(with: record)
+                isReplaced.signal()
+            }
+            isReplaced.wait()
+        }
     }
 }
 #endif

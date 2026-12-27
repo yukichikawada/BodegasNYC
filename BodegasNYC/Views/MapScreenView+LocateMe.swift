@@ -160,6 +160,9 @@ extension MapScreenView {
     /// not change during its wait.
     func locateMeEvents(_ content: some View) -> some View {
         content
+            #if DEBUG
+            .onAppear { UITestFixtures.moveMapOnReturn($cameraPosition) }
+            #endif
             .onChange(of: hasLeftMap) { _, hasLeft in
                 if hasLeft { cancelLocateRequest() }
             }

@@ -68,12 +68,28 @@ final class FiltersSearchUITests: XCTestCase {
         XCTAssertTrue(element.waitUntilHittable(timeout: 10), message)
     }
 
-    /// One launch for the three search parts below (#236): each ends on the map as a fresh launch shows it (no
-    /// sheet up, no search, the pin there), except the last, which runs last. An activity named after the old
-    /// test wraps each part, so a failure names it.
+    /// One launch for the floating buttons' place, the intro the Streets Walked button opens, both buttons hiding during
+    /// placement and the Settings menu without history (#236, #311; in `SettingsMenuUITests` before #328), then the three
+    /// search parts below (#236): each ends on the map as a fresh launch shows it (no sheet or menu up, no search, the
+    /// pin there), except the last, which runs last. The first part only reads the map, Not Now leaves it as it was (the
+    /// intro counts as seen from the start) and Cancel ends placement. An activity named after the old test wraps each
+    /// part, so a failure names it.
     @MainActor
-    func testSearchRowsTheMissCardAndShowOnMap() throws {
+    func testTheMapWithoutHistoryThenSearch() throws {
         let app = launch()
+        XCTContext.runActivity(named: "testLocateMeIsOnTheMapAndNotInTheTopBar") { _ in
+            FloatingButtonsParts.locateMeIsOnTheMapAndNotInTheTopBar(app)
+        }
+        XCTContext.runActivity(named: "testTheButtonOpensTheIntroWithNoHistory") { _ in
+            FloatingButtonsParts.theButtonOpensTheIntroWithNoHistory(app)
+        }
+        XCTContext.runActivity(named: "testBothButtonsHideDuringPlacement") { _ in
+            FloatingButtonsParts.bothButtonsHideDuringPlacement(app)
+        }
+        try XCTContext.runActivity(named: "testSettingsMenuWithoutHistory") { _ in
+            try SettingsMenuParts.settingsMenuWithoutHistory(app)
+        }
+        closeSettingsMenu(app)
         XCTContext.runActivity(named: "testFiltersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt") { _ in
             filtersSearchShowsRowsCountsOnTheBadgeAndClearFiltersEmptiesIt(app)
         }
@@ -213,7 +229,7 @@ enum TopBarParts {
     /// switch exists in portrait or landscape (#213 AC 1, the toolbar-fit assertion of the retired #160 eng D3
     /// test); fails_when=a control is missing or out of order, Locate Me is back in the bar, or any form of the
     /// switch (principal, trailing, a "List" button) is present; no_claim=overlap or truncation (screenshots),
-    /// other widths and sizes, the Duo, the floating buttons at AX5 (FloatingButtonsUITests, live QA).
+    /// other widths and sizes, the Duo, the floating buttons at AX5 (`FloatingButtonsParts`, live QA).
     static func topBarKeepsEveryControlAndNoModeSwitchInLandscape(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["Locate Me"].firstMatch.waitUntilExists(timeout: 20), "the map never appeared")
         assertNoModeSwitch(app, "AX5 portrait")

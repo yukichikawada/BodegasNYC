@@ -309,6 +309,14 @@ actor MilestoneLedger {
 
     // MARK: The file
 
+    #if DEBUG
+    /// `-UITestMilestoneCardOnReturn`: `record` in place of what is kept, file
+    /// and memory in one step of this actor, so no pass writes between them.
+    func replace(with record: MilestoneRecord) {
+        try? save(record)
+    }
+    #endif
+
     private func update(_ change: (inout MilestoneRecord) -> Void) {
         guard var next = record() else { return }
         change(&next)

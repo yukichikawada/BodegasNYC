@@ -87,13 +87,26 @@ final class SharedWalkUITests: XCTestCase {
         XCTAssertTrue(map.waitUntilGone(timeout: 5), "Done left the sheet up")
     }
 
+    /// One launch (#328) for the two waits: the first link lands during onboarding and is closed once seen, the second a
+    /// second after Your Blocks is up (`-UITestOpenURLOverSheet`), and its sheet is left open.
+    @MainActor
+    func testALinkWaitsForOnboardingAndForAnOpenSheet() throws {
+        let app = launch(
+            ["-UITestWalkedBlocks", "-UITestOpenURL", Self.validLink, "-UITestOpenURLOverSheet", Self.validLink],
+            onboarded: false
+        )
+        XCTContext.runActivity(named: "testALinkWaitsForOnboarding") { _ in aLinkWaitsForOnboarding(app) }
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(sharedWalkMap(app).waitUntilGone(timeout: 5), "Done left the sheet up")
+        XCTContext.runActivity(named: "testALinkWaitsForAnOpenSheet") { _ in aLinkWaitsForAnOpenSheet(app) }
+    }
+
     /// protects: AC 6 with onboarding pending: the link waits while onboarding shows and the sheet presents only
     /// after Skip ends it.
     /// fails_when: the sheet covers onboarding, or never presents after it.
     /// no_claim: the other onboarding exits (they share `finishOnboarding`).
     @MainActor
-    func testALinkWaitsForOnboarding() throws {
-        let app = launch(["-UITestOpenURL", Self.validLink], onboarded: false)
+    private func aLinkWaitsForOnboarding(_ app: XCUIApplication) {
         let skip = app.buttons["Skip"].firstMatch
         XCTAssertTrue(skip.waitUntilExists(timeout: 30), "onboarding never showed")
         wait(3)
@@ -107,8 +120,7 @@ final class SharedWalkUITests: XCTestCase {
     /// fails_when: the sheet presents while Your Blocks is up, dismisses it, or never presents after Done.
     /// no_claim: the exact 0.5 s gap (SharedWalkInboxTests), alerts and covers (same read-only check).
     @MainActor
-    func testALinkWaitsForAnOpenSheet() throws {
-        let app = launch(["-UITestWalkedBlocks", "-UITestOpenURL", Self.validLink, "-UITestOpenURLOverSheet"])
+    private func aLinkWaitsForAnOpenSheet(_ app: XCUIApplication) {
         // Your Blocks opens from the map's floating Streets Walked button
         // since #213 PR 2 (the menu row before).
         let yourBlocks = app.buttons["map.streetsWalked"]

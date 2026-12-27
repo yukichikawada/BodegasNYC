@@ -60,11 +60,13 @@ nonisolated extension UITestFixtures {
         }
     }
 
+    /// `.neighborhood` over `.neighborhoods`' walks (`-UITestMilestoneCardOnReturn`)
+    /// has the same tiers, half of Greenwich Village the one new.
     static func neighborhoodEntries(for seed: MilestoneCardSeed?) -> [MilestoneEntry] {
-        guard seed == milestoneCardSeed else { return [] }
+        guard seed == milestoneCardSeed || milestoneCardSeed == .neighborhoods else { return [] }
         // What the walks on Staten Island earn besides, seen already, so the
         // medal's fan is neighborhoods alone.
-        let others = seed == .neighborhoods ? ["first.counted.1.5", "coverage.1.5.1"].map {
+        let others = milestoneCardSeed == .neighborhoods ? ["first.counted.1.5", "coverage.1.5.1"].map {
             MilestoneEntry(
                 id: $0, earnedDay: 20261001, recordedAt: WalkedDayKey(value: 20261001).noon(in: .gmt), seen: true,
                 celebrated: true
@@ -73,6 +75,7 @@ nonisolated extension UITestFixtures {
         return others + seededNeighborhoods.flatMap { neighborhood in
             neighborhood.tiers.enumerated().map { index, tier in
                 let isNew = neighborhood.isNew && index == neighborhood.tiers.count - 1
+                    && (seed == .neighborhoods || neighborhood.code == "MN0202")
                 return MilestoneEntry(
                     id: "neighborhood.1.\(neighborhood.code).\(tier.id)", earnedDay: tier.day,
                     recordedAt: WalkedDayKey(value: tier.day).noon(in: .gmt), seen: !isNew, celebrated: !isNew

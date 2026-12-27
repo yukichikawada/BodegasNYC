@@ -41,14 +41,17 @@ final class LosAngelesUITests: XCTestCase {
         return app
     }
 
-    /// One launch (#236) for the map button, Your Blocks, the calendar, Progress and Rewind in Lancaster.
+    /// One launch (#236) for the map button, Your Blocks, the calendar, Progress and Rewind in Lancaster, then, with the
+    /// map moved over the ocean by a return (#328), Your Blocks there, which is left open.
     @MainActor
     func testLosAngelesScreens() throws {
-        let app = launch(["-UITestMapCenter", Self.lancaster])
+        let app = launch(["-UITestMapCenter", Self.lancaster, "-UITestMapCenterOnReturn", Self.ocean])
         XCTContext.runActivity(named: "testTheButtonReadsLancaster") { _ in buttonReadsLancaster(app) }
         XCTContext.runActivity(named: "testYourBlocksInLosAngeles") { _ in yourBlocksInLosAngeles(app) }
         XCTContext.runActivity(named: "testCalendarMarksAndADrivenDay") { _ in calendarMarksAndADrivenDay(app) }
         XCTContext.runActivity(named: "testRewindSaysWalksOnly") { _ in rewindSaysWalksOnly(app) }
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testOffTheStreetsInsideTheRectangle") { _ in offTheStreetsInsideTheRectangle(app) }
     }
 
     /// protects=DS3.3: with the map on Lancaster the button's VoiceOver value names Lancaster in full with
@@ -142,6 +145,7 @@ final class LosAngelesUITests: XCTestCase {
         rewind.tapAtRest()
         XCTAssertTrue(app.staticTexts["Walks only for now."].waitUntilExists(timeout: 5))
         app.buttons["Close Rewind"].tapAtRest()
+        XCTAssertTrue(app.staticTexts["Walks only for now."].waitUntilGone(timeout: 5), "Close left the Rewind card up")
     }
 
     /// protects=DS3.7 and DS3.3: inside region 2's rectangle over the ocean, Your Blocks opens with "Blocks
@@ -149,8 +153,7 @@ final class LosAngelesUITests: XCTestCase {
     /// the county ("Los Angeles County, ..."); fails_when=the line is missing, the zero line shows, or the
     /// button reads Lancaster; no_claim=Orange County's streets (the same rule, another point).
     @MainActor
-    func testOffTheStreetsInsideTheRectangle() throws {
-        let app = launch(["-UITestMapCenter", Self.ocean])
+    private func offTheStreetsInsideTheRectangle(_ app: XCUIApplication) {
         let button = app.buttons[Self.streetsWalkedID]
         XCTAssertTrue(
             button.waitUntil("to read the county", timeout: 40) {

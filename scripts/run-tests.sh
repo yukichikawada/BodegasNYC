@@ -7,7 +7,7 @@
 # simulators, and slow or hung UI-test runs on those clones.
 #
 # Usage: scripts/run-tests.sh [--ui] [--only <names>] [timeout_seconds]
-#   --ui                  also run BodegasNYCUITests (all of it, ~535 s).
+#   --ui                  also run BodegasNYCUITests (all of it, ~655 s).
 #   --only <names>        run only these UI tests, plus the unit target.
 #                         Comma-separated, or repeat the option. A name is a
 #                         class (RecapUITests) or Class/testMethod
@@ -19,12 +19,12 @@
 #                         of another class in the same file would pass; no
 #                         file holds two test classes today.
 #                         Example: --only RecapUITests,RecapCardUITests
-#                         (~31 s of UI testing). See CLAUDE.md for when a
+#                         (~57 s of UI testing). See CLAUDE.md for when a
 #                         subset is enough.
 #   TEST_TIMEOUT_SECONDS env var overrides the default cap (480s / 8min, or
 #   1200s / 20min with --ui: a cold build takes about 7 minutes before
 #   testing starts, then the unit tests about 165 s and the UI tests about
-#   535 s on a quiet Mac, 2026-12-23) too. The first run
+#   655 s, 2026-12-27) too. The first run
 #   after build/dd is cold (fresh checkout, worktree, toolchain change) compiles every package and
 #   takes about 7 minutes before testing starts; pass 900 for that one on a
 #   unit-only run (the --ui default of 1200 already covers it).
@@ -34,8 +34,8 @@
 # testing on, xcodebuild fanned --ui runs out to three fresh "Clone N of
 # iPhone 17 Pro" devices and the first UI launch on a clone took ~60s; on
 # 2026-11-04 the unit path's single clone hung at app install for the whole
-# cap. Measured without clones on 2026-12-23 (#311): 165 s for the unit
-# tests, 698 s for everything with --ui, after a warm build.
+# cap. Measured without clones on 2026-12-27 (#328): 165 s for the unit
+# tests, 818 s for everything with --ui, after a warm build.
 #
 # Toolchain: on macOS 27.2 Xcode 26.6's `xcodebuild test` can no longer
 # reach a simulator's instruments service ("DTServiceHubClient failed to
@@ -52,6 +52,13 @@
 # The pinned device is shut down after the run if it was shut down before
 # it (machine rule in ~/.claude/CLAUDE.md: a simulator stays booted only
 # while it is in use); one that was already booted is left booted.
+#
+# The script holds the Mac's idle sleep and system sleep assertions
+# (`caffeinate -i -s`; `pmset -g assertions` showed both, 2026-12-27) for as
+# long as it runs, the wait for the lock included (#328). A closed lid can
+# still put the Mac to sleep: keep it open, or the Mac on an external display,
+# during a run. Two runs failed on unrelated tests ("Timed out while
+# synthesizing event") on 2026-12-26 because it slept with the lid closed.
 #
 # DerivedData goes to build/dd inside this checkout (gitignored) rather than
 # ~/Library/Developer/Xcode/DerivedData. Xcode keys the default location by
@@ -197,6 +204,13 @@ else
   exit 1
 fi
 
+# Hold the sleep assertions: see the header. `-w $$` ends it with this script
+# however the script ends, a `kill -9` included; the EXIT trap below ends it
+# at once. Its output goes nowhere, so that a caller reading this script's output
+# through a pipe never waits for it.
+caffeinate -i -s -w $$ >/dev/null 2>&1 &
+CAFFEINATE_PID=$!
+
 # Serialize concurrent invocations (e.g. from other worktrees of this same
 # project) so two test runs never contend for the pinned device at once --
 # that contention is what makes xcodebuild fall back to cloning a device.
@@ -204,12 +218,13 @@ LOCK_DIR="/tmp/bodega-run-tests.lock"
 # Only a run that took the lock removes it: a waiter that times out must
 # leave the holder's lock in place.
 LOCK_HELD=0
-cleanup_lock() {
+cleanup() {
   if [ "$LOCK_HELD" -eq 1 ]; then
     rmdir "$LOCK_DIR" 2>/dev/null || true
   fi
+  kill "$CAFFEINATE_PID" 2>/dev/null || true
 }
-trap cleanup_lock EXIT
+trap cleanup EXIT
 
 WAITED=0
 while ! mkdir "$LOCK_DIR" 2>/dev/null; do

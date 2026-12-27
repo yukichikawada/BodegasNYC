@@ -40,9 +40,9 @@ final class RecapUITests: XCTestCase {
             "-firstRun.hasSeenStreetsWalkedIntro", "YES",
             // Recording off: the persisted intent outlives a run on the pinned device (#227).
             "-streetsWalked.isTrackingEnabled", "NO",
-            "-UITestWalkedDays",
+            "-UITestWalkedDays", "-streetsWalked.lastActiveRegion", "1",
             "-UITestNow", ISO8601DateFormatter().string(from: Self.pinnedNow)
-        ]
+        ] + RegionParts.lancasterOnReturn
         app.launchArguments += UITestLaunch.noAnimations
         app.launch()
         return app
@@ -50,7 +50,8 @@ final class RecapUITests: XCTestCase {
 
     /// One launch for Rewind, playback, landscape (#311) and Share Video (#236): Rewind closes, the next two end with
     /// Done, upright, and Your Walks keeps its tab and Recap month in view state that a new presentation starts afresh (October, not
-    /// playing), so the next part opens Recap as a fresh launch would. An activity named after each old test wraps its part, so a failure names it.
+    /// playing), so the next part opens Recap as a fresh launch would.
+    /// Then New York's history with the map moved to Lancaster by a return (#328). An activity named after each old test wraps its part, so a failure names it.
     @MainActor
     func testRewindThenRecapPlaysPausesTurnsAndSharesItsVideo() throws {
         let app = launch()
@@ -60,6 +61,12 @@ final class RecapUITests: XCTestCase {
         XCTContext.runActivity(named: "testRecapPlaysAndPauses") { _ in recapPlaysAndPauses(app) }
         XCTContext.runActivity(named: "testRecapInLandscape") { _ in recapInLandscape(app) }
         XCTContext.runActivity(named: "testShareVideoReachesTheShareSheet") { _ in shareVideoReachesTheShareSheet(app) }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["recap.shareVideo"].waitUntilGone(timeout: 5), "Done left the sheet up")
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testNewYorkHistoryWithTheMapOnLancaster") { _ in
+            RegionParts.newYorkHistoryWithTheMapOnLancaster(app)
+        }
     }
 
     /// protects=#221 AC 1, AC 2 and DS3 to DS5, DS7 end to end: Your Walks shows Calendar, Progress and Recap;
