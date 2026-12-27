@@ -98,7 +98,8 @@ enum MilestonesParts {
         app.descendants(matching: .any)[identifier]
     }
 
-    /// Starts and ends on Your Blocks, open at the top of its list, over the ledger of five percent of Manhattan.
+    /// Starts and ends on Your Blocks, opened at the top of its list while recording, over the ledger of five percent of
+    /// Manhattan.
     ///
     /// protects=DS4, DS8, DS11: with a ledger, Your Blocks' Milestones section lists the three latest places
     /// newest first, each titled as an event with its tiers, number now, next tier and date (month and year
@@ -155,7 +156,8 @@ enum MilestonesParts {
     }
 
     /// Starts on the map, in portrait, and ends in the list. Over a ledger whose Manhattan row opens its milestone: that
-    /// row is a button with its label inside, both with the identifier, so only `app.buttons` finds one element.
+    /// row is a button with its label inside, both with the identifier, so only `app.buttons` finds one element. Recording
+    /// may be on or off, which changes only the status line below See All, and Brooklyn's row is not read.
     ///
     /// protects=DS12: at the largest text in landscape, See All, the list's rows and a first are reached by
     /// scrolling, and each row stays inside the window's width; fails_when=a row runs past an edge, or the

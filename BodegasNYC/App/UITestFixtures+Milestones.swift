@@ -191,11 +191,15 @@ nonisolated extension UITestFixtures {
 
     /// Writes the seed where the ledger will first read it.
     static func seedMilestones(at url: URL) {
-        guard seedsMilestones, !CommandLine.arguments.contains(milestoneRelaunchArgument) else { return }
-        write(milestoneRecord(for: milestoneCardSeed), to: url)
+        guard seedsMilestones, !CommandLine.arguments.contains(milestoneRelaunchArgument),
+              let data = try? JSONEncoder().encode(milestoneRecord(for: milestoneCardSeed)) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url)
     }
 
-    /// `-UITestMilestoneCardOnReturn`.
+    /// `-UITestMilestoneCardOnReturn`. The ledger has the new record before
+    /// this returns, so before the scene is active and its refresh reads it:
+    /// the main thread waits, which is safe because the ledger never needs it.
     @MainActor
     static func reseedMilestonesOnReturn(in ledger: MilestoneLedger) {
         guard seedsMilestones else { return }
@@ -204,15 +208,14 @@ nonisolated extension UITestFixtures {
         guard !kinds.isEmpty else { return }
         onReturnFromBackground {
             guard !kinds.isEmpty else { return }
-            write(milestoneRecord(for: kinds.removeFirst()), to: ledger.url)
-            Task { await ledger.readAgain() }
+            let record = milestoneRecord(for: kinds.removeFirst())
+            let isReplaced = DispatchSemaphore(value: 0)
+            Task.detached {
+                await ledger.replace(with: record)
+                isReplaced.signal()
+            }
+            isReplaced.wait()
         }
-    }
-
-    private static func write(_ record: MilestoneRecord, to url: URL) {
-        guard let data = try? JSONEncoder().encode(record) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url)
     }
 }
 #endif

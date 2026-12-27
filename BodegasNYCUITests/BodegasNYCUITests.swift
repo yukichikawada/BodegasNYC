@@ -63,7 +63,9 @@ final class BodegasNYCUITests: XCTestCase {
         // A device another test left in landscape would fail this one.
         XCUIDevice.shared.orientation = .portrait
         let app = launchWithFixtures(
-            ["-UITestPhotoFailsUntilRetry"] + BottomCardParts.addTipArguments, seenStreetsWalkedIntro: false
+            ["-UITestPhotoFailsUntilRetry", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+                + BottomCardParts.addTipArguments,
+            seenStreetsWalkedIntro: false
         )
         XCTContext.runActivity(named: "testStreetsWalkedIntroPresentsClosesAndReopens") { _ in
             streetsWalkedIntroPresentsClosesAndReopens(app)

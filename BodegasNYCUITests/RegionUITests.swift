@@ -59,21 +59,6 @@ final class RegionUITests: XCTestCase {
 
     // MARK: A Lancaster walk
 
-    /// One launch (#328) for one walked Lancaster block with the map on Lancaster, then, moved by a return, outside every
-    /// region; recording, which the second needs, and which the first's numbers do not depend on. Its sheet stays open.
-    @MainActor
-    func testALancasterWalkOnTheMapAndOutsideEveryRegion() throws {
-        let app = launch([
-            "-UITestLancasterWalk", "-UITestMapCenter", Self.lancaster, "-UITestMapCenterOnReturn", Self.outside,
-            "-streetsWalked.lastActiveRegion", "1"
-        ], recording: true)
-        XCTContext.runActivity(named: "testALancasterWalkReadsOnTheButtonAndInOneRow") { _ in
-            aLancasterWalkReadsOnTheButtonAndInOneRow(app)
-        }
-        leaveAndReturn(app)
-        XCTContext.runActivity(named: "testOutsideEveryRegionWhileRecording") { _ in outsideEveryRegionWhileRecording(app) }
-    }
-
     /// protects=AC 12 with a walk in the region (#251 DS3.2, DS3.3): Lancaster's one walked block reads
     /// "Lancaster, less than 0.1 percent" on the button with the map on Lancaster, "Los Angeles County, 1 of
     /// 283,835 blocks, less than 0.1 percent, 1 walked, 0 driven." as region 2's total and "Lancaster, 1 of
@@ -81,7 +66,8 @@ final class RegionUITests: XCTestCase {
     /// walked there); fails_when=the walk is not counted in Lancaster or the total, or New York City is listed
     /// with nothing walked; no_claim=real GPS on Lancaster blocks (the fixture walks a centreline).
     @MainActor
-    private func aLancasterWalkReadsOnTheButtonAndInOneRow(_ app: XCUIApplication) {
+    func testALancasterWalkReadsOnTheButtonAndInOneRow() throws {
+        let app = launch(["-UITestLancasterWalk", "-UITestMapCenter", Self.lancaster, "-streetsWalked.lastActiveRegion", "1"])
         openYourBlocks(app, value: "Lancaster, less than 0.1 percent")
         let row = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         let county = "Los Angeles County, 1 of 283,835 blocks, less than 0.1 percent, 1 walked, 0 driven."
@@ -93,8 +79,6 @@ final class RegionUITests: XCTestCase {
         )
         XCTAssertTrue(staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.0"].exists },
                       "New York City is listed with no walked block")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(row.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
     // MARK: The Bay Area (#252 PR B)
@@ -157,8 +141,16 @@ final class RegionUITests: XCTestCase {
     /// button keeps the last active region's label and number; fails_when=the line is missing, the recording
     /// line goes, the zero line shows, or the button changes face; no_claim=fixes delivered while recording
     /// (the fixtures' backend delivers none; "recording in Lancaster" is the history and the intent).
+    ///
+    /// Its own launch, not a return on another's (#328): it is the only test that proves the saved last active region is
+    /// read at launch with the map outside. The map picks no region and there is no fix, and the saved one, region 2, is
+    /// not the first-run default, New York City, which the button would read if the saved one were lost.
     @MainActor
-    private func outsideEveryRegionWhileRecording(_ app: XCUIApplication) {
+    func testOutsideEveryRegionWhileRecording() throws {
+        let app = launch(
+            ["-UITestLancasterWalk", "-UITestMapCenter", Self.outside, "-streetsWalked.lastActiveRegion", "2"],
+            recording: true
+        )
         // #251 PR B: region 2's whole-region place is "Los Angeles County" (both areas counted).
         openYourBlocks(app, value: "Los Angeles County, less than 0.1 percent")
         let line = app.staticTexts["yourBlocks.notCountedHere"]

@@ -310,10 +310,10 @@ actor MilestoneLedger {
     // MARK: The file
 
     #if DEBUG
-    /// The file was replaced from outside (`-UITestMilestoneCardOnReturn`).
-    func readAgain() {
-        loaded = nil
-        hasLoaded = false
+    /// `-UITestMilestoneCardOnReturn`: `record` in place of what is kept, file
+    /// and memory in one step of this actor, so no pass writes between them.
+    func replace(with record: MilestoneRecord) {
+        try? save(record)
     }
     #endif
 

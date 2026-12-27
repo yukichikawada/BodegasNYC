@@ -101,7 +101,8 @@ final class MilestoneMomentUITests: XCTestCase {
     }
 
     /// One launch (#328) for the medals that open no celebration, then the reveal's relaunch: the small one's list leads
-    /// to the record and to Start Recording in the same sheet; several and the reveal each come new with a return.
+    /// to Start Recording in the same sheet, then the record, which is read while recording, and recording is turned
+    /// off again; several and the reveal each come new with a return.
     @MainActor
     func testTheMedalsThatOpenTheList() throws {
         let app = launch("small", ["-UITestLocationAlways", "-UITestMilestoneCardOnReturn", "several,reveal"])
@@ -110,6 +111,11 @@ final class MilestoneMomentUITests: XCTestCase {
         }
         app.buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Your Blocks"].waitUntilGone(timeout: 5), "Done left Your Blocks up")
+        MilestonesParts.openYourBlocks(app)
+        XCTContext.runActivity(named: "testRecordInYourBlocksAndSeeAll") { _ in
+            MilestonesParts.recordInYourBlocksAndSeeAll(app)
+        }
+        stopRecordingInYourBlocks(app)
         leaveAndReturn(app)
         XCTContext.runActivity(named: "testSeveralOpenTheList") { _ in severalOpenTheList(app) }
         leaveAndReturn(app)
@@ -194,8 +200,8 @@ final class MilestoneMomentUITests: XCTestCase {
     /// protects=DS6 for a small milestone: a tap opens the list with its row on screen and no celebration, and
     /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
     /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
-    /// The way out of the list is Back, to the record's part (#328) and the Start Recording part (#311), whose button
-    /// closes the sheet. Done from the list is `severalOpenTheList`'s.
+    /// The way out of the list is Back, to the Start Recording part (#311), whose button closes the sheet. Done from the
+    /// list is `severalOpenTheList`'s. Ends in Your Blocks, recording.
     @MainActor
     private func smallMilestoneOpensTheListAndStartsRecording(_ app: XCUIApplication) {
         let medal = medal(app)
@@ -208,9 +214,6 @@ final class MilestoneMomentUITests: XCTestCase {
         )
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
         tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
-        XCTContext.runActivity(named: "testRecordInYourBlocksAndSeeAll") { _ in
-            MilestonesParts.recordInYourBlocksAndSeeAll(app)
-        }
         XCTContext.runActivity(named: "testStartRecordingFromTheMedalsList") { _ in
             startRecordingFromTheMedalsList(app, medal)
         }
@@ -231,6 +234,20 @@ final class MilestoneMomentUITests: XCTestCase {
         app.buttons["map.streetsWalked"].tapAtRest()
         XCTAssertTrue(scrollSheet(app, to: status), "Your Blocks did not reopen")
         XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "it reads \"\(status.label)\"")
+    }
+
+    /// From Your Blocks, recording, to the map with recording off, as the launch had it.
+    @MainActor
+    private func stopRecordingInYourBlocks(_ app: XCUIApplication) {
+        let stop = app.buttons["Stop Recording"].firstMatch
+        XCTAssertTrue(scrollSheet(app, to: stop), "no Stop Recording")
+        stop.tap()
+        let status = app.staticTexts["yourBlocks.status"]
+        XCTAssertTrue(
+            status.waitUntil(label: "Recording is off. Your blocks stay.", timeout: 5), "it reads \"\(status.label)\""
+        )
+        app.buttons["Done"].tap()
+        XCTAssertTrue(status.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
     /// protects=owner O3: three new ones are one medal by that name, and a tap opens the list, with no celebration,

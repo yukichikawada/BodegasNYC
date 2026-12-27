@@ -53,11 +53,12 @@
 # it (machine rule in ~/.claude/CLAUDE.md: a simulator stays booted only
 # while it is in use); one that was already booted is left booted.
 #
-# The Mac is held awake for the whole run, the wait for the lock included
-# (#328): two runs failed on unrelated tests ("Timed out while synthesizing
-# event") because the Mac slept with the lid closed (2026-12-26). It is
-# `caffeinate -i -s`; `-s` holds only on AC power, so on battery a closed lid
-# can still put the Mac to sleep.
+# The script holds the Mac's idle sleep and system sleep assertions
+# (`caffeinate -i -s`; `pmset -g assertions` showed both, 2026-12-27) for as
+# long as it runs, the wait for the lock included (#328). A closed lid can
+# still put the Mac to sleep: keep it open, or the Mac on an external display,
+# during a run. Two runs failed on unrelated tests ("Timed out while
+# synthesizing event") on 2026-12-26 because it slept with the lid closed.
 #
 # DerivedData goes to build/dd inside this checkout (gitignored) rather than
 # ~/Library/Developer/Xcode/DerivedData. Xcode keys the default location by
@@ -203,7 +204,7 @@ else
   exit 1
 fi
 
-# Hold the Mac awake: see the header. `-w $$` ends it with this script
+# Hold the sleep assertions: see the header. `-w $$` ends it with this script
 # however the script ends, a `kill -9` included; the EXIT trap below ends it
 # at once. Its output goes nowhere, so that a caller reading this script's output
 # through a pipe never waits for it.
