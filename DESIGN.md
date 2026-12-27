@@ -891,6 +891,11 @@ opens the milestone screen for its newest one (one not celebrated yet first); Yo
 do not open.
 VoiceOver: each row is one element, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next, October 30,
 2026."; Back returns focus to See All.
+A neighborhood (#297 DS5, DS8, DS11) has a row in the section only, like any other: "Walked half of Greenwich
+Village.", four dots (a quarter, half, three quarters, finished), "59% now · 75% next"; under way from its first
+walked block. The full list has none: there are 197. Its dots are what was earned and stay; the percent is the
+number now, rounded down, so it never shows a tier's number before the tier is earned. VoiceOver reads the dot
+between the places of one neighborhood ("SoHo · Little Italy") as a pause, here and in every other name.
 
 **Milestone medal on the map** (`MilestoneMedalLayer`, `MilestoneMapMedal`, `MilestoneOffer`, #307; it replaces the
 milestone card of #280 PR 3): the bottom slot's object for milestones not yet seen, with no card, button or close. It
@@ -902,7 +907,7 @@ rays behind the front one, which alone is struck: the back ones are blank metal,
 reveal's front medal has how many there are ("99+" from 100). The rays fade out over the last 16pt before each edge that
 cuts them: the baseline, the buttons and the safe area. A medal here
 has its number at 0.42 of the diameter and no rim words; a first has a symbol, `figure.walk` in the walked colour or
-`car.fill` in gold. Each has a 2pt white outer rim (3pt under Increase Contrast) and a shadow (y 4, blur 10, black at
+`car.fill` in gold, and a finished neighborhood a `checkmark` (#297 DS7). Each has a 2pt white outer rim (3pt under Increase Contrast) and a shadow (y 4, blur 10, black at
 35%), so it stands off streets of its own colour.
 Label: the milestone's name ("Ten percent of Manhattan."), "Three new milestones." or "Nine milestones so far.", never
 "new" for the old ones; `.subheadline` bold, `.primary`, up to 3 lines, ending in a small `chevron.forward` in
@@ -914,12 +919,12 @@ A tap opens the milestone screen for a big one and the full list, scrolled to th
 the reveal open the list. A tap with something over the map does nothing. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
 and it stays up until one of the two. One per open of the app: one on the map never grows, and one held back spends nothing.
 Held back in placement, the first add and Rewind. VoiceOver: one button, "Ten percent of Manhattan. 960 of 9,300
-blocks.", hint "Opens the medal." or "Opens Milestones.", with a Dismiss action and the escape gesture for the flick;
+blocks.", hint "Opens the medal." or "Opens Milestones." ("Shows the neighborhood." for a neighborhood's small one), with a Dismiss action and the escape gesture for the flick;
 the title is said once when it drops. Its motion is under Motion.
 
 **Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
 DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
-1,000 blocks, 100 miles), opened only by a tap, on the medal, a list row or a notification. `MilestoneStageLayout` places it. The burst's
+1,000 blocks, 100 miles, half of a neighborhood or a finished one), opened only by a tap, on the medal, a list row or a notification. `MilestoneStageLayout` places it. The burst's
 coins and open rays pass behind the words while they fly; once the medal has settled, its faint rays end before
 the words and buttons, and nothing is behind them. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
 accessibility sizes), its blocks fitted above the medal, which rests at 0.38 of the width (0.22) on the map's
@@ -932,6 +937,15 @@ appearance for walking (`MilestoneMedal.metal(for:in:)` is the one switch), so t
 and pale iron in dark. Letters are white where white has 4.5 to 1 on the metal and a near-black of it where not.
 Gold is one gold in both; in light its rays and coins take the driven line's deeper gold, which shows on white. A
 place that counts driven blocks reads "Of Blocks", not "On Foot".
+A neighborhood's medal (#297 DS7) has its name on top and, for half, "50%" over "OF ITS BLOCKS"; for finished, a
+`checkmark` at 0.3 of the diameter over "FINISHED". Never "ALL" or "95%": finished is 95 percent of the blocks. The
+name on top (DS13, `MilestoneMedal.topLine`) is whole while it fits two lines at the rim words' least size (0.6 of
+theirs); then its first place, with that place's own bracket. A bracket never moves to another place: "A · B (East)" is
+"A", or "B (East)" if another neighborhood has an A. A bracket that does not fit beside its place takes a third line
+("BEDFORD-STUYVESANT" over "(WEST)"; "50%" is then 0.3 of the diameter, not 0.34, to keep the words off the inner ring)
+and is never cut; only a place is, with an ellipsis. The title always has the whole name. Its map fits the
+neighborhood's outline and lights its walked blocks only; half counts up to 50, and finished has no counter, as a
+freeway has none.
 Motion is under Interaction. VoiceOver gets the still screen, focus on the name, then count, date, Share, Done.
 **The permission row** (`MilestoneNotifyRow`, #280 PR 4, DS10): on the resting screen of the first new milestone opened,
 16pt under the date and scrolling with the words, "Get these when they happen." in `.subheadline` `.primary` beside
@@ -944,7 +958,7 @@ fold, and one that was not scrolled to comes back on the next new milestone. Aft
 **Milestone notification** (`MilestoneNotifications`, `MilestoneBackgroundPass`, #280 PR 4, DS7, DS10, DS13): local, sent
 while the app records in the background, at most one per pass and one pass per 5 minutes. The medal's words: title
 "Ten percent of Manhattan.", body "930 blocks." for a share of a place; the name alone for the rest ("First block in
-Brooklyn.", "All of the 405."); "Three new milestones." for several. Plain, never "just", no badge, the system's own
+Brooklyn.", "All of the 405."); a neighborhood's "Walked half of Greenwich Village." with "102 blocks."; "Three new milestones." for several. Plain, never "just", no badge, the system's own
 sound. While the phone is driving (Motion & Fitness has it in a vehicle, or its last fix is faster than 7 m/s) it is
 passive: no sound and no banner, only the list. Never for a milestone from before Milestones first ran. A tap marks what it names seen
 and opens it on the map once nothing else is up (a pushed detail is popped; a sheet is waited for, as a walk link
@@ -954,6 +968,8 @@ medal drops while a tap waits. Clear History takes delivered ones away.
 **Milestone picture** (`MilestonePicture`, #280 PR 3): the Share a Walk picture's size and band (360 x 450pt at
 3x, black, #1C1C1E band, "My Bodegas"), with the medal on its rays where the map would be, then the name, the
 count and the date. No map, route, street or coordinate, no link; the share sheet gets the picture and the name.
+A neighborhood's has its published outline on the rays in the medal's place, 240pt at most, a 4pt line in the
+walked colour over a 30% fill of it, and never a street in it (#297 E5).
 
 **Your Walks sheet** (`YourWalksSheet`, `WalkCalendarView`, `WalkDayView`, `WalkProgressChart`, #170
 PR 1 and PR 2, DS1 to DS8): opened in one tap by the top bar's Your Walks button, `calendar`,
@@ -1598,3 +1614,4 @@ card's tip is flicked away like the other cards and has a close only where it sc
 | 2026-12-23 | #307 the milestone medal on the map (owner direction C; design D1 to D5, DS5 to DS14): the milestone card is gone; its medal, or a fan of up to three, drops bottom leading with a short label and a chevron, dips once, opens on a tap and leaves on a flick down, with a light haptic, the app's third; "Couldn't reach the map." now outranks it | The owner found the card too muted for an achievement and its x like a web pop-up; amends "no medal anywhere else" for this one place. The x on the other cards is a separate issue |
 | 2026-12-23 | #313 bottom cards are flicked away (spec D1 to D9, eng E1 to E7, design DS1 to DS11; DS11, decided on the build: a card that is flicked away shows whole, and scrolls with its x when it would not): the recorder card, the add tip, the streets banner and the recap card lose their x and leave with the medal's flick down, under a small `.secondary` grabber; one dip per launch shows the way; a card that has to scroll keeps its x, as do Rewind, the tip popover and the form's tip; a flicked recap is retired for good, as its x did | The owner found the x like a web pop-up (2026-12-22), and the slot now has one way to send a message away. A 40pt drag can retire a recap by mistake: kept to match #221, since the month stays in Your Walks. Voice Control cannot be checked on a simulator, so it is an owner device check |
 | 2026-12-25 | #280 PR 4 milestone notifications (design DS7, DS10, DS13; owner D3): a local notification for milestones earned while recording in the background, in the medal's words, passive while driving; one permission row, "Get these when they happen." with Notify Me, on the first new milestone's resting screen; Milestone Notifications in the Settings menu only after a no, or once the row was passed over, when it raises the prompt; a tap opens the milestone and its celebration still plays | The owner wants to hear about a milestone with the phone in a pocket. A prompt out of nowhere is refused, and once refused only Settings can undo it, so the ask comes when its worth has just been seen; a banner or sound at the wheel is a distraction |
+| 2026-12-26 | #297 PR 1 neighborhood milestones (design DS5, DS7 to DS11, DS13; owner O1 to O4, E5): a quarter, half, three quarters and finished (95%) of each of New York City's 197 neighborhoods; half and finished celebrate, the others are quiet; "Walked half of {name}." everywhere; rows in Your Blocks only; the finished medal is a checkmark over FINISHED; the shared picture is the outline | A borough's percent moves too slowly to reward a week of walking. A picture that leaves the phone shows a published boundary and never where someone walked |

@@ -63,6 +63,8 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
 
     /// By ascending city code.
     let all: [Neighborhood]
+    /// Each code's position in `all`.
+    private let positions: [String: Int]
     private let datasetStamp: UInt32
     private let regionID: Int
     private let segments: SegmentIndex
@@ -102,6 +104,11 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
         return segments
     }
 
+    /// The position in `all` of the city's `code`.
+    func position(of code: String) -> Int? { positions[code] }
+
+    func neighborhood(code: String) -> Neighborhood? { positions[code].map { all[$0] } }
+
     // MARK: Parsing
 
     /// Parses a sidecar and checks all that can be checked without its grid.
@@ -122,10 +129,10 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
         let segmentCount = Int(try reader.uint32())
         let count = Int(try reader.uint16())
         var neighborhoods: [Neighborhood] = []
-        var codes: Set<String> = []
+        var positions: [String: Int] = [:]
         for position in 0 ..< count {
             let neighborhood = try Self.readNeighborhood(&reader, position: position)
-            guard codes.insert(neighborhood.code).inserted else {
+            guard positions.updateValue(position, forKey: neighborhood.code) == nil else {
                 throw LoadError.duplicateCode(neighborhood.code)
             }
             neighborhoods.append(neighborhood)
@@ -143,6 +150,7 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
             guard blocks == neighborhood.blockCount else { throw LoadError.blockCountMismatch(neighborhood.code) }
         }
         all = neighborhoods
+        self.positions = positions
         segments = SegmentIndex(bytes: bytes)
     }
 

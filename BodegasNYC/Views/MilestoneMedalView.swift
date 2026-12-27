@@ -70,6 +70,8 @@ struct MilestoneMetalColors {
 /// lines of small capitals. Everything on it scales with `diameter`, not
 /// with the text size: it is a picture, and the name under it says the same.
 struct MilestoneMedalView: View {
+    private typealias Words = MilestoneMedalWords
+
     let medal: MilestoneMedal
     let diameter: CGFloat
     let colors: MilestoneMetalColors
@@ -90,22 +92,24 @@ struct MilestoneMedalView: View {
             ))
             Circle().strokeBorder(Color(colors.rim), lineWidth: ring)
             Circle().inset(by: ring).strokeBorder(.white.opacity(0.35), lineWidth: ring)
-            VStack(spacing: diameter * 0.01) {
-                if showsWords { small(medal.top, lines: 2).frame(width: diameter * 0.62) }
+            VStack(spacing: diameter * (isTight ? -0.02 : 0.01)) {
+                if showsWords {
+                    small(medal.top, lines: Words.topLines(of: medal.top)).frame(width: diameter * Words.topWidth)
+                }
                 if let symbol = medal.symbol {
                     Image(systemName: symbol)
                         .resizable()
                         .scaledToFit()
                         .fontWeight(.bold)
-                        .frame(width: diameter * 0.5, height: diameter * 0.5)
+                        .frame(width: diameter * symbolSize, height: diameter * symbolSize)
                 } else {
                     Text(medal.number)
-                        .font(.displayArt(size: diameter * (showsWords ? 0.34 : 0.42), weight: .black))
+                        .font(.displayArt(size: diameter * numberSize, weight: .black))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
                         .frame(width: diameter * 0.76)
                 }
-                if showsWords { small(medal.bottom, lines: 1).frame(width: diameter * 0.6) }
+                if showsWords { small(medal.bottom, lines: 1).frame(width: diameter * Words.bottomWidth) }
             }
             .foregroundStyle(Color(colors.ink))
         }
@@ -113,13 +117,21 @@ struct MilestoneMedalView: View {
         .accessibilityHidden(true)
     }
 
+    /// Between two lines of words it is about as tall as the number is.
+    private var symbolSize: CGFloat { showsWords ? 0.3 : 0.5 }
+
+    private var numberSize: CGFloat { !showsWords ? 0.42 : isTight ? 0.3 : 0.34 }
+
+    /// Three lines over a number: the number gives way, or the line under it lands on the ring.
+    private var isTight: Bool { showsWords && medal.symbol == nil && Words.topLines(of: medal.top) > 2 }
+
     private func small(_ text: String, lines: Int) -> some View {
         Text(text.uppercased())
-            .font(.system(size: diameter * 0.07, weight: .heavy))
-            .tracking(diameter * 0.007)
+            .font(.system(size: diameter * Words.fontSize, weight: .heavy))
+            .tracking(diameter * Words.tracking)
             .multilineTextAlignment(.center)
             .lineLimit(lines)
-            .minimumScaleFactor(0.6)
+            .minimumScaleFactor(Words.minimumScale)
     }
 }
 

@@ -42,13 +42,17 @@ extension MilestoneMapMedal {
                 hasRays = true
             case .reveal(let count):
                 medals = [.count(count, lastActive: lastActive)]
-                    + earned.prefix(Self.fanCount - 1).map { medal($0).blank }
+                    + (snapshot?.revealed ?? []).prefix(Self.fanCount - 1).map { medal($0).blank }
                 hasRays = true
             }
             diameter = isBig ? Self.bigDiameter : Self.smallDiameter
             title = offer.title(in: catalog)
-            accessibilityLabel = [title, offer.message].compactMap(\.self).joined(separator: " ")
-            if case .screen = offer.opens { hint = .rowHint } else { hint = .listHint }
+            accessibilityLabel = AppCopy.spokenPlaces([title, offer.message].compactMap(\.self).joined(separator: " "))
+            hint = switch offer.opens {
+            case .screen: .rowHint
+            case .list: .listHint
+            case .neighborhood: .neighborhoodHint
+            }
         }
     }
 }

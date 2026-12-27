@@ -6,7 +6,8 @@ import UIKit
 /// the medal on its rays where that one has a map. There is no map, no
 /// street and no block on it: only the medal, the name, the count and the
 /// date, so it says nothing of where anyone walked beyond the place or
-/// freeway the milestone is named for.
+/// freeway the milestone is named for. A neighborhood's has its published
+/// boundary in the medal's place, and no walked street in it (#297 E5).
 enum MilestonePicture {
     /// Everything on the picture, so what it can say is tested as text.
     nonisolated struct Content: Equatable {
@@ -14,15 +15,20 @@ enum MilestonePicture {
         let title: String
         /// "930 of 9,300 blocks." and "Dec 3, 2026", whichever there are.
         let lines: [String]
+        /// Drawn in place of the medal, in its metal; a neighborhood's only.
+        let outline: [[Coordinate]]?
 
         init(_ moment: MilestoneMoment) {
             medal = moment.medal
             title = moment.title
             lines = [moment.detail, moment.date.text].compactMap(\.self)
+            outline = moment.outline
         }
     }
 
     static let medalDiameter: CGFloat = 220
+    /// The outline's longer side at most: the medal's place is 300pt tall or so.
+    private static let outlineSide: CGFloat = 240
     private static let inset = SharedWalkCard.inset
     /// The name takes at most half the picture's height with its lines.
     private static let titleSizes: [CGFloat] = [34, 30, 26, 22]
@@ -43,7 +49,7 @@ enum MilestonePicture {
             let medalArea = CGRect(x: 0, y: 0, width: size.width, height: size.height - bandHeight)
             context.cgContext.saveGState()
             context.cgContext.clip(to: medalArea)
-            if let award = award(content.medal) {
+            if let award = award(content) {
                 award.draw(at: CGPoint(
                     x: medalArea.midX - award.size.width / 2, y: medalArea.midY - award.size.height / 2
                 ))
@@ -86,8 +92,9 @@ enum MilestonePicture {
         }
     }
 
-    /// The app's own medal and rays, at rest.
-    private static func award(_ medal: MilestoneMedal) -> UIImage? {
+    /// The app's own medal and rays, at rest, or the outline on them.
+    private static func award(_ content: Content) -> UIImage? {
+        let medal = content.medal
         let rays = MilestoneMotion().rays(at: MilestoneMotion.atRest)
         let colors = MilestoneMetalColors(medal.metal, isDark: true) // the picture always is
         let renderer = ImageRenderer(content: ZStack {
@@ -95,7 +102,12 @@ enum MilestonePicture {
                 .frame(width: medalDiameter * 2.4, height: medalDiameter * 2.4)
                 .rotationEffect(.degrees(rays.degrees))
                 .opacity(rays.opacity)
-            MilestoneMedalView(medal: medal, diameter: medalDiameter, colors: colors)
+            if let outline = content.outline {
+                NeighborhoodOutline(rings: outline, color: Color(colors.base))
+                    .frame(width: outlineSide, height: outlineSide)
+            } else {
+                MilestoneMedalView(medal: medal, diameter: medalDiameter, colors: colors)
+            }
         })
         renderer.scale = SharedWalkCard.scale
         return renderer.uiImage

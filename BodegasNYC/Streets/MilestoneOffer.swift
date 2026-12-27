@@ -20,8 +20,9 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     /// later open. With `limitedTo`, only those are offered: a medal
     /// already up never takes on more.
     init?(_ snapshot: MilestoneSnapshot, limitedTo ids: Set<String>? = nil) {
-        if ids == nil, snapshot.reveal == .pending, !snapshot.earned.isEmpty {
-            kind = .reveal(snapshot.earned.count)
+        let revealed = snapshot.revealed
+        if ids == nil, snapshot.reveal == .pending, !revealed.isEmpty {
+            kind = .reveal(revealed.count)
             self.ids = []
             return
         }
@@ -52,10 +53,13 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     }
 
     /// What a tap opens (#307): the milestone screen for one big milestone;
-    /// the Milestones list otherwise, at a small one's row.
+    /// the Milestones list otherwise, at a small one's row, but a small one of
+    /// a neighborhood leads to that neighborhood (#297 DS9), which has no row
+    /// in the list.
     nonisolated enum Destination: Hashable, Sendable {
         case screen(EarnedMilestone)
         case list(row: String?)
+        case neighborhood(region: Int, code: String)
     }
 
     var opens: Destination {
@@ -65,11 +69,19 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     /// The same for a notification's milestones (#280 PR 4).
     static func destination(for milestones: [EarnedMilestone]) -> Destination {
         guard milestones.count == 1, let earned = milestones.first else { return .list(row: nil) }
-        return earned.milestone.size == .big ? .screen(earned) : .list(row: MilestoneLadder(earned.milestone)?.id)
+        if earned.milestone.size == .big { return .screen(earned) }
+        if case .neighborhood(let region, let code) = earned.milestone.subject {
+            return .neighborhood(region: region, code: code)
+        }
+        return .list(row: MilestoneLadder(earned.milestone)?.id)
     }
 }
 
 nonisolated extension MilestoneSnapshot {
+    /// What the one card for the old milestones counts: those of the list it
+    /// opens. Neighborhoods have no such card (#297 DS10).
+    var revealed: [EarnedMilestone] { earned.filter { $0.milestone.family != .neighborhood } }
+
     /// The line under `milestone`'s name, by the region's last numbers;
     /// `isLater` when it stands beside an earlier day's date.
     func detail(of milestone: Milestone, isLater: Bool = false) -> String? {
@@ -89,6 +101,8 @@ nonisolated struct MilestoneMoment: Identifiable, Sendable, Equatable {
     /// A big milestone whose celebration has not played. Otherwise the
     /// screen opens at rest.
     let celebrates: Bool
+    /// A neighborhood's boundary, which its picture shows (#297 E5).
+    let outline: [[Coordinate]]?
 
     var id: String { earned.id }
     var milestone: Milestone { earned.milestone }
@@ -108,11 +122,20 @@ nonisolated struct MilestoneMoment: Identifiable, Sendable, Equatable {
         detail = snapshot.detail(of: earned.milestone, isLater: !isToday)
         date = AppCopy.milestoneDate(earned.entry.day, isDayKnown: earned.entry.isDayKnown)
         celebrates = !earned.entry.celebrated
+        if case .neighborhood(_, let code) = earned.milestone.subject {
+            outline = region.neighborhoods?.neighborhood(code: code)?.outline
+        } else {
+            outline = nil
+        }
     }
 
-    /// The share a place's celebration counts up to (design DS3).
+    /// The share a place's celebration counts up to (design DS3). A finished
+    /// neighborhood has none, as a freeway: its number is not a hundred.
     var countsTo: Int? {
-        if case .percent(let tier) = milestone.goal { tier } else { nil }
+        switch milestone.goal {
+        case .percent(let tier), .neighborhoodPercent(let tier): tier
+        default: nil
+        }
     }
 }
 
@@ -130,13 +153,15 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
     let top: String
     let number: String
     let bottom: String
-    /// Struck in place of the number, on a first's map medal only (#307 D4).
+    /// Struck in place of the number: on a first's map medal (#307 D4), and a
+    /// finished neighborhood's (#297 DS7), since finished is 95 percent.
     let symbol: String?
 
     static func metal(for milestone: Milestone, in region: Region) -> Metal {
         switch milestone.goal {
         case .freeway, .firstDriven, .firstFreeway: .gold
-        case .percent, .blocks, .miles, .firstCounted, .firstWalked: .walked(region.palette)
+        case .percent, .blocks, .miles, .firstCounted, .firstWalked, .neighborhoodPercent, .neighborhoodFinished:
+            .walked(region.palette)
         }
     }
 
@@ -144,6 +169,10 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
     init?(_ milestone: Milestone, in region: Region) {
         typealias Words = AppCopy.MilestoneMoment
         let place = AppCopy.milestonePlace(milestone.subject, in: region)
+        func neighborhood() -> String {
+            Self.topLine(place, among: region.neighborhoods?.all.map(\.name) ?? [])
+        }
+        var symbol: String?
         switch milestone.goal {
         case .freeway:
             let route: UInt16
@@ -160,10 +189,15 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
             (top, number, bottom) = (place, AppCopy.groupedCount(tier), Words.blocks.copy.text)
         case .miles(let tier):
             (top, number, bottom) = (place, AppCopy.groupedCount(tier), Words.miles.copy.text)
+        case .neighborhoodPercent(let tier):
+            (top, number, bottom) = (neighborhood(), "\(tier)%", Words.ofItsBlocks.copy.text)
+        case .neighborhoodFinished:
+            (top, number, bottom) = (neighborhood(), "", Words.finished.copy.text)
+            symbol = "checkmark"
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway:
             return nil
         }
-        symbol = nil
+        self.symbol = symbol
         metal = Self.metal(for: milestone, in: region)
     }
 }

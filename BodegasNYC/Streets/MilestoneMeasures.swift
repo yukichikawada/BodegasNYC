@@ -38,6 +38,9 @@ nonisolated struct MilestoneMeasures: Sendable, Equatable {
     var routes: [UInt16: Share] = [:]
     /// The same of each known direction, by its key.
     var directions: [UInt16: [String: Share]] = [:]
+    /// Of each neighborhood's blocks, by its code, the walked ones (#297):
+    /// driving counts for none. Empty in a region without neighborhoods.
+    var neighborhoods: [String: Share] = [:]
 
     init() {}
 
@@ -48,9 +51,11 @@ nonisolated struct MilestoneMeasures: Sendable, Equatable {
         walkedMillimeters: Int = 0,
         driven: [UInt32: UInt16] = [:],
         freeways: [FreewayStretch] = [],
+        neighborhoods: NeighborhoodBlocks? = nil,
         grid: StreetGrid,
         region: Region
     ) {
+        self.neighborhoods = neighborhoods?.shares(walked: summary.walkedIDs) ?? [:]
         for row in AreaProgress.counted(summary.progress, modeCounts: summary.modeCounts, in: region) {
             areas[row.area.code] = Share(count: row.walked, total: row.total)
             self.region.count += row.walked
@@ -90,6 +95,7 @@ nonisolated struct MilestoneMeasures: Sendable, Equatable {
         case .area(_, let code): areas[code] ?? Share()
         case .route(_, let id): directions[id]?.values.min { $0.fraction < $1.fraction } ?? routes[id] ?? Share()
         case .routeDirection(_, let id, let direction): directions[id]?[direction] ?? Share()
+        case .neighborhood(_, let code): neighborhoods[code] ?? Share()
         }
     }
 }
@@ -159,7 +165,9 @@ nonisolated extension Milestone {
     /// `anywhere`), earn it.
     func isReached(in measures: MilestoneMeasures) -> Bool {
         switch goal {
-        case .percent(let tier): measures.share(of: subject).reaches(percent: tier)
+        case .percent(let tier), .neighborhoodPercent(let tier): measures.share(of: subject).reaches(percent: tier)
+        case .neighborhoodFinished:
+            measures.share(of: subject).reaches(percent: MilestoneTiers.neighborhoodFinishPercent)
         case .freeway: measures.share(of: subject).reaches(percent: MilestoneTiers.freewayPercent)
         case .blocks(let tier): measures.walkedBlocks >= tier
         case .miles(let tier): measures.walkedMillimeters >= tier * MilestoneTiers.millimetersPerMile
@@ -184,7 +192,8 @@ nonisolated struct MilestoneStep: Sendable, Equatable, Identifiable {
 
     /// The next step of each ladder of `milestones` (one region's): the
     /// first tier not in `earned`, in the catalog's order. A place is listed
-    /// at zero, a freeway only once some of it is driven. Reads only
+    /// at zero, a freeway only once some of it is driven and a neighborhood
+    /// only once a block of it is walked (of 197, most are not). Reads only
     /// `measures`, so it is safe on the main actor (eng E14).
     static func next(
         among milestones: [Milestone],
@@ -194,19 +203,23 @@ nonisolated struct MilestoneStep: Sendable, Equatable, Identifiable {
         struct Ladder: Hashable { let family: MilestoneFamily, subject: MilestoneSubject }
         var seen = Set<Ladder>()
         return milestones.compactMap { milestone in
-            guard !earned.contains(milestone.id), let step = step(to: milestone, measures: measures) else { return nil }
+            // The step first: it is nil for most, and an id is a string to build.
+            guard let step = step(to: milestone, measures: measures), !earned.contains(milestone.id) else { return nil }
             let ladder = Ladder(family: milestone.family, subject: milestone.subject)
             return seen.insert(ladder).inserted ? step : nil
         }
     }
 
     /// `nil` for a first, which has no way to be part done, and a freeway
-    /// not started.
+    /// or a neighborhood not started.
     private static func step(to milestone: Milestone, measures: MilestoneMeasures) -> MilestoneStep? {
         let share = measures.share(of: milestone.subject)
         switch milestone.goal {
         case .percent(let tier):
             guard share.total > 0 else { return nil }
+            return MilestoneStep(milestone: milestone, current: share.count, target: share.target(percent: tier))
+        case .neighborhoodPercent, .neighborhoodFinished:
+            guard share.count > 0, let tier = milestone.goal.sharePercent else { return nil }
             return MilestoneStep(milestone: milestone, current: share.count, target: share.target(percent: tier))
         case .freeway:
             guard isStarted(milestone.subject, measures) else { return nil }

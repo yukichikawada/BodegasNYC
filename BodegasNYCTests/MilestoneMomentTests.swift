@@ -334,7 +334,8 @@ struct MilestoneMomentTests {
         let content = MilestonePicture.Content(moment)
         #expect(content.title == "Ten percent of Manhattan.")
         #expect(content.lines == ["930 of 9,300 blocks.", "Dec 3, 2026"] && content.medal == moment.medal)
-        #expect(Mirror(reflecting: content).children.compactMap(\.label) == ["medal", "title", "lines"])
+        #expect(Mirror(reflecting: content).children.compactMap(\.label) == ["medal", "title", "lines", "outline"])
+        #expect(content.outline == nil, "an outline is a neighborhood's only (#297)")
 
         let item = MilestoneShareItem(moment)
         #expect(item.image.size == SharedWalkCard.size && item.image.scale == SharedWalkCard.scale)

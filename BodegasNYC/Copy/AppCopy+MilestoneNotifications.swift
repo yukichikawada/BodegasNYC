@@ -29,7 +29,7 @@ nonisolated extension AppCopy {
         let subject = first.milestone.subject
         let region = subject.regionID.flatMap { catalog.region(id: $0) }
         var body: CopyString?
-        if case .percent = first.milestone.goal,
+        if first.milestone.goal.sharePercent != nil,
            let share = region.flatMap({ snapshot.regions[$0.id]?.measures.share(of: subject) }) {
             body = CopyString(kind: .body, text: share.count == 1 ? "1 block." : "\(groupedCount(share.count)) blocks.")
         }

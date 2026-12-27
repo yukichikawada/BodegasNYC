@@ -72,7 +72,7 @@ extension StreetsWalkedViewModel {
     func milestoneCardDidShow(_ offer: MilestoneOffer) {
         guard milestoneOffer.offer == offer, !milestoneOffer.isShown else { return }
         milestoneOffer.isShown = true
-        if isSceneActive { announce(offer.title(in: matcher.catalog)) }
+        if isSceneActive { announce(AppCopy.spokenPlaces(offer.title(in: matcher.catalog))) }
     }
 
     /// The medal reached the map (#307 D3).

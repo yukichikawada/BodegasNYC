@@ -14,6 +14,15 @@ nonisolated struct MilestoneReplay {
     /// The freeways asked about, and which of them each block is in.
     private let freeways: [FreewayStretch]
     private var freewaysOfBlock: [UInt32: [Int]] = [:]
+    /// `nil` when no neighborhood is asked about.
+    private let neighborhoods: NeighborhoodBlocks?
+    /// Each neighborhood's walked blocks so far, and the tiers asked about
+    /// and not reached, lowest first, by the count that reaches them. There
+    /// are 788, too many to judge again on every day (#297 E8).
+    private var neighborhoodCounts: [Int] = []
+    private var neighborhoodTiers: [[(count: Int, id: String)]] = []
+    /// The neighborhood tiers the day being added reached.
+    private var reachedTiers: [String] = []
 
     /// The days of `milestones` (all of `region` or `anywhere`); one with no
     /// day the rows can show is absent. `freeways` are the region's, every
@@ -23,17 +32,24 @@ nonisolated struct MilestoneReplay {
         rows: [TravelMode: WalkedDayRows],
         grid: StreetGrid,
         region: Region,
-        freeways: [FreewayStretch] = []
+        freeways: [FreewayStretch] = [],
+        neighborhoods: NeighborhoodBlocks? = nil
     ) -> [String: WalkedDayKey] {
-        var replay = MilestoneReplay(milestones, grid: grid, region: region, freeways: freeways)
-        var pending = milestones
+        var replay = MilestoneReplay(
+            milestones, grid: grid, region: region, freeways: freeways, neighborhoods: neighborhoods
+        )
+        // Neighborhoods are judged as their blocks are added.
+        var pending = milestones.filter { $0.family != .neighborhood }
+        var waiting = replay.neighborhoodTiers.reduce(0) { $0 + $1.count }
         var found: [String: WalkedDayKey] = [:]
         let days = rows.values.reduce(into: Set<WalkedDayKey>()) { days, mode in
             days.formUnion(mode.masks.keys)
             days.formUnion(mode.meters.keys)
         }
-        for day in days.sorted() where !pending.isEmpty {
+        for day in days.sorted() where !pending.isEmpty || waiting > 0 {
             replay.add(day, rows)
+            for id in replay.reachedTiers { found[id] = day }
+            waiting -= replay.reachedTiers.count
             pending.removeAll { milestone in
                 guard milestone.isReached(in: replay.measures) else { return false }
                 found[milestone.id] = day
@@ -43,8 +59,12 @@ nonisolated struct MilestoneReplay {
         return found
     }
 
-    private init(_ milestones: [Milestone], grid: StreetGrid, region: Region, freeways: [FreewayStretch]) {
+    private init(
+        _ milestones: [Milestone], grid: StreetGrid, region: Region, freeways: [FreewayStretch],
+        neighborhoods: NeighborhoodBlocks?
+    ) {
         self.grid = grid
+        self.neighborhoods = milestones.contains { $0.family == .neighborhood } ? neighborhoods : nil
         countsDriven = region.hasDriving
         let asked = Set(milestones.compactMap { milestone -> UInt16? in
             switch milestone.subject {
@@ -64,9 +84,24 @@ nonisolated struct MilestoneReplay {
             // route is done only when each of them is.
             measures.measure(stretch, driven: [:])
         }
+        if let all = self.neighborhoods?.neighborhoods { follow(milestones, in: all) }
+    }
+
+    /// The tiers of `milestones`, by neighborhood.
+    private mutating func follow(_ milestones: [Milestone], in all: Neighborhoods) {
+        neighborhoodCounts = Array(repeating: 0, count: all.all.count)
+        neighborhoodTiers = Array(repeating: [], count: all.all.count)
+        for milestone in milestones {
+            guard case .neighborhood(_, let code) = milestone.subject, let percent = milestone.goal.sharePercent,
+                  let position = all.position(of: code) else { continue }
+            let whole = MilestoneMeasures.Share(total: all.all[position].blockCount)
+            neighborhoodTiers[position].append((whole.target(percent: percent), milestone.id))
+        }
+        for position in neighborhoodTiers.indices { neighborhoodTiers[position].sort { $0.count < $1.count } }
     }
 
     private mutating func add(_ day: WalkedDayKey, _ rows: [TravelMode: WalkedDayRows]) {
+        reachedTiers = []
         if let walking = rows[.walking] {
             measures.walkedMillimeters += MilestoneMeasures.millimeters(walking.meters[day] ?? 0)
             for (id, mask) in walking.masks[day] ?? [:] where Self.passes(id, mask, &walked) {
@@ -91,10 +126,20 @@ nonisolated struct MilestoneReplay {
     private mutating func addWalked(_ id: UInt32) {
         guard let index = grid.index(ofPhysicalID: id) else { return }
         measures.walkedBlocks += 1
+        // Walked, whatever was driven before: a neighborhood counts no drive.
+        if let position = neighborhoods?.position(ofBlock: id) { addToNeighborhood(position) }
         // Driven on an earlier day, a street block is counted already.
         if countsDriven, BlockMatcher.isWalked(mask: driven[id] ?? 0),
            grid.roadClass(for: index) == StreetGrid.streetClass { return }
         count(index)
+    }
+
+    private mutating func addToNeighborhood(_ position: Int) {
+        neighborhoodCounts[position] += 1
+        while let next = neighborhoodTiers[position].first, next.count <= neighborhoodCounts[position] {
+            reachedTiers.append(next.id)
+            neighborhoodTiers[position].removeFirst()
+        }
     }
 
     private mutating func addDriven(_ id: UInt32) {

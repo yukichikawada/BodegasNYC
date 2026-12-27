@@ -21,7 +21,7 @@ nonisolated struct MilestoneSnapshot: Sendable, Equatable {
 /// The milestones that share a row of the record (#280 design DS4): a
 /// place's percents, a region's blocks or miles, a freeway, or one first.
 nonisolated enum MilestoneLadder: Sendable, Hashable {
-    /// The region's total, or a listed area.
+    /// The region's total, a listed area, or a neighborhood (#297).
     case place(MilestoneSubject)
     /// Blocks in a region that reads distance in blocks, miles elsewhere.
     case distance(region: Int)
@@ -33,7 +33,8 @@ nonisolated enum MilestoneLadder: Sendable, Hashable {
     /// (#280 D5): its row would need each direction's state.
     init?(_ milestone: Milestone) {
         switch (milestone.goal, milestone.subject) {
-        case (.percent, let subject): self = .place(subject)
+        case (.percent, let subject), (.neighborhoodPercent, let subject), (.neighborhoodFinished, let subject):
+            self = .place(subject)
         case (.blocks, let subject), (.miles, let subject):
             guard let region = subject.regionID else { return nil }
             self = .distance(region: region)
@@ -65,6 +66,8 @@ nonisolated enum MilestoneLadder: Sendable, Hashable {
     /// Every milestone of the ladder, lowest first.
     func milestones(in region: Region) -> [Milestone] {
         switch self {
+        case .place(.neighborhood(let id, let code)):
+            MilestoneCatalog.neighborhood(.neighborhood(region: id, code: code))
         case .place(let subject):
             MilestoneTiers.coveragePercents.map { Milestone(subject: subject, goal: .percent($0)) }
         case .distance(let id):
@@ -81,6 +84,7 @@ nonisolated enum MilestoneLadder: Sendable, Hashable {
     var id: String {
         switch self {
         case .place(.area(let region, let code)): "\(region).\(code)"
+        case .place(.neighborhood(let region, let code)): "\(region).\(code)"
         case .place(let subject): "\(subject.regionID ?? 0).all"
         case .distance(let region): "\(region).distance"
         case .freeway(let region, let route): "\(region).freeway.\(route)"
@@ -148,7 +152,8 @@ struct MilestonesContent: Equatable {
     var latest: [MilestoneRow] = []
     /// Then up to three of the others, nearest their next tier first.
     var next: [MilestoneRow] = []
-    /// The full list.
+    /// The full list. A neighborhood has a row in the section only (#297
+    /// DS5): 197 of them have a screen of their own.
     var groups: [MilestoneGroup] = []
 
     static let hidden = MilestonesContent(state: .hidden)
