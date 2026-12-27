@@ -92,9 +92,9 @@ struct MilestoneMedalView: View {
             ))
             Circle().strokeBorder(Color(colors.rim), lineWidth: ring)
             Circle().inset(by: ring).strokeBorder(.white.opacity(0.35), lineWidth: ring)
-            VStack(spacing: diameter * 0.01) {
+            VStack(spacing: diameter * (isTight ? -0.02 : 0.01)) {
                 if showsWords {
-                    small(medal.top, lines: Words.topLines).frame(width: diameter * Words.topWidth)
+                    small(medal.top, lines: Words.topLines(of: medal.top)).frame(width: diameter * Words.topWidth)
                 }
                 if let symbol = medal.symbol {
                     Image(systemName: symbol)
@@ -104,7 +104,7 @@ struct MilestoneMedalView: View {
                         .frame(width: diameter * symbolSize, height: diameter * symbolSize)
                 } else {
                     Text(medal.number)
-                        .font(.displayArt(size: diameter * (showsWords ? 0.34 : 0.42), weight: .black))
+                        .font(.displayArt(size: diameter * numberSize, weight: .black))
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
                         .frame(width: diameter * 0.76)
@@ -119,6 +119,11 @@ struct MilestoneMedalView: View {
 
     /// Between two lines of words it is about as tall as the number is.
     private var symbolSize: CGFloat { showsWords ? 0.3 : 0.5 }
+
+    private var numberSize: CGFloat { !showsWords ? 0.42 : isTight ? 0.3 : 0.34 }
+
+    /// Three lines over a number: the number gives way, or the line under it lands on the ring.
+    private var isTight: Bool { showsWords && medal.symbol == nil && Words.topLines(of: medal.top) > 2 }
 
     private func small(_ text: String, lines: Int) -> some View {
         Text(text.uppercased())

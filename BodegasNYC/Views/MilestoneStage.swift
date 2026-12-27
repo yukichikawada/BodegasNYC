@@ -287,7 +287,7 @@ struct MilestoneStage: View {
                 // Up and out, over the map, not down over the name.
                 .scaleEffect(motion.countScale(at: time), anchor: .bottom)
             if !layout.isAccessibilitySize {
-                Text(moment.medal.top)
+                Text(moment.medal.topOnOneLine)
                     .font(.displayArt(size: layout.counterSize * 0.26))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

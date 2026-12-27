@@ -940,9 +940,12 @@ place that counts driven blocks reads "Of Blocks", not "On Foot".
 A neighborhood's medal (#297 DS7) has its name on top and, for half, "50%" over "OF ITS BLOCKS"; for finished, a
 `checkmark` at 0.3 of the diameter over "FINISHED". Never "ALL" or "95%": finished is 95 percent of the blocks. The
 name on top (DS13, `MilestoneMedal.topLine`) is whole while it fits two lines at the rim words' least size (0.6 of
-theirs); then its first place with the name's bracketed part ("A · B (East)" is "A (East)"); then that cut with an
-ellipsis. The title always has the whole name. Its map fits the neighborhood's outline and lights its walked blocks
-only; half counts up to 50, and finished has no counter, as a freeway has none.
+theirs); then its first place, with that place's own bracket. A bracket never moves to another place: "A · B (East)" is
+"A", or "B (East)" if another neighborhood has an A. A bracket that does not fit beside its place takes a third line
+("BEDFORD-STUYVESANT" over "(WEST)"; "50%" is then 0.3 of the diameter, not 0.34, to keep the words off the inner ring)
+and is never cut; only a place is, with an ellipsis. The title always has the whole name. Its map fits the
+neighborhood's outline and lights its walked blocks only; half counts up to 50, and finished has no counter, as a
+freeway has none.
 Motion is under Interaction. VoiceOver gets the still screen, focus on the name, then count, date, Share, Done.
 **The permission row** (`MilestoneNotifyRow`, #280 PR 4, DS10): on the resting screen of the first new milestone opened,
 16pt under the date and scrolling with the words, "Get these when they happen." in `.subheadline` `.primary` beside

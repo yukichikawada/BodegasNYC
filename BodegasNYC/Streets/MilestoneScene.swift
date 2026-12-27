@@ -157,7 +157,7 @@ extension BlockMatchingActor {
             if case .percent = milestone.goal, store.region.hasDriving { driven = summary.drivenIDs }
             var neighborhoods: NeighborhoodBlocks?
             if case .neighborhood = milestone.subject {
-                neighborhoods = NeighborhoodBlocks(
+                neighborhoods = actor.milestoneCache.regions[regionID]?.neighborhoods ?? NeighborhoodBlocks(
                     actor.milestones?.neighborhoods(store.region, store.grid), grid: store.grid
                 )
             }

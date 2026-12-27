@@ -146,28 +146,37 @@ struct NeighborhoodContentTests {
         }
     }
 
-    /// protects=DS13 for all 197 names: the medal's top line fits its two lines at the least size, a name that fits
-    /// is whole, a shortened one is its first place with the bracketed part or that cut with an ellipsis, and the
-    /// full list is kept with the run; and no line of any of the medals, as SwiftUI lays it out at the sizes the screen
-    /// draws it at, is cut; fails_when=a line does not fit, or two neighborhoods have one line; no_claim=how it looks (the
-    /// kept pictures).
+    /// protects=DS13 for all 197 names: the medal's top line fits its lines at the least size, a short one is one of
+    /// the name's places, no two are alike, and the full list is kept with the run; a bracket is whole and beside the
+    /// place it follows in the name; and no line of any of the medals, as SwiftUI lays it out at the sizes the screen
+    /// draws it at, is cut, nor the name on the counter's plate; fails_when=a line does not fit, two neighborhoods have
+    /// one line, a bracket has an ellipsis in it or none to close it, or a bracket is on a place that does not have it;
+    /// no_claim=how it looks (the kept pictures).
     @Test func everyNameHasATopLine() throws {
         let neighborhoods = try #require(Region.newYorkCity.neighborhoods)
+        let names = neighborhoods.all.map(\.name)
         var printed: [String] = [], cut = 0
         for neighborhood in neighborhoods.all {
-            let line = MilestoneMedal.topLine(neighborhood.name)
-            let plain = line.replacingOccurrences(of: "\u{00A0}", with: " ")
+            let line = MilestoneMedal.topLine(neighborhood.name, among: names)
+            let plain = line.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\n", with: " ")
             #expect(MilestoneMedalWords.fitsTop(line), "\(neighborhood.name): \(line)")
             if plain != neighborhood.name {
                 cut += 1
-                let first = neighborhood.name.components(separatedBy: " \u{00B7} ")[0]
+                let places = neighborhood.name.components(separatedBy: " \u{00B7} ")
                 let start = plain.replacingOccurrences(of: "\u{2026}", with: "").components(separatedBy: " (")[0]
-                #expect(first.hasPrefix(start) && !start.isEmpty, "\(neighborhood.name): \(line)")
+                #expect(places.contains { $0.hasPrefix(start) } && !start.isEmpty, "\(neighborhood.name): \(line)")
             }
-            printed.append(plain == neighborhood.name ? plain : "\(neighborhood.name) -> \(plain)")
+            let hasRightBrackets = plain.components(separatedBy: " \u{00B7} ").allSatisfy { place in
+                !place.contains("(") || neighborhood.name.components(separatedBy: " \u{00B7} ").contains(place)
+            }
+            #expect(hasRightBrackets, "\(neighborhood.name): \(line)")
+            let brackets = plain.split(separator: "(").dropFirst()
+            #expect(brackets.allSatisfy { $0.contains(")") && !$0.contains("\u{2026}") }, "\(line)")
+            printed.append(plain == neighborhood.name && !line.contains("\n")
+                ? plain : "\(neighborhood.name) -> \(line.replacingOccurrences(of: "\n", with: " / "))")
         }
         #expect(printed.count == 197 && cut < 197)
-        let lines = neighborhoods.all.map { MilestoneMedal.topLine($0.name) }
+        let lines = names.map { MilestoneMedal.topLine($0, among: names) }
         #expect(Set(lines).count == lines.count, "\(Dictionary(grouping: lines) { $0 }.filter { $1.count > 1 }.keys)")
         for neighborhood in neighborhoods.all {
             let milestone = try #require(MilestoneCatalog.milestone(id: N.id("50", neighborhood.code)))
@@ -176,18 +185,32 @@ struct NeighborhoodContentTests {
                 let isCut = MilestoneMedalPicture.cutsAWord(medal, diameter: diameter)
                 #expect(isCut == false, "\(medal.top) at \(diameter)")
             }
+            for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874)] {
+                let layout = MilestoneStageLayout(size: size, isCompact: false, isAccessibilitySize: false)
+                let font = UIFont.systemFont(ofSize: layout.counterSize * 0.26 * 0.6, weight: .heavy, width: .condensed)
+                let width = (medal.topOnOneLine as NSString).size(withAttributes: [.font: font]).width
+                #expect(width <= layout.counterPlate.width - 24, "\(medal.topOnOneLine) on the plate: \(width)")
+            }
         }
         Attachment.record(printed.joined(separator: "\n"), named: "neighborhood-top-lines.txt")
         print("NEIGHBORHOOD-TOP-LINES \(cut) shortened\n" + printed.joined(separator: "\n"))
     }
 
-    /// protects=DS13's order, whatever the widths: whole, then the first place with the name's bracketed part unless
-    /// it has its own, then cut from the end; fails_when=the direction is lost or a step is skipped; no_claim=which
-    /// names need it.
+    /// protects=DS13's order, whatever the widths: whole, then the first place with its own bracket, then that
+    /// bracket on its own line, then the place cut from the end, bracket kept; a later place's bracket is its own, and
+    /// that place stands in only when another name has the first; fails_when=a bracket moves or is cut, or a step is
+    /// skipped; no_claim=which names need it.
     @Test func howATopLineIsShortened() {
-        func line(_ name: String, _ limit: Int) -> String { MilestoneMedal.topLine(name) { $0.count <= limit } }
+        func line(_ name: String, _ limit: Int, among names: [String] = []) -> String {
+            MilestoneMedal.topLine(name, among: names) { $0.split(separator: "\n").allSatisfy { $0.count <= limit } }
+        }
         #expect(line("Alpha \u{00B7} Beta (East)", 40) == "Alpha\u{00A0}\u{00B7} Beta (East)")
-        #expect(line("Alpha \u{00B7} Beta (East)", 14) == "Alpha (East)")
+        #expect(line("Alpha \u{00B7} Beta (East)", 14, among: ["Alpha \u{00B7} Beta (East)", "Beta (West)"]) == "Alpha")
+        for other in ["Alpha", "Gamma \u{00B7} Alpha", "Alpha (West)"] {
+            #expect(line("Alpha \u{00B7} Beta (East)", 14, among: [other]) == "Beta (East)", "\(other)")
+        }
+        #expect(line("Alphabet (East)", 10) == "Alphabet\n(East)")
+        #expect(line("Alphabet (East)", 7) == "Alphab\u{2026}\n(East)")
         #expect(line("Alpha (North) \u{00B7} Beta", 14) == "Alpha (North)")
         #expect(line("Alpha (North) \u{00B7} Beta (East)", 14) == "Alpha (North)")
         #expect(line("Alpha \u{00B7} Beta", 8) == "Alpha")
@@ -320,22 +343,39 @@ struct NeighborhoodContentTests {
         #expect(NeighborhoodShape(rings: []).path(in: frame).isEmpty)
     }
 
-    /// protects=what the drawn medal looks like, kept to be looked at: half, finished, the longest name and a small
-    /// one, at the screen's and the map's sizes; fails_when=one renders nothing; no_claim=taste.
+    /// protects=a neighborhood medal's words stay inside its pale ring, two lines on top or three; fails_when=a line is
+    /// wide enough or low enough to reach the ring; no_claim=other places' medals.
+    @Test func noWordIsOnTheRing() throws {
+        for neighborhood in try #require(Region.newYorkCity.neighborhoods).all {
+            for goal in ["50", "finished"] {
+                let milestone = try #require(MilestoneCatalog.milestone(id: N.id(goal, neighborhood.code)))
+                let medal = try #require(MilestoneMedal(milestone, in: .newYorkCity))
+                #expect(MilestoneMedalPicture.inkOnTheRing(medal, diameter: 128) == 0, "\(medal.topOnOneLine) \(goal)")
+            }
+        }
+    }
+
+    /// protects=what the drawn medal looks like, kept to be looked at: half, finished, the longest name, a split one,
+    /// and the ones with a bracket on its own line or left out, at the smallest and largest sizes the screen draws;
+    /// fails_when=one renders nothing; no_claim=taste.
     @Test func theMedalsAreDrawn() throws {
         let neighborhoods = try #require(Region.newYorkCity.neighborhoods)
         let longest = try #require(neighborhoods.all.max { $0.name.count < $1.name.count })
+        func code(_ name: String) throws -> String { try #require(neighborhoods.all.first { $0.name == name }).code }
         for (name, id) in [
             ("half", N.id("50")), ("finished", N.id("finished")), ("longest", N.id("finished", longest.code)),
-            ("split", N.id("50", "MN0201"))
+            ("split", N.id("50", "MN0201")),
+            ("bedstuy-west", N.id("50", try code("Bedford-Stuyvesant (West)"))),
+            ("bedstuy-east", N.id("finished", try code("Bedford-Stuyvesant (East)"))),
+            ("claremont", N.id("50", try code("Claremont Village \u{00B7} Claremont (East)")))
         ] {
             let milestone = try #require(MilestoneCatalog.milestone(id: id))
             let medal = try #require(MilestoneMedal(milestone, in: .newYorkCity))
-            for isDark in [false, true] {
-                let colors = MilestoneMetalColors(medal.metal, isDark: isDark)
-                let image = try #require(MilestoneMedalPicture.render(medal, diameter: 170, colors: colors))
+            for diameter in [128, 237] as [CGFloat] {
+                let colors = MilestoneMetalColors(medal.metal, isDark: diameter > 200)
+                let image = try #require(MilestoneMedalPicture.render(medal, diameter: diameter, colors: colors))
                 Attachment.record(
-                    try #require(image.pngData()), named: "neighborhood-medal-\(name)\(isDark ? "-dark" : "").png"
+                    try #require(image.pngData()), named: "neighborhood-medal-\(name)-\(Int(diameter)).png"
                 )
             }
         }

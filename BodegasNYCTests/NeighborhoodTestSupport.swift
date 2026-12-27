@@ -116,6 +116,26 @@ enum MilestoneMedalPicture {
         let layouts = seen.isTruncated.withLock { $0 }
         return layouts.isEmpty ? nil : layouts.contains(true)
     }
+
+    /// How many pixels of the pale ring inside the rim have ink on them. Drawn in dark mode's metal, where only the
+    /// words are dark.
+    static func inkOnTheRing(_ medal: MilestoneMedal, diameter: CGFloat) -> Int? {
+        let colors = MilestoneMetalColors(medal.metal, isDark: true)
+        guard let image = render(medal, diameter: diameter, colors: colors)?.cgImage else { return nil }
+        let size = image.width
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        guard let context = CGContext(
+            data: &pixels, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+        let center = Double(size) / 2
+        return (0..<size * size).count { index in
+            let radius = hypot(Double(index % size) + 0.5 - center, Double(index / size) + 0.5 - center) / Double(size)
+            guard (0.443...0.467).contains(radius) else { return false }
+            return pixels[index * 4..<index * 4 + 3].reduce(0) { $0 + Int($1) } < 180
+        }
+    }
 }
 
 /// Draws text as usual and notes whether each layout was cut.

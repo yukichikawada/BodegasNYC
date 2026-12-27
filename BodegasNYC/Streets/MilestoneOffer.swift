@@ -169,6 +169,9 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
     init?(_ milestone: Milestone, in region: Region) {
         typealias Words = AppCopy.MilestoneMoment
         let place = AppCopy.milestonePlace(milestone.subject, in: region)
+        func neighborhood() -> String {
+            Self.topLine(place, among: region.neighborhoods?.all.map(\.name) ?? [])
+        }
         var symbol: String?
         switch milestone.goal {
         case .freeway:
@@ -187,9 +190,9 @@ nonisolated struct MilestoneMedal: Sendable, Equatable {
         case .miles(let tier):
             (top, number, bottom) = (place, AppCopy.groupedCount(tier), Words.miles.copy.text)
         case .neighborhoodPercent(let tier):
-            (top, number, bottom) = (Self.topLine(place), "\(tier)%", Words.ofItsBlocks.copy.text)
+            (top, number, bottom) = (neighborhood(), "\(tier)%", Words.ofItsBlocks.copy.text)
         case .neighborhoodFinished:
-            (top, number, bottom) = (Self.topLine(place), "", Words.finished.copy.text)
+            (top, number, bottom) = (neighborhood(), "", Words.finished.copy.text)
             symbol = "checkmark"
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway:
             return nil
