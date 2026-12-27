@@ -28,6 +28,11 @@ struct NeighborhoodsTests {
 
     private static let second = Entry(code: Array("AA0102".utf8), name: Array("Second · Third".utf8), blocks: 1)
 
+    /// The first neighborhood with another last outline point (longitude, latitude).
+    private static func first(lastPoint: (Float, Float)) -> Entry {
+        Entry(rings: [[(-74, 40), (-73, 40), lastPoint]])
+    }
+
     /// Two neighborhoods over four blocks: 1 and 4 in the first, 3 in the second, 2 in none.
     private static func sidecar(
         magic: String = "MBNH", version: UInt16 = 1, stamp: UInt32 = 77, region: UInt16 = 1,
@@ -108,6 +113,9 @@ struct NeighborhoodsTests {
             (Self.sidecar(entries: [Entry(name: [0xC3, 0x28]), Self.second]), .badText(0)),
             (Self.sidecar(entries: [Entry(rings: []), Self.second]), .badOutline("AA0101")),
             (Self.sidecar(entries: [Entry(rings: [[(-74, 40), (-73, 40)]]), Self.second]), .badOutline("AA0101")),
+            (Self.sidecar(entries: [Self.first(lastPoint: (.nan, 41)), Self.second]), .badOutline("AA0101")),
+            (Self.sidecar(entries: [Self.first(lastPoint: (-73, .infinity)), Self.second]), .badOutline("AA0101")),
+            (Self.sidecar(entries: [Self.first(lastPoint: (-.infinity, 41)), Self.second]), .badOutline("AA0101")),
             (Self.sidecar(indexes: [1, 3, 2, 1]), .badIndex(3)),
             (Self.sidecar(indexes: [1, 1, 2, 1]), .blockCountMismatch("AA0101")),
             (Self.sidecar(indexes: [1, 0, 0, 1]), .blockCountMismatch("AA0102"))
@@ -161,6 +169,7 @@ struct NeighborhoodsTests {
         let names = Dictionary(uniqueKeysWithValues: neighborhoods.all.map { ($0.code, $0.name) })
         #expect(names["MN0202"] == "Greenwich Village" && names["MN0201"] == "SoHo · Little Italy · Hudson Square")
         #expect(names["BK0301"] == "Bedford-Stuyvesant (West)" && names["BX1004"] == "Co-op City")
+        #expect(names["QN0101"] == "Astoria (North) · Ditmars-Steinway")
         let perBorough = Region.newYorkCity.areas.map { area in
             neighborhoods.all.count { $0.areaCode == area.code }
         }

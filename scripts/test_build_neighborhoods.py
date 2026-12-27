@@ -96,6 +96,8 @@ class NameTests(unittest.TestCase):
             "Sunset Park (East)-Borough Park (West)": "Sunset Park (East) · Borough Park (West)",
             "Bedford-Stuyvesant (West)": "Bedford-Stuyvesant (West)",
             "Co-op City": "Co-op City",
+            "Astoria (North)-Ditmars-Steinway": "Astoria (North) · Ditmars-Steinway",
+            "Stuyvesant Town-Peter Cooper Village": "Stuyvesant Town · Peter Cooper Village",
             "Co-op City-Bedford-Stuyvesant": "Co-op City · Bedford-Stuyvesant",
             "Hell's Kitchen": "Hell's Kitchen",
             "St. George-New Brighton": "St. George · New Brighton",

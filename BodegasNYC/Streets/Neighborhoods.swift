@@ -25,7 +25,8 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
         /// A code or a name that is not UTF-8; the neighborhood's position.
         case badText(Int)
         case duplicateCode(String)
-        /// No ring, or one with under 3 points: nothing to draw.
+        /// No ring, one with under 3 points, or a coordinate that is not
+        /// finite: nothing to draw or to fit a camera to.
         case badOutline(String)
         /// A block in a neighborhood past the last one.
         case badIndex(UInt8)
@@ -158,6 +159,7 @@ nonisolated struct Neighborhoods: Sendable, Equatable {
             for _ in 0 ..< (try reader.uint16()) {
                 let longitude = Float(bitPattern: try reader.uint32())
                 let latitude = Float(bitPattern: try reader.uint32())
+                guard longitude.isFinite, latitude.isFinite else { throw LoadError.badOutline(code) }
                 ring.append(Coordinate(latitude: Double(latitude), longitude: Double(longitude)))
             }
             outline.append(ring)

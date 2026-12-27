@@ -21,9 +21,10 @@ Rules (spec #297, PR 0):
 - Only areas with `ntatype` 0 (residential) are kept: no park, airport,
   cemetery or other special area.
 - A block is in the area that holds its midpoint by length in metres, as in
-  scripts/build-region-streets.py (outer rings less holes, every part). The street file's borough code is not consulted. On an
-  edge counts as inside, and a midpoint in two areas goes to the lowest city
-  code, so the order of the download never matters.
+  scripts/build-region-streets.py (outer rings less holes, every part). The
+  street file's borough code is not consulted. On an edge counts as inside,
+  and a midpoint in two areas goes to the lowest city code, so the order of
+  the download never matters.
 - A hyphen that joins two place names becomes " · "; one inside a place name
   (KEPT_HYPHENS) stays, and so does everything else.
 - Outlines are for drawing only: outer rings simplified to 10 m, holes and
@@ -67,8 +68,9 @@ TOLERANCE_METERS = 10.0
 BOROUGH_NAMES = {1: "Manhattan", 2: "Bronx", 3: "Brooklyn", 4: "Queens", 5: "Staten Island"}
 
 # Place names with a hyphen of their own, from reading all 197 names
-# (2026-12-26). Every other hyphen in them joins two places.
-KEPT_HYPHENS = ("Bedford-Stuyvesant", "Co-op City")
+# (2026-12-26); Ditmars-Steinway is the owner's call. Every other hyphen in
+# them joins two places.
+KEPT_HYPHENS = ("Bedford-Stuyvesant", "Co-op City", "Ditmars-Steinway")
 
 
 def load_region_script():
