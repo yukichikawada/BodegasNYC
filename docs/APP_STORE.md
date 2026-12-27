@@ -369,6 +369,9 @@ through the same API, set to release automatically on approval, with the
 1.5.0 What's New text, the description and the App Review notes as they read
 at `6cf3d56`. Keywords, promotional text and the six screenshots carried
 over unchanged.
+It was approved and went live on 2026-12-27 (the App Store gives 15:41 UTC
+as the release time). The privacy policy's Milestones paragraph was
+published the same day.
 
 ## How it was filled
 
