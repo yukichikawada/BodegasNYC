@@ -5,8 +5,12 @@
 //  The milestone medal on the map (#307) and the screen it opens (#280 PR 3,
 //  design DS2, DS6, DS7). `-UITestMilestoneCard <kind>` turns it on over the seeded
 //  walks of `-UITestMilestones`; a relaunch with `-UITestMilestoneRelaunch`
-//  keeps the ledger the launch before it left. A first bodega counts as
-//  added, so the first-add flow is not under way.
+//  keeps the ledger the launch before it left. `-UITestMilestoneCardOnReturn`
+//  starts the ledger over with another medal when the app comes back from the
+//  background, so one launch shows several (#328); the record's and the
+//  notifications' parts on these launches are in `MilestonesParts` and
+//  `MilestoneNotificationParts`. A first bodega counts as added, so the
+//  first-add flow is not under way.
 //
 
 import XCTest
@@ -59,6 +63,59 @@ final class MilestoneMomentUITests: XCTestCase {
         )
     }
 
+    /// Two launches (#328): the medal's celebration with the notification row on its screen, whose checks go between the
+    /// celebration's own; then the relaunch, on which a return with the medal new again is the landscape part.
+    @MainActor
+    func testTheCelebrationItsNotifyRowTheRelaunchAndLandscape() throws {
+        let app = launch("area", MilestoneNotificationParts.arguments)
+        XCTContext.runActivity(named: "testMedalOpensTheCelebrationOnce") { _ in medalOpensTheCelebration(app) }
+
+        let relaunched = launch("area", relaunch: true, [
+            "-UITestMilestoneCardOnReturn", "area", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"
+        ])
+        XCTContext.runActivity(named: "testMedalOpensTheCelebrationOnce, relaunched") { _ in
+            aRelaunchDoesNotBringItBack(relaunched)
+        }
+        relaunched.buttons["Done"].tap()
+        XCTAssertTrue(relaunched.navigationBars["Milestones"].waitUntilGone(timeout: 5), "Done left the sheet up")
+        leaveAndReturn(relaunched)
+        XCTContext.runActivity(named: "testLandscape") { _ in landscape(relaunched, "") }
+    }
+
+    /// One launch (#328) at the largest text size: the notification row below the fold, twice, then landscape, each on a
+    /// medal that a return makes new, then the record in landscape, which leaves its list open.
+    @MainActor
+    func testTheLargestTextSize() throws {
+        let app = launch("area", MilestoneNotificationParts.arguments + [
+            "-UITestMilestoneCardOnReturn", "area,area",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        XCTContext.runActivity(named: "testARowBelowTheFoldIsNotSpent") { _ in
+            MilestoneNotificationParts.aRowBelowTheFoldIsNotSpent(app, scrolls: false)
+            leaveAndReturn(app)
+            MilestoneNotificationParts.aRowBelowTheFoldIsNotSpent(app, scrolls: true)
+        }
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testLandscape, largest text") { _ in landscape(app, "-ax5") }
+        XCTContext.runActivity(named: "testLargestTextInLandscape") { _ in MilestonesParts.largestTextInLandscape(app) }
+    }
+
+    /// One launch (#328) for the medals that open no celebration, then the reveal's relaunch: the small one's list leads
+    /// to the record and to Start Recording in the same sheet; several and the reveal each come new with a return.
+    @MainActor
+    func testTheMedalsThatOpenTheList() throws {
+        let app = launch("small", ["-UITestLocationAlways", "-UITestMilestoneCardOnReturn", "several,reveal"])
+        XCTContext.runActivity(named: "testSmallMilestoneOpensTheListAndStartsRecording") { _ in
+            smallMilestoneOpensTheListAndStartsRecording(app)
+        }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Your Blocks"].waitUntilGone(timeout: 5), "Done left Your Blocks up")
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testSeveralOpenTheList") { _ in severalOpenTheList(app) }
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testRevealShowsOnce") { _ in revealShowsOnce(app) }
+    }
+
     /// protects=DS2 and DS7 end to end: ten percent of Manhattan drops its medal, no card, See It or close, and
     /// VoiceOver hears its count; nothing opens by itself; a drag of 20 pt, held, leaves the medal where it was and
     /// marks nothing; a tap opens the screen, which comes to rest on the name, count, date, Share and Done; Done returns
@@ -67,8 +124,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// or a short drag dismisses it; no_claim=the motion itself (`MilestoneMapMedalTests`, `MilestoneMomentTests`,
     /// recordings), the haptics and VoiceOver.
     @MainActor
-    func testMedalOpensTheCelebrationOnce() throws {
-        let app = launch("area")
+    private func medalOpensTheCelebration(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no milestone medal")
         XCTAssertEqual(medal.label, "Ten percent of Manhattan. 960 of 9,300 blocks.")
@@ -91,6 +147,10 @@ final class MilestoneMomentUITests: XCTestCase {
             )
         }
 
+        XCTContext.runActivity(named: "testTheRowAsksOnceAndTheMenuHasTheWayBack, before") { _ in
+            MilestoneNotificationParts.theMenuHasNoItemBeforeTheAsk(app)
+        }
+
         medal.tapAtRest()
         XCTAssertTrue(title.waitUntilExists(timeout: 5), "the medal opened nothing")
         XCTAssertTrue(waitForRest(app, timeout: 15), "the celebration never came to rest")
@@ -102,12 +162,21 @@ final class MilestoneMomentUITests: XCTestCase {
         // Close it by tapping above it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         XCTAssertTrue(sheet.waitUntilGone(timeout: 10), "the share sheet did not close")
+        XCTContext.runActivity(named: "testTheRowAsksOnceAndTheMenuHasTheWayBack, on the screen") { _ in
+            MilestoneNotificationParts.theRowAsksOnce(app)
+        }
         done.tap()
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Done left the screen up")
         XCTAssertTrue(app.buttons["map.streetsWalked"].waitUntilHittable(timeout: 5), "not back on the map")
         XCTAssertTrue(staysFalse(for: 1) { medal.exists }, "the medal stayed")
+        XCTContext.runActivity(named: "testTheRowAsksOnceAndTheMenuHasTheWayBack, after") { _ in
+            MilestoneNotificationParts.theMenuHasTheWayBack(app)
+        }
+    }
 
-        let relaunched = launch("area", relaunch: true)
+    /// The relaunch of `medalOpensTheCelebration`, which has its claims. Ends in the list.
+    @MainActor
+    private func aRelaunchDoesNotBringItBack(_ relaunched: XCUIApplication) {
         waitForCount(relaunched)
         XCTAssertTrue(staysFalse(for: 2) {
             self.medal(relaunched).exists || relaunched.staticTexts["milestone.title"].exists
@@ -125,11 +194,10 @@ final class MilestoneMomentUITests: XCTestCase {
     /// protects=DS6 for a small milestone: a tap opens the list with its row on screen and no celebration, and
     /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
     /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
-    /// The way out of the list is the Start Recording part's (#311): Back, then the button, which closes the sheet. Done
-    /// from the list is `testSeveralOpenTheList`'s.
+    /// The way out of the list is Back, to the record's part (#328) and the Start Recording part (#311), whose button
+    /// closes the sheet. Done from the list is `severalOpenTheList`'s.
     @MainActor
-    func testSmallMilestoneOpensTheListAndStartsRecording() throws {
-        let app = launch("small", ["-UITestLocationAlways"])
+    private func smallMilestoneOpensTheListAndStartsRecording(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
         XCTAssertTrue(medal.label.hasPrefix("Five percent of Manhattan."), "it reads \"\(medal.label)\"")
@@ -139,6 +207,10 @@ final class MilestoneMomentUITests: XCTestCase {
             app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its row is off screen"
         )
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
+        tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
+        XCTContext.runActivity(named: "testRecordInYourBlocksAndSeeAll") { _ in
+            MilestonesParts.recordInYourBlocksAndSeeAll(app)
+        }
         XCTContext.runActivity(named: "testStartRecordingFromTheMedalsList") { _ in
             startRecordingFromTheMedalsList(app, medal)
         }
@@ -149,7 +221,6 @@ final class MilestoneMomentUITests: XCTestCase {
     /// location prompt (the fixture has Always) and that fixes are then recorded.
     @MainActor
     private func startRecordingFromTheMedalsList(_ app: XCUIApplication, _ medal: XCUIElement) {
-        tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
         let start = app.buttons["Start Recording"].firstMatch
         XCTAssertTrue(scrollSheet(app, to: start), "no Start Recording")
         start.tap()
@@ -166,8 +237,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// and marks them all: nothing is left on the map; fails_when=one of them is offered alone, or a tap opens the
     /// screen; no_claim=the fan's look (recording) and its order (`MilestoneMapMedalTests`).
     @MainActor
-    func testSeveralOpenTheList() throws {
-        let app = launch("several")
+    private func severalOpenTheList(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
         XCTAssertEqual(medal.label, "Three new milestones.")
@@ -184,8 +254,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// had beside it; fails_when=it returns, the flick opens something, or the medal moves the buttons; no_claim=the
     /// fan's look and the fall (recordings), and VoiceOver's own ways to dismiss it (`MilestoneCardTests`).
     @MainActor
-    func testRevealShowsOnce() throws {
-        let app = launch("reveal")
+    private func revealShowsOnce(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no reveal")
         XCTAssertEqual(medal.label, "Nine milestones so far.")
@@ -274,32 +343,30 @@ final class MilestoneMomentUITests: XCTestCase {
     /// within reach and inside the window; so at the default size; fails_when=the medal or a button is cut off, or the
     /// words cannot be scrolled to; no_claim=that no lights play there (`MilestonePlaybackTests`), the look (the kept
     /// captures).
+    /// `name` tells the captures at each text size apart. Starts with the medal up or on its way.
     @MainActor
-    func testLandscape() throws {
-        for (name, size) in [("", "UICTContentSizeCategoryL"), ("-ax5", "UICTContentSizeCategoryAccessibilityXXXL")] {
-            let app = launch("area", ["-UIPreferredContentSizeCategoryName", size])
-            let medal = medal(app)
-            XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
-            checkMedalIsClear(app, "medal-area\(name)-portrait")
-            XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
-            checkMedalIsClear(app, "medal-area\(name)-landscape")
-            let window = app.windows.firstMatch.frame
-            medal.tapAtRest()
+    private func landscape(_ app: XCUIApplication, _ name: String) {
+        let medal = medal(app)
+        XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
+        checkMedalIsClear(app, "medal-area\(name)-portrait")
+        XCTAssertTrue(rotate(app, to: .landscapeLeft), "the window never settled in landscape")
+        checkMedalIsClear(app, "medal-area\(name)-landscape")
+        let window = app.windows.firstMatch.frame
+        medal.tapAtRest()
 
-            XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
-            let done = app.buttons["milestone.done"]
-            for button in [done, app.buttons["milestone.share"]] {
-                XCTAssertTrue(button.isHittable && window.contains(button.frame), "\(button.label): \(button.frame)")
-            }
-            app.staticTexts["milestone.title"].tap() // past the last coins, to the state it keeps
-            capture("milestone\(name)-landscape")
-            let date = app.staticTexts["milestone.date"]
-            for _ in 0 ..< 6 where !date.isHittable { app.scrollViews.firstMatch.swipeUp() }
-            XCTAssertTrue(date.isHittable, "the date cannot be reached")
-            done.tap()
-            XCTAssertTrue(done.waitUntilGone(timeout: 5), "Done left the screen up")
-            XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
+        XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
+        let done = app.buttons["milestone.done"]
+        for button in [done, app.buttons["milestone.share"]] {
+            XCTAssertTrue(button.isHittable && window.contains(button.frame), "\(button.label): \(button.frame)")
         }
+        app.staticTexts["milestone.title"].tap() // past the last coins, to the state it keeps
+        capture("milestone\(name)-landscape")
+        let date = app.staticTexts["milestone.date"]
+        for _ in 0 ..< 6 where !date.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(date.isHittable, "the date cannot be reached")
+        done.tap()
+        XCTAssertTrue(done.waitUntilGone(timeout: 5), "Done left the screen up")
+        XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
     }
 
     /// The medal, at rest, is inside the window under the top bar, and the floating buttons beside it are within

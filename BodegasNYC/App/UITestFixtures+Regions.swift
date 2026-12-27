@@ -1,5 +1,6 @@
 #if DEBUG
-import Foundation
+import MapKit
+import SwiftUI
 
 // Regions for `BodegasNYCUITests` (#249 PR 3).
 nonisolated extension UITestFixtures {
@@ -12,6 +13,25 @@ nonisolated extension UITestFixtures {
 
     static let mapCenter: Coordinate? = coordinate(after: mapCenterArgument) ?? losAngelesCornerCenter
         ?? bayAreaCornerCenter
+
+    /// `-UITestMapCenterOnReturn <latitude>,<longitude>`: the first return
+    /// from the background moves the map there, as a pan would, so one launch
+    /// can look at two places (#328).
+    static let mapCenterOnReturnArgument = "-UITestMapCenterOnReturn"
+
+    @MainActor private static var hasMapCenterOnReturn = false
+
+    /// Once per launch, however often the map appears.
+    @MainActor
+    static func moveMapOnReturn(_ camera: Binding<MapCameraPosition>) {
+        guard !hasMapCenterOnReturn, let center = coordinate(after: mapCenterOnReturnArgument) else { return }
+        hasMapCenterOnReturn = true
+        var hasMoved = false
+        onReturnFromBackground {
+            if !hasMoved { camera.wrappedValue = .region(MapScreenView.fallbackCamera(center: center, span: mapSpan)) }
+            hasMoved = true
+        }
+    }
 
     /// `-UITestBodegaAt <latitude>,<longitude>` (#249 PR 3b): the fixture
     /// bodega stands there instead of Lower Manhattan, so a test can measure

@@ -44,13 +44,26 @@ final class NeighborhoodsUITests: XCTestCase {
         app.buttons["neighborhoods.badge.\(code)"]
     }
 
+    /// One launch (#328): from a notification first, which is why the launch has the tap; then, the medal new again after a
+    /// return, the screen, a neighborhood and Your Blocks; then, after another, half of a neighborhood, which leaves its
+    /// list open.
     @MainActor
     func testTheScreenAndANeighborhood() throws {
-        let app = launch()
+        let app = launch([
+            "-UITestMilestoneTap", "neighborhood.1.MN0202.25", "-UITestMilestoneCardOnReturn", "neighborhoods,neighborhood"
+        ])
+        XCTContext.runActivity(named: "testASmallOneOpensItsNeighborhood") { _ in aSmallOneOpensItsNeighborhood(app) }
+        leaveAndReturn(app)
         XCTContext.runActivity(named: "testAFanOfNeighborhoodsOpensTheScreen") { _ in aFanOpensTheScreen(app) }
         XCTContext.runActivity(named: "testABadgeOpensItsNeighborhood") { _ in aBadgeOpensItsNeighborhood(app) }
         XCTContext.runActivity(named: "testAFinishedOneKeepsItsLook") { _ in aFinishedOneKeepsItsLook(app) }
         XCTContext.runActivity(named: "testTheRowsInYourBlocks") { _ in theRowsInYourBlocks(app) }
+        app.navigationBars["Your Blocks"].buttons["Done"].tapAtRest()
+        XCTAssertTrue(app.navigationBars["Your Blocks"].waitUntilGone(timeout: 5), "Done left Your Blocks up")
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testHalfOfANeighborhood") { _ in
+            NeighborhoodMilestoneParts.halfOfANeighborhood(app)
+        }
     }
 
     /// protects=DS9 as amended and DS4: a medal for several milestones, all neighborhoods', says so and opens the
@@ -148,7 +161,7 @@ final class NeighborhoodsUITests: XCTestCase {
 
     /// protects=DS5 and DS9: Back from the screen is Your Blocks, whose row says how many are started and opens the
     /// screen, and a neighborhood's own row opens it; fails_when=the row is missing or its number is not the badges',
-    /// or a row opens another page; no_claim=what the rows do in the full list (`NeighborhoodMilestoneUITests`).
+    /// or a row opens another page; no_claim=what the rows do in the full list (`NeighborhoodMilestoneParts`).
     @MainActor
     private func theRowsInYourBlocks(_ app: XCUIApplication) {
         let done = app.navigationBars["Neighborhoods"].buttons["Done"]
@@ -175,8 +188,7 @@ final class NeighborhoodsUITests: XCTestCase {
     /// fails_when=the list opens, or Back leaves for Your Blocks or lands on another borough; no_claim=the medal, which
     /// opens by the same rule (`NeighborhoodContentTests`).
     @MainActor
-    func testASmallOneOpensItsNeighborhood() throws {
-        let app = launch(["-UITestMilestoneTap", "neighborhood.1.MN0202.25"])
+    private func aSmallOneOpensItsNeighborhood(_ app: XCUIApplication) {
         XCTAssertTrue(app.navigationBars["Greenwich Village"].waitUntilExists(timeout: 60), "it opened nothing")
         XCTAssertEqual(element(app, "neighborhood.tier.25").label, "A quarter, November 14, 2026.")
         XCTAssertFalse(app.buttons["neighborhood.tier.25"].exists, "a small tier has no medal to open")

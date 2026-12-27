@@ -20,9 +20,10 @@ extension UITestFixtures {
     /// more than once, each later URL is handed over once the walk before it
     /// is closed, so one launch can show several links (#311).
     nonisolated static let openURLArgument = "-UITestOpenURL"
-    /// `-UITestOpenURLOverSheet`: hands the first one over a second after a
-    /// sheet is up instead, so a UI test has that sheet up when it lands
-    /// however long the launch took (#311; a delay from launch before).
+    /// `-UITestOpenURLOverSheet <url>`: hands `<url>` over once every
+    /// `-UITestOpenURL` is closed and then a sheet has been up for a second,
+    /// so a UI test has that sheet up when it lands however long the launch
+    /// took (#311; on a launch shared with other links, #328).
     nonisolated static let openURLOverSheetArgument = "-UITestOpenURLOverSheet"
 
     nonisolated static func argumentValue(after flag: String) -> String? {
@@ -31,26 +32,30 @@ extension UITestFixtures {
         return arguments[index + 1]
     }
 
-    /// Feeds every `-UITestOpenURL` to `inbox`: the first at once (or over
-    /// the first sheet), the others in turn as the walk before them closes.
+    /// Feeds every `-UITestOpenURL` to `inbox`: the first at once, the others
+    /// in turn as the walk before them closes; then the one for a sheet.
     static func openLaunchURL(in inbox: SharedWalkInbox) {
         let arguments = CommandLine.arguments
         var urls = zip(arguments, arguments.dropFirst())
             .filter { $0.0 == openURLArgument }
             .compactMap { URL(string: $0.1) }
-        guard !urls.isEmpty else { return }
-        let waitsForSheet = arguments.contains(openURLOverSheetArgument)
-        if !waitsForSheet { inbox.receive(urls.removeFirst()) }
-        guard !urls.isEmpty else { return }
+        let overSheet = argumentValue(after: openURLOverSheetArgument).flatMap(URL.init(string:))
+        if !urls.isEmpty { inbox.receive(urls.removeFirst()) }
+        guard !urls.isEmpty || overSheet != nil else { return }
         Task { @MainActor in
-            if waitsForSheet {
-                while !SharedWalkPresenter.isSomethingPresented() { try? await Task.sleep(for: .milliseconds(100)) }
-                try? await Task.sleep(for: .seconds(1))
+            @MainActor func wait(until condition: @MainActor () -> Bool) async {
+                while !condition() { try? await Task.sleep(for: .milliseconds(100)) }
             }
             for url in urls {
-                while inbox.pending != nil { try? await Task.sleep(for: .milliseconds(100)) }
+                await wait { inbox.pending == nil }
                 inbox.receive(url)
             }
+            guard let overSheet else { return }
+            // The last walk's own sheet is not the one waited for.
+            await wait { inbox.pending == nil && !SharedWalkPresenter.isSomethingPresented() }
+            await wait { SharedWalkPresenter.isSomethingPresented() }
+            try? await Task.sleep(for: .seconds(1))
+            inbox.receive(overSheet)
         }
     }
 

@@ -6,7 +6,7 @@
 //  `boroughs(in:)` (eng R6, spec 3 and 4, AC 8 and 9), the scope's recompute
 //  when the mask arrives, the Streets Walked button's face table (eng R2,
 //  design DS2), its VoiceOver strings, and the corner rule (design DS8), all
-//  pure, without a view. The rendered buttons are in `FloatingButtonsUITests`.
+//  pure, without a view. The rendered buttons are in `FloatingButtonsParts` (UI tests).
 //
 
 import CoreGraphics

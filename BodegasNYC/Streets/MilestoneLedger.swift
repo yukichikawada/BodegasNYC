@@ -309,6 +309,14 @@ actor MilestoneLedger {
 
     // MARK: The file
 
+    #if DEBUG
+    /// The file was replaced from outside (`-UITestMilestoneCardOnReturn`).
+    func readAgain() {
+        loaded = nil
+        hasLoaded = false
+    }
+    #endif
+
     private func update(_ change: (inout MilestoneRecord) -> Void) {
         guard var next = record() else { return }
         change(&next)

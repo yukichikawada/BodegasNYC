@@ -19,6 +19,11 @@ nonisolated extension UITestFixtures {
     /// `-UITestMilestoneRelaunch`: keeps the ledger an earlier launch with
     /// `-UITestMilestoneCard` left, as a real relaunch does.
     static let milestoneRelaunchArgument = "-UITestMilestoneRelaunch"
+    /// `-UITestMilestoneCardOnReturn <kinds>`: on each return from the
+    /// background the ledger starts over with the next of these kinds,
+    /// comma-separated, so one launch can show several medals (#328). The
+    /// walks stay the launch's, so a kind must be one they support.
+    static let milestoneCardOnReturnArgument = "-UITestMilestoneCardOnReturn"
 
     nonisolated enum MilestoneCardSeed: String {
         /// Ten percent of Manhattan, over walks that reach it.
@@ -186,8 +191,26 @@ nonisolated extension UITestFixtures {
 
     /// Writes the seed where the ledger will first read it.
     static func seedMilestones(at url: URL) {
-        guard seedsMilestones, !CommandLine.arguments.contains(milestoneRelaunchArgument),
-              let data = try? JSONEncoder().encode(milestoneRecord(for: milestoneCardSeed)) else { return }
+        guard seedsMilestones, !CommandLine.arguments.contains(milestoneRelaunchArgument) else { return }
+        write(milestoneRecord(for: milestoneCardSeed), to: url)
+    }
+
+    /// `-UITestMilestoneCardOnReturn`.
+    @MainActor
+    static func reseedMilestonesOnReturn(in ledger: MilestoneLedger) {
+        guard seedsMilestones else { return }
+        var kinds = (argumentValue(after: milestoneCardOnReturnArgument) ?? "").split(separator: ",")
+            .compactMap { MilestoneCardSeed(rawValue: String($0)) }
+        guard !kinds.isEmpty else { return }
+        onReturnFromBackground {
+            guard !kinds.isEmpty else { return }
+            write(milestoneRecord(for: kinds.removeFirst()), to: ledger.url)
+            Task { await ledger.readAgain() }
+        }
+    }
+
+    private static func write(_ record: MilestoneRecord, to url: URL) {
+        guard let data = try? JSONEncoder().encode(record) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url)
     }

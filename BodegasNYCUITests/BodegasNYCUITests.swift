@@ -54,6 +54,24 @@ final class BodegasNYCUITests: XCTestCase {
         return app
     }
 
+    /// One launch (#328) for the intro, the photo that fails until Retry (`-UITestPhotoFailsUntilRetry` changes only it)
+    /// and the add tip: the swipe leaves the map with no intro, the photo part opens the detail and goes Back, which is
+    /// what the tip waits for, and the tip, flicked away, goes last. An activity named after each old test wraps its
+    /// part, so a failure names it.
+    @MainActor
+    func testTheIntroAFailedPhotoAndTheAddTip() throws {
+        // A device another test left in landscape would fail this one.
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchWithFixtures(
+            ["-UITestPhotoFailsUntilRetry"] + BottomCardParts.addTipArguments, seenStreetsWalkedIntro: false
+        )
+        XCTContext.runActivity(named: "testStreetsWalkedIntroPresentsClosesAndReopens") { _ in
+            streetsWalkedIntroPresentsClosesAndReopens(app)
+        }
+        XCTContext.runActivity(named: "testPhotoViewerRetriesAFailedPhoto") { _ in photoViewerRetriesAFailedPhoto(app) }
+        XCTContext.runActivity(named: "testTheAddTipIsFlickedAway") { _ in BottomCardParts.theAddTipIsFlickedAway(app) }
+    }
+
     /// protects: on a map that has never shown the Streets Walked intro, with recording off, the sheet presents on
     /// its own; Not Now closes it with no permission prompt; the map's floating Streets Walked button reopens it
     /// (since #213 PR 2, which retired the menu's How Streets Walked Works row); a swipe down closes it (#126
@@ -64,9 +82,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// (the argument domain overrides the persisted flag), Start Recording's prompts (live QA), the layout. The
     /// pinned device's on-disk walk store is assumed empty and recording off (`-streetsWalked.isTrackingEnabled NO`).
     @MainActor
-    func testStreetsWalkedIntroPresentsClosesAndReopens() throws {
-        let app = launchWithFixtures(["-streetsWalked.isTrackingEnabled", "NO"], seenStreetsWalkedIntro: false)
-
+    private func streetsWalkedIntroPresentsClosesAndReopens(_ app: XCUIApplication) {
         let headline = app.staticTexts["The blocks you walk, drawn in."]
         XCTAssertTrue(headline.waitUntilExists(timeout: 20), "the intro never presented")
         let notNow = app.buttons["Not Now"]
@@ -205,10 +221,9 @@ final class BodegasNYCUITests: XCTestCase {
     /// fails_when: the failure shows no body or no Retry, or Retry does not request the image again and show it.
     /// no_claim: the failure state's look or a real network failure; the fixture answers 404 to every request
     /// for photo 3 (gallery thumbnail and viewer page alike) until Retry is tapped, and serves it after (#238).
+    /// Ends on the map, the viewer and the detail closed.
     @MainActor
-    func testPhotoViewerRetriesAFailedPhoto() throws {
-        let app = launchWithFixtures(["-UITestPhotoFailsUntilRetry"])
-
+    private func photoViewerRetriesAFailedPhoto(_ app: XCUIApplication) {
         let pin = app.buttons[Self.fixtureBodegaName].firstMatch
         XCTAssertTrue(pin.waitUntilExists(timeout: 20), "fixture pin never appeared on the map")
         pin.tap()
@@ -226,6 +241,11 @@ final class BodegasNYCUITests: XCTestCase {
         retry.tap()
         XCTAssertTrue(app.images["Photo 3 of 3"].waitUntilExists(timeout: 10), "Retry did not reload the photo")
         XCTAssertFalse(failureBody.exists, "failure body stayed after a successful retry")
+
+        let close = app.buttons["photoViewer.close"]
+        close.tapAtRest()
+        XCTAssertTrue(close.waitUntilGone(timeout: 5), "close button left the viewer up")
+        tapBack(app, from: Self.fixtureBodegaName, to: app.buttons["Filters"].firstMatch)
     }
 
     /// The walk day `days` before `pinnedNow`'s, as `WalkedDayKey`'s yyyymmdd: New York time, a day starting
@@ -243,11 +263,12 @@ final class BodegasNYCUITests: XCTestCase {
     /// One `-UITestWalkedDays` launch for the Your Walks, Share a Walk and Export parts (#236, #311). Each Your Walks
     /// part ends with Done, and the sheet and the share form keep their tab, range, path and dates in view state that
     /// a new presentation starts afresh (Calendar, 1 month, yesterday), so the next part opens Your Walks as a fresh
-    /// launch would; Export, which leaves the Settings menu open, runs last. An activity named after each old test
-    /// wraps its part, so a failure names it.
+    /// launch would. Then Export, whose menu a tap beside it closes, and last Rewind with a fix that lands in Los
+    /// Angeles County (#328; `-UITestFixOnRewind` does nothing before Rewind opens), which leaves that region active. An
+    /// activity named after each old test wraps its part, so a failure names it.
     @MainActor
     func testYourWalksShareAndExportWithWalkedDays() throws {
-        let app = launchWithFixtures(["-UITestWalkedDays"])
+        let app = launchWithFixtures(["-UITestWalkedDays", "-streetsWalked.lastActiveRegion", "1"] + RegionParts.fixOnRewind)
         XCTContext.runActivity(named: "testYourWalksOpensAWalkedDay") { _ in yourWalksOpensAWalkedDay(app) }
         XCTContext.runActivity(named: "testYourWalksProgressSwitchesRange") { _ in yourWalksProgressSwitchesRange(app) }
         XCTContext.runActivity(named: "testYourWalksProgressBarsFollowTheRange") { _ in
@@ -264,6 +285,10 @@ final class BodegasNYCUITests: XCTestCase {
         }
         XCTContext.runActivity(named: "testExportHistoryReachesItsConfirmation") { _ in
             exportHistoryReachesItsConfirmation(app)
+        }
+        closeSettingsMenu(app)
+        XCTContext.runActivity(named: "testRewindKeepsItsDayWhenAFixLandsInAnotherRegion") { _ in
+            RegionParts.rewindKeepsItsDayWhenAFixLandsInAnotherRegion(app)
         }
     }
 
@@ -579,6 +604,35 @@ final class BodegasNYCUITests: XCTestCase {
         XCTAssertLessThan(exportItem.frame.minY, importItem.frame.minY, "Import History… is not under Export History…")
     }
 
+    /// One launch (#328) for a file opened at launch, on the map, and one opened on a return from the background, over a
+    /// bodega's detail (`-UITestImportAgainOnReturn`), which leaves its import sheet up and goes last.
+    @MainActor
+    func testImportingAFileThenOneOpenedOverADetail() throws {
+        let app = launchWithFixtures(["-UITestImportFixture", "-UITestImportAgainOnReturn"], seenStreetsWalkedIntro: false)
+        XCTContext.runActivity(named: "testImportingAnOpenedFileAddsItsBlock") { _ in importingAnOpenedFileAddsItsBlock(app) }
+        XCTContext.runActivity(named: "testAFileOpenedOverADetailLandsOnTheMap") { _ in
+            aFileOpenedOverADetailLandsOnTheMap(app)
+        }
+    }
+
+    /// protects=#180 D8: a file that brings the app back to a bodega's detail goes back to the map and shows its import
+    /// sheet there, with no other tap; fails_when=the file waits for Back; no_claim=iOS handing over a file (by hand),
+    /// a sheet in the way.
+    @MainActor
+    private func aFileOpenedOverADetailLandsOnTheMap(_ app: XCUIApplication) {
+        let pin = app.buttons[Self.fixtureBodegaName].firstMatch
+        XCTAssertTrue(pin.waitUntilExists(timeout: 60), "no pin")
+        pin.tapAtRest()
+        let detail = app.navigationBars[Self.fixtureBodegaName]
+        XCTAssertTrue(detail.waitUntilExists(timeout: 10), "the detail never opened")
+        let heading = app.staticTexts["Add walks from this file?"].firstMatch
+        XCTAssertFalse(heading.exists, "the file was opened before the return")
+
+        leaveAndReturn(app)
+        XCTAssertTrue(heading.waitUntilExists(timeout: 15), "the file waits for Back")
+        XCTAssertFalse(detail.exists, "the sheet came up over the detail")
+    }
+
     /// protects: #180 PR 2 end to end on the DEBUG hook (`-UITestImportFixture`: an empty in-memory store and a
     /// file holding one walked Manhattan block, handed to the inbox as `.onOpenURL` would): on a map that has never
     /// shown the Streets Walked intro, the import sheet presents instead of the intro (D8) with the preview's
@@ -591,9 +645,7 @@ final class BodegasNYCUITests: XCTestCase {
     /// no_claim: document registration and URL delivery from Files, AirDrop or Mail, warm or cold (eng A12: checked
     /// by hand), the picker, the Saving and Counting rows (too quick here), VoiceOver focus.
     @MainActor
-    func testImportingAnOpenedFileAddsItsBlock() throws {
-        let app = launchWithFixtures(["-UITestImportFixture"], seenStreetsWalkedIntro: false)
-
+    private func importingAnOpenedFileAddsItsBlock(_ app: XCUIApplication) {
         let heading = app.staticTexts["Add walks from this file?"].firstMatch
         XCTAssertTrue(heading.waitUntilExists(timeout: 30), "the import sheet never showed its preview")
         XCTAssertTrue(app.staticTexts["1 day of recording"].firstMatch.exists, "the preview has no days line")
@@ -637,6 +689,8 @@ final class BodegasNYCUITests: XCTestCase {
             waitForLabel(manhattan, "Manhattan, 1 of 9,300 blocks, less than 0.1 percent.", timeout: 20),
             "Manhattan row reads \"\(manhattan.label)\""
         )
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(manhattan.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
     /// Your Blocks through the map's floating Streets Walked button (#213 PR 2): with history it shows the

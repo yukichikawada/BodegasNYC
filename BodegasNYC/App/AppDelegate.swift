@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let milestones = MilestoneEngine.live(besideStoreOf: container, telemetry: telemetry)
         #if DEBUG
         UITestFixtures.seedMilestones(at: milestones.ledger.url)
+        UITestFixtures.reseedMilestonesOnReturn(in: milestones.ledger)
         #endif
         let matcher = BlockMatchingActor(container: container, activityProvider: motion, milestones: milestones)
         blockMatcher = matcher

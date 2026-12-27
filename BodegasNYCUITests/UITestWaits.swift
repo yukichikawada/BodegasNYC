@@ -74,6 +74,25 @@ func rotate(_ app: XCUIApplication, to orientation: UIDeviceOrientation, timeout
     }
 }
 
+/// Sends the app to the background and brings it back, as a person does between two looks at it. What a fixture holds
+/// for a return (the `-UITest...OnReturn` arguments: another medal, file, map place or notification tap) arrives then.
+@MainActor
+func leaveAndReturn(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5), "the app never left", file: file, line: line)
+    app.activate()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app did not come back", file: file, line: line)
+}
+
+/// Closes the open Settings menu with a tap in the far bottom corner, which the menu does not reach at any text size.
+@MainActor
+func closeSettingsMenu(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.95)).tap()
+    XCTAssertTrue(
+        app.buttons["Import History\u{2026}"].waitUntilGone(timeout: 5), "the menu stayed open", file: file, line: line
+    )
+}
+
 /// Taps Back on the pushed screen whose navigation bar is titled `title`, then checks that its bar is gone and
 /// that `previous`, something on the screen it returns to, is there where a tap reaches it.
 ///

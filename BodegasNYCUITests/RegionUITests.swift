@@ -17,10 +17,10 @@
 import XCTest
 
 final class RegionUITests: XCTestCase {
-    private static let streetsWalkedID = "map.streetsWalked"
+    fileprivate static let streetsWalkedID = "map.streetsWalked"
     /// Lancaster city centre, and a point in Kansas, outside every region.
-    private static let lancaster = "34.698,-118.137"
-    private static let outside = "39.0,-95.0"
+    fileprivate static let lancaster = "34.698,-118.137"
+    fileprivate static let outside = "39.0,-95.0"
     /// The Bay Area walk fixture's San Francisco block, in the Richmond.
     private static let sanFrancisco = "37.78628,-122.49056"
     /// As `RecapUITests.pinnedNow`: today's walk day is November 26.
@@ -57,88 +57,22 @@ final class RegionUITests: XCTestCase {
         button.tapAtRest()
     }
 
-    // MARK: New York history, the map on Lancaster at zero
-
-    /// One launch (#236) for the design review's first new test: New York history (`-UITestWalkedDays`),
-    /// the map on Lancaster, which has no walk.
-    @MainActor
-    func testNewYorkHistoryWithTheMapOnLancaster() throws {
-        let app = launch(["-UITestWalkedDays", "-UITestMapCenter", Self.lancaster, "-streetsWalked.lastActiveRegion", "1"])
-        XCTContext.runActivity(named: "testTheButtonReadsAVOverZero") { _ in buttonReadsAVOverZero(app) }
-        XCTContext.runActivity(named: "testYourBlocksListsLancasterThenNewYork") { _ in
-            yourBlocksListsLancasterThenNewYork(app)
-        }
-        XCTContext.runActivity(named: "testYourWalksShowsTheNewYorkDays") { _ in yourWalksShowsTheNewYorkDays(app) }
-    }
-
-    /// protects=AC 12 and design DS1 with no walk in the region: with the map centred on Lancaster the
-    /// button is the progress face for region 2 at 0% (VoiceOver "Lancaster, 0 percent": #251 DS3.3 reads
-    /// Lancaster while the map is on it; the face draws "AV" over "0%" from the same value), though the
-    /// history is all New York's; fails_when=the button keeps
-    /// New York's label or percentage on Lancaster, or stays on "counting" because Lancaster's street file
-    /// never loads; no_claim=the drawn glyphs (DS4.9 live capture) and New York's own label
-    /// (`FloatingButtonsUITests`).
-    @MainActor
-    private func buttonReadsAVOverZero(_ app: XCUIApplication) {
-        let button = app.buttons[Self.streetsWalkedID]
-        XCTAssertTrue(
-            button.waitUntil(value: "Lancaster, 0 percent", timeout: 30),
-            "the button reads \"\(button.value as? String ?? "")\""
-        )
-        XCTAssertEqual(button.label, "Your Blocks")
-    }
-
-    /// protects=design DS4.2 and DS4.1 with #251 DS3.2: Your Blocks lists the region on the map first even
-    /// at zero, its total "Los Angeles County, 0 of 283,835 blocks, 0 percent, 0 walked, 0 driven." with one
-    /// area row, Lancaster ("Lancaster, 0 of 8,112 blocks, 0 percent, 0 walked, 0 driven."), and no second
-    /// county row, then New York City with its boroughs; fails_when=region 2 is missing at zero, comes after
-    /// New York, loses Lancaster or shows the county twice; no_claim=the rows' layout at large sizes (DS3.9
-    /// captures).
-    @MainActor
-    private func yourBlocksListsLancasterThenNewYork(_ app: XCUIApplication) {
-        openYourBlocks(app, value: "Lancaster, 0 percent")
-        let total = app.descendants(matching: .any)["yourBlocks.row.2.0"]
-        let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.1"]
-        let city = app.descendants(matching: .any)["yourBlocks.row.0"]
-        XCTAssertTrue(total.waitUntilExists(timeout: 20), "Your Blocks has no region 2 row")
-        XCTAssertTrue(
-            total.waitUntil(label: "Los Angeles County, 0 of 283,835 blocks, 0 percent, 0 walked, 0 driven.", timeout: 20),
-            "region 2 reads \"\(total.label)\""
-        )
-        XCTAssertTrue(
-            lancaster.waitUntil(label: "Lancaster, 0 of 8,112 blocks, 0 percent, 0 walked, 0 driven.", timeout: 20),
-            "Lancaster reads \"\(lancaster.label)\""
-        )
-        XCTAssertTrue(
-            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.2.2"].exists },
-            "the county is listed twice"
-        )
-        // #251 PR C: region 2's Freeways section lies between it and New York City, so scroll down to it.
-        XCTAssertTrue(
-            listsInOrder(app, first: total, then: city),
-            "New York City is not listed after region 2"
-        )
-        app.buttons["Done"].tap()
-        XCTAssertTrue(total.waitUntilGone(timeout: 5), "Done left Your Blocks up")
-    }
-
-    /// protects=design DS2: Your Walks is one calendar for every region, so with the map on Lancaster the
-    /// New York days are there (yesterday's walk is a button); in Los Angeles it is "Walks and Drives"
-    /// (#251 DS2); fails_when=the calendar reads the map's region
-    /// only and shows no walked day; no_claim=a day walked in two regions (unit test
-    /// `RegionWalksTests.aDayWalkedInTwoRegionsShowsBothInTheOrderWalked`).
-    @MainActor
-    private func yourWalksShowsTheNewYorkDays(_ app: XCUIApplication) {
-        let yourWalks = app.navigationBars.firstMatch.buttons["Walks and Drives"]
-        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Walks and Drives")
-        yourWalks.tap()
-        let yesterday = app.buttons["yourWalks.day.20261125"]
-        XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "New York's walked day is not in the calendar")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left Your Walks up")
-    }
-
     // MARK: A Lancaster walk
+
+    /// One launch (#328) for one walked Lancaster block with the map on Lancaster, then, moved by a return, outside every
+    /// region; recording, which the second needs, and which the first's numbers do not depend on. Its sheet stays open.
+    @MainActor
+    func testALancasterWalkOnTheMapAndOutsideEveryRegion() throws {
+        let app = launch([
+            "-UITestLancasterWalk", "-UITestMapCenter", Self.lancaster, "-UITestMapCenterOnReturn", Self.outside,
+            "-streetsWalked.lastActiveRegion", "1"
+        ], recording: true)
+        XCTContext.runActivity(named: "testALancasterWalkReadsOnTheButtonAndInOneRow") { _ in
+            aLancasterWalkReadsOnTheButtonAndInOneRow(app)
+        }
+        leaveAndReturn(app)
+        XCTContext.runActivity(named: "testOutsideEveryRegionWhileRecording") { _ in outsideEveryRegionWhileRecording(app) }
+    }
 
     /// protects=AC 12 with a walk in the region (#251 DS3.2, DS3.3): Lancaster's one walked block reads
     /// "Lancaster, less than 0.1 percent" on the button with the map on Lancaster, "Los Angeles County, 1 of
@@ -147,8 +81,7 @@ final class RegionUITests: XCTestCase {
     /// walked there); fails_when=the walk is not counted in Lancaster or the total, or New York City is listed
     /// with nothing walked; no_claim=real GPS on Lancaster blocks (the fixture walks a centreline).
     @MainActor
-    func testALancasterWalkReadsOnTheButtonAndInOneRow() throws {
-        let app = launch(["-UITestLancasterWalk", "-UITestMapCenter", Self.lancaster, "-streetsWalked.lastActiveRegion", "1"])
+    private func aLancasterWalkReadsOnTheButtonAndInOneRow(_ app: XCUIApplication) {
         openYourBlocks(app, value: "Lancaster, less than 0.1 percent")
         let row = app.descendants(matching: .any)["yourBlocks.row.2.0"]
         let county = "Los Angeles County, 1 of 283,835 blocks, less than 0.1 percent, 1 walked, 0 driven."
@@ -160,6 +93,8 @@ final class RegionUITests: XCTestCase {
         )
         XCTAssertTrue(staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.0"].exists },
                       "New York City is listed with no walked block")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(row.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
     // MARK: The Bay Area (#252 PR B)
@@ -223,11 +158,7 @@ final class RegionUITests: XCTestCase {
     /// line goes, the zero line shows, or the button changes face; no_claim=fixes delivered while recording
     /// (the fixtures' backend delivers none; "recording in Lancaster" is the history and the intent).
     @MainActor
-    func testOutsideEveryRegionWhileRecording() throws {
-        let app = launch(
-            ["-UITestLancasterWalk", "-UITestMapCenter", Self.outside, "-streetsWalked.lastActiveRegion", "2"],
-            recording: true
-        )
+    private func outsideEveryRegionWhileRecording(_ app: XCUIApplication) {
         // #251 PR B: region 2's whole-region place is "Los Angeles County" (both areas counted).
         openYourBlocks(app, value: "Los Angeles County, less than 0.1 percent")
         let line = app.staticTexts["yourBlocks.notCountedHere"]
@@ -248,19 +179,105 @@ final class RegionUITests: XCTestCase {
         XCTAssertTrue(scrollSheet(app, to: status), "no status line")
         XCTAssertTrue(status.waitUntil(label: "Recording is on.", timeout: 10), "the status reads \"\(status.label)\"")
     }
+}
+
+/// Checks on launches that other classes share (#328), all with New York as the last active region.
+@MainActor
+enum RegionParts {
+    /// For `rewindKeepsItsDayWhenAFixLandsInAnotherRegion`: a `-UITestWalkedDays` launch with the clock at 2:18 am on
+    /// November 27, 2026, on which Rewind was not opened before. It leaves Los Angeles County active.
+    static let fixOnRewind = ["-UITestFixOnRewind", RegionUITests.lancaster]
+    /// For `outsideEveryRegionWithNoHistory`: a recording `-UITestEmptyWalks` launch, after a return. Every fix reads
+    /// 1,500 m accurate, as in `RegionUITests.recordingArguments`. It leaves Your Blocks open.
+    static let outsideOnReturn = ["-UITestLocationAccuracy", "1500", "-UITestMapCenterOnReturn", RegionUITests.outside]
+    /// For `newYorkHistoryWithTheMapOnLancaster`: a `-UITestWalkedDays` launch with the same clock, after a return.
+    static let lancasterOnReturn = ["-UITestMapCenterOnReturn", RegionUITests.lancaster]
+
+    /// The design review's first new test (#236): New York history, the map on Lancaster, which has no walk. Ends on the
+    /// map.
+    static func newYorkHistoryWithTheMapOnLancaster(_ app: XCUIApplication) {
+        XCTContext.runActivity(named: "testTheButtonReadsAVOverZero") { _ in buttonReadsAVOverZero(app) }
+        XCTContext.runActivity(named: "testYourBlocksListsLancasterThenNewYork") { _ in
+            yourBlocksListsLancasterThenNewYork(app)
+        }
+        XCTContext.runActivity(named: "testYourWalksShowsTheNewYorkDays") { _ in yourWalksShowsTheNewYorkDays(app) }
+    }
+
+    /// protects=AC 12 and design DS1 with no walk in the region: with the map centred on Lancaster the
+    /// button is the progress face for region 2 at 0% (VoiceOver "Lancaster, 0 percent": #251 DS3.3 reads
+    /// Lancaster while the map is on it; the face draws "AV" over "0%" from the same value), though the
+    /// history is all New York's; fails_when=the button keeps
+    /// New York's label or percentage on Lancaster, or stays on "counting" because Lancaster's street file
+    /// never loads; no_claim=the drawn glyphs (DS4.9 live capture) and New York's own label
+    /// (`FloatingButtonsParts`).
+    static func buttonReadsAVOverZero(_ app: XCUIApplication) {
+        let button = app.buttons[RegionUITests.streetsWalkedID]
+        XCTAssertTrue(
+            button.waitUntil(value: "Lancaster, 0 percent", timeout: 30),
+            "the button reads \"\(button.value as? String ?? "")\""
+        )
+        XCTAssertEqual(button.label, "Your Blocks")
+    }
+
+    /// protects=design DS4.2 and DS4.1 with #251 DS3.2: Your Blocks lists the region on the map first even
+    /// at zero, its total "Los Angeles County, 0 of 283,835 blocks, 0 percent, 0 walked, 0 driven." with one
+    /// area row, Lancaster ("Lancaster, 0 of 8,112 blocks, 0 percent, 0 walked, 0 driven."), and no second
+    /// county row, then New York City with its boroughs; fails_when=region 2 is missing at zero, comes after
+    /// New York, loses Lancaster or shows the county twice; no_claim=the rows' layout at large sizes (DS3.9
+    /// captures).
+    static func yourBlocksListsLancasterThenNewYork(_ app: XCUIApplication) {
+        app.buttons[RegionUITests.streetsWalkedID].tapAtRest()
+        let total = app.descendants(matching: .any)["yourBlocks.row.2.0"]
+        let lancaster = app.descendants(matching: .any)["yourBlocks.row.2.1"]
+        let city = app.descendants(matching: .any)["yourBlocks.row.0"]
+        XCTAssertTrue(total.waitUntilExists(timeout: 20), "Your Blocks has no region 2 row")
+        XCTAssertTrue(
+            total.waitUntil(label: "Los Angeles County, 0 of 283,835 blocks, 0 percent, 0 walked, 0 driven.", timeout: 20),
+            "region 2 reads \"\(total.label)\""
+        )
+        XCTAssertTrue(
+            lancaster.waitUntil(label: "Lancaster, 0 of 8,112 blocks, 0 percent, 0 walked, 0 driven.", timeout: 20),
+            "Lancaster reads \"\(lancaster.label)\""
+        )
+        XCTAssertTrue(
+            staysFalse(for: 1) { app.descendants(matching: .any)["yourBlocks.row.2.2"].exists },
+            "the county is listed twice"
+        )
+        // #251 PR C: region 2's Freeways section lies between it and New York City, so scroll down to it.
+        XCTAssertTrue(
+            listsInOrder(app, first: total, then: city),
+            "New York City is not listed after region 2"
+        )
+        app.buttons["Done"].tap()
+        XCTAssertTrue(total.waitUntilGone(timeout: 5), "Done left Your Blocks up")
+    }
+
+    /// protects=design DS2: Your Walks is one calendar for every region, so with the map on Lancaster the
+    /// New York days are there (yesterday's walk is a button); in Los Angeles it is "Walks and Drives"
+    /// (#251 DS2); fails_when=the calendar reads the map's region
+    /// only and shows no walked day; no_claim=a day walked in two regions (unit test
+    /// `RegionWalksTests.aDayWalkedInTwoRegionsShowsBothInTheOrderWalked`).
+    static func yourWalksShowsTheNewYorkDays(_ app: XCUIApplication) {
+        let yourWalks = app.navigationBars.firstMatch.buttons["Walks and Drives"]
+        XCTAssertTrue(yourWalks.waitUntilExists(timeout: 20), "the top bar has no Walks and Drives")
+        yourWalks.tap()
+        let yesterday = app.buttons["yourWalks.day.20261125"]
+        XCTAssertTrue(yesterday.waitUntilExists(timeout: 20), "New York's walked day is not in the calendar")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(yesterday.waitUntilGone(timeout: 5), "Done left Your Walks up")
+    }
 
     /// protects=AC 13: with the map outside every region, no fix and no history, Your Blocks shows the
     /// not-counted line and the recording control (Stop Recording, since the sheet is reached while
     /// recording: with no history and recording off the button opens the intro), and lists no region;
     /// fails_when=the line is missing, a region at zero is listed, or the control goes; no_claim=a last fix
     /// outside every region (the fixtures deliver none; `RegionScreensTests` covers the fix's coverage).
-    @MainActor
-    func testOutsideEveryRegionWithNoHistory() throws {
-        let app = launch(
-            ["-UITestEmptyWalks", "-UITestMapCenter", Self.outside, "-streetsWalked.lastActiveRegion", "1"],
-            recording: true
+    static func outsideEveryRegionWithNoHistory(_ app: XCUIApplication) {
+        let button = app.buttons[RegionUITests.streetsWalkedID]
+        XCTAssertTrue(
+            button.waitUntil(value: "New York City, 0 percent", timeout: 30), "the button reads \"\(valueText(button))\""
         )
-        openYourBlocks(app, value: "New York City, 0 percent")
+        button.tapAtRest()
         XCTAssertTrue(app.staticTexts["yourBlocks.notCountedHere"].waitUntilExists(timeout: 20), "no not-counted line")
         XCTAssertTrue(app.buttons["Stop Recording"].waitUntilExists(timeout: 10), "no recording control")
         XCTAssertTrue(
@@ -269,18 +286,14 @@ final class RegionUITests: XCTestCase {
         )
     }
 
-    // MARK: Rewind holds its day (DS4.4)
-
     /// protects=design DS4.4 (the review's third new test): with Rewind open on Wednesday, a fix arriving in
     /// Lancaster does not change the day on screen; once Rewind closes the map follows the fix (the button
     /// reads region 2, "Los Angeles County" since #251 PR B), which shows the fix did arrive;
     /// fails_when=the fix closes Rewind, moves its day or swaps its region, or never lands; no_claim=a fix from the phone (`-UITestFixOnRewind` hands it to the
     /// view model, as the recorder or the distances' fix would), and a map settle (unit test
     /// `RegionWalksTests.rewindHoldsItsRegionAndDay`).
-    @MainActor
-    func testRewindKeepsItsDayWhenAFixLandsInAnotherRegion() throws {
-        let app = launch(["-UITestWalkedDays", "-UITestFixOnRewind", Self.lancaster, "-streetsWalked.lastActiveRegion", "1"])
-        let button = app.buttons[Self.streetsWalkedID]
+    static func rewindKeepsItsDayWhenAFixLandsInAnotherRegion(_ app: XCUIApplication) {
+        let button = app.buttons[RegionUITests.streetsWalkedID]
         XCTAssertTrue(button.waitUntil(value: "New York City, less than 0.1 percent", timeout: 30),
                       "the button reads \"\(button.value as? String ?? "")\"")
         let rewind = app.buttons["map.rewind"]
@@ -311,7 +324,8 @@ final class RegionUITests: XCTestCase {
     }
 }
 
-/// Swipes the open sheet's list up until `element` is on screen (at most 12 times).
+/// Swipes the open sheet's list up until `element` is on screen (at most 12 times). A swipe moves it about 650 pt, some
+/// 200 of them after the lift, so in landscape it can carry a row past the screen: `MilestonesParts` has its own there.
 @MainActor
 func scrollSheet(_ app: XCUIApplication, to element: XCUIElement) -> Bool {
     for _ in 0 ..< 12 {

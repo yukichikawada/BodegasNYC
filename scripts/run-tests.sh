@@ -53,6 +53,12 @@
 # it (machine rule in ~/.claude/CLAUDE.md: a simulator stays booted only
 # while it is in use); one that was already booted is left booted.
 #
+# The Mac is held awake for the whole run, the wait for the lock included
+# (#328): two runs failed on unrelated tests ("Timed out while synthesizing
+# event") because the Mac slept with the lid closed (2026-12-26). It is
+# `caffeinate -i -s`; `-s` holds only on AC power, so on battery a closed lid
+# can still put the Mac to sleep.
+#
 # DerivedData goes to build/dd inside this checkout (gitignored) rather than
 # ~/Library/Developer/Xcode/DerivedData. Xcode keys the default location by
 # project path, so every builder worktree used to leave a ~550 MB folder
@@ -197,6 +203,13 @@ else
   exit 1
 fi
 
+# Hold the Mac awake: see the header. `-w $$` ends it with this script
+# however the script ends, a `kill -9` included; the EXIT trap below ends it
+# at once. Its output goes nowhere, so that a caller reading this script's output
+# through a pipe never waits for it.
+caffeinate -i -s -w $$ >/dev/null 2>&1 &
+CAFFEINATE_PID=$!
+
 # Serialize concurrent invocations (e.g. from other worktrees of this same
 # project) so two test runs never contend for the pinned device at once --
 # that contention is what makes xcodebuild fall back to cloning a device.
@@ -204,12 +217,13 @@ LOCK_DIR="/tmp/bodega-run-tests.lock"
 # Only a run that took the lock removes it: a waiter that times out must
 # leave the holder's lock in place.
 LOCK_HELD=0
-cleanup_lock() {
+cleanup() {
   if [ "$LOCK_HELD" -eq 1 ]; then
     rmdir "$LOCK_DIR" 2>/dev/null || true
   fi
+  kill "$CAFFEINATE_PID" 2>/dev/null || true
 }
-trap cleanup_lock EXIT
+trap cleanup EXIT
 
 WAITED=0
 while ! mkdir "$LOCK_DIR" 2>/dev/null; do
