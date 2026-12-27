@@ -5,7 +5,7 @@ import Foundation
 /// Motion row are unit-tested without a view.
 struct YourBlocksContent: Equatable {
     /// Design D8, in precedence order: failure > counting > zero.
-    enum Phase: Equatable {
+    nonisolated enum Phase: Equatable, Sendable {
         /// The street data did not load (eng R5).
         case unavailable
         /// The first count failed twice and no counts exist (#113 item 5).

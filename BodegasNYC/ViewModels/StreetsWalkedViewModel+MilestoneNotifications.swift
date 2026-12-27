@@ -2,8 +2,8 @@ import Foundation
 
 // A tapped milestone notification (#280 PR 4): what it opens.
 extension StreetsWalkedViewModel {
-    /// What `tap` opens: a big milestone's screen, or the list, at a small
-    /// one's row. The record is read here, since after a cold launch nothing
+    /// What `tap` opens: a big milestone's screen, the list, at a small one's
+    /// row, or for neighborhoods their own screens (#297). The record is read here, since after a cold launch nothing
     /// has read it. `nil` when Clear History took them.
     ///
     /// The screen says how many blocks a share is, which the launch's first

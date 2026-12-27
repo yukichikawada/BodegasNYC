@@ -36,6 +36,20 @@ nonisolated struct NeighborhoodBlocks: Sendable {
     /// The position in `neighborhoods.all` of the one that holds block `id`.
     func position(ofBlock id: UInt32) -> Int? { positions[id].map(Int.init) }
 
+    /// The grid's blocks in each neighborhood, by its position in
+    /// `neighborhoods.all`: what its badge draws (#297 PR 2).
+    func segments(in grid: StreetGrid) -> [[Int32]] {
+        var segments = neighborhoods.all.map { neighborhood in
+            var blocks: [Int32] = []
+            blocks.reserveCapacity(neighborhood.blockCount)
+            return blocks
+        }
+        for segment in 0 ..< grid.segmentCount {
+            if let position = index.neighborhood(ofSegment: segment) { segments[position].append(Int32(segment)) }
+        }
+        return segments
+    }
+
     /// Every neighborhood's share of its blocks, `walked` being the walked
     /// ones' ids.
     func shares(walked: Set<UInt32>) -> [String: MilestoneMeasures.Share] {

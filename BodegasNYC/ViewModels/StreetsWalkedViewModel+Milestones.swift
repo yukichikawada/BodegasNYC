@@ -9,6 +9,8 @@ struct MilestoneRecordState {
     var snapshot: MilestoneSnapshot?
     /// Your Blocks is on screen: read again after each pass then.
     var isOpen = false
+    /// What the Neighborhoods screen draws (#297 PR 2, `+Neighborhoods.swift`).
+    var neighborhoods = NeighborhoodsRecord()
 }
 
 // The record (#280 PR 2). Reading marks nothing seen or celebrated: showing
@@ -44,6 +46,7 @@ extension StreetsWalkedViewModel {
     /// Clear History emptied the ledger: nothing of the old one stays up.
     func milestonesDidClear() async {
         milestoneRecord.snapshot = nil
+        milestoneRecord.neighborhoods.streets = nil
         milestoneOffer.offer = nil
         notifications?.historyDidClear()
         if milestoneRecord.isOpen { await readMilestones() }
@@ -99,7 +102,10 @@ extension MilestoneEngine {
         })
         var engine = MilestoneEngine(ledger: ledger)
         #if DEBUG
-        if UITestFixtures.hidesNeighborhoods { engine.neighborhoods = { _, _ in nil } }
+        if UITestFixtures.hidesNeighborhoods {
+            engine.neighborhoods = { _, _ in nil }
+            engine.listsNeighborhoods = false
+        }
         #endif
         return engine
     }

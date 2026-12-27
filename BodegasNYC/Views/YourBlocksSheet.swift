@@ -13,7 +13,8 @@ import UIKit
 /// digits; it stacks at the accessibility sizes and otherwise uses
 /// `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display
 /// register; the Milestones section (#280, `+Milestones.swift`) after the
-/// counts has the only colour, its tiers' dots, and pushes the full list.
+/// counts has the only colour, its tiers' dots, and pushes the full list,
+/// and the Neighborhoods screen and one neighborhood's own (#297 PR 2).
 /// Opaque (`systemGroupedBackground`) at both detents, since the
 /// counts are `textMuted`.
 ///
@@ -40,17 +41,22 @@ struct YourBlocksSheet: View {
     /// "Counting your blocks…" waits 0.5s, so a quick count never flashes it.
     @State private var showsCountingStatus = false
     @State private var path: [Page]
-    /// Coming back from the full list returns VoiceOver to the row that
-    /// opened it (#280 design DS11).
-    @AccessibilityFocusState var isSeeAllFocused: Bool
+    /// Coming back from a page returns VoiceOver to the row that opened it
+    /// (#280 design DS11, #297 DS9).
+    @AccessibilityFocusState var focusedRow: Page?
+    /// What it opened over the Neighborhoods screen, where Back lands.
+    private let openedOver: String?
 
     static let countingStatusDelay: Duration = .milliseconds(500)
 
-    /// `opening` is the page it opens on: the milestone medal's list (#280 PR 3).
-    init(viewModel: StreetsWalkedViewModel, opening: Page? = nil, onStartRecording: @escaping () -> Void) {
+    /// `opening` are the pages it opens on, the last on top: the milestone
+    /// medal's list (#280 PR 3), or a neighborhood over the Neighborhoods
+    /// screen (#297 PR 2).
+    init(viewModel: StreetsWalkedViewModel, opening: [Page] = [], onStartRecording: @escaping () -> Void) {
         self.viewModel = viewModel
         self.onStartRecording = onStartRecording
-        _path = State(initialValue: opening.map { [$0] } ?? [])
+        if case .neighborhood(let code) = opening.last { openedOver = code } else { openedOver = nil }
+        _path = State(initialValue: opening)
     }
 
     var body: some View {
@@ -93,8 +99,15 @@ struct YourBlocksSheet: View {
                 }
             }
             .navigationDestination(for: Page.self) { page in
-                if case .milestones(let row) = page {
+                switch page {
+                case .milestones(let row):
                     MilestonesList(viewModel: viewModel, openingRow: row) { dismiss() }
+                case .neighborhoods:
+                    NeighborhoodsScreen(viewModel: viewModel, openedOver: openedOver) {
+                        path.append(.neighborhood(code: $0))
+                    } onDone: { dismiss() }
+                case .neighborhood(let code):
+                    NeighborhoodDetailScreen(viewModel: viewModel, code: code) { dismiss() }
                 }
             }
         }
@@ -113,10 +126,11 @@ struct YourBlocksSheet: View {
         }
         .onAppear { viewModel.yourBlocksDidOpen() }
         .onDisappear { viewModel.yourBlocksDidClose() }
-        .onChange(of: path) { _, new in if new.isEmpty { isSeeAllFocused = true } }
+        .onChange(of: path) { old, new in if new.isEmpty { focusedRow = old.first?.row } }
         .onChange(of: milestones.state) { _, state in
-            // The counts failed under the open list: it hides with them.
-            if state == .hidden || state == .loading { path = [] }
+            // The counts failed under the open list: it hides with them. A
+            // neighborhoods page keeps the last numbers (#297 states).
+            if state == .hidden || state == .loading, case .milestones = path.first { path = [] }
         }
     }
 

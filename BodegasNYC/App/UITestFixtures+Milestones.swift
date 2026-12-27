@@ -38,6 +38,8 @@ nonisolated extension UITestFixtures {
         case reveal
         /// Half of Greenwich Village (#297), over walks that reach it.
         case neighborhood
+        /// Several of three boroughs (#297 PR 2, `+Neighborhoods.swift`).
+        case neighborhoods
 
         /// The place a seed outside New York City walks.
         var place: (region: Region, area: Area)? {
@@ -65,20 +67,6 @@ nonisolated extension UITestFixtures {
         return Double(arguments[flag + 1])
     }()
 
-    /// Only the `neighborhood` seed has any (#297): the walks of the others
-    /// would earn tiers of neighborhoods those suites say nothing about.
-    static var hidesNeighborhoods: Bool { isEnabled && milestoneCardSeed != .neighborhood }
-
-    private static let seededNeighborhood = "MN0202"
-
-    /// 120 of its blocks, of 203.
-    private static func neighborhoodBlocks(grid: StreetGrid) -> [Int] {
-        guard let neighborhoods = NeighborhoodBlocks(Region.newYorkCity.neighborhoods, grid: grid) else { return [] }
-        return Array((0 ..< grid.segmentCount).filter {
-            neighborhoods.code(ofSegment: $0) == seededNeighborhood && (50 ... 400).contains(grid.length(of: $0))
-        }.prefix(120))
-    }
-
     /// One file for every launch with a card seed; `nil` otherwise.
     static var milestoneLedgerURL: URL? {
         milestoneCardSeed == nil
@@ -88,14 +76,14 @@ nonisolated extension UITestFixtures {
     /// 480 Manhattan blocks (5.1 percent) and 240 in Brooklyn (1.0 percent),
     /// each a walk of its own 25 minutes apart, the last one days before the
     /// other regions' fixtures begin. For the `area` card, 960 in Manhattan
-    /// (10.3 percent) and none in Brooklyn; for the `neighborhood` one, that
-    /// neighborhood's alone.
+    /// (10.3 percent) and none in Brooklyn; for the neighborhood ones, those
+    /// neighborhoods' alone.
     static func milestoneWalksFixture(grid: StreetGrid, now: Date) -> [WalkedPointSnapshot] {
         guard seedsMilestones else { return [] }
         if let place = milestoneCardSeed?.place { return milestoneWalks(in: place.region, area: place.area, now: now) }
         let blocks = switch milestoneCardSeed {
         case .area: fixtureBlocks(grid: grid, count: 960)
-        case .neighborhood: neighborhoodBlocks(grid: grid)
+        case .neighborhood, .neighborhoods: neighborhoodBlocks(grid: grid)
         default: fixtureBlocks(grid: grid, count: 480) + fixtureBlocks(grid: grid, area: .brooklyn, count: 240)
         }
         let spacing: TimeInterval = 25 * 60
@@ -189,10 +177,8 @@ nonisolated extension UITestFixtures {
             add(id, 20261121)
         case .small, .first, .several: unsee(unseenIDs(for: seed))
         case .reveal: record.reveal = .pending
-        case .neighborhood:
-            add("neighborhood.1.\(seededNeighborhood).25", 20261114)
-            record.entries[record.entries.count - 1].seen = true
-            add("neighborhood.1.\(seededNeighborhood).50", 20261121)
+        case .neighborhood, .neighborhoods:
+            record.entries += neighborhoodEntries(for: seed)
         case nil: break
         }
         return record

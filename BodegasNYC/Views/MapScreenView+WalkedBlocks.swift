@@ -70,7 +70,12 @@ extension MapScreenView {
                         case .yourBlocks:
                             yourBlocksSheet(streetsWalkedViewModel)
                         case .milestones(let row): // the milestone medal (#280 PR 3, #307)
-                            yourBlocksSheet(streetsWalkedViewModel, opening: .milestones(row: row))
+                            yourBlocksSheet(streetsWalkedViewModel, opening: [.milestones(row: row)])
+                        case .neighborhoods(let code): // neighborhood milestones (#297 DS9)
+                            yourBlocksSheet(
+                                streetsWalkedViewModel,
+                                opening: [.neighborhoods] + (code.map { [.neighborhood(code: $0)] } ?? [])
+                            )
                         case .yourWalks: YourWalksSheet(viewModel: streetsWalkedViewModel)
                         case .yourWalksRecap(let month): // the month-end card's Play Recap (#221)
                             YourWalksSheet(viewModel: streetsWalkedViewModel, opening: .recap(month))
@@ -84,7 +89,7 @@ extension MapScreenView {
     /// Your Blocks, however it opens. Start Recording closes the sheet
     /// first, then runs the Settings menu's path (#213 PR 3).
     private func yourBlocksSheet(
-        _ viewModel: StreetsWalkedViewModel, opening: YourBlocksSheet.Page? = nil
+        _ viewModel: StreetsWalkedViewModel, opening: [YourBlocksSheet.Page] = []
     ) -> some View {
         YourBlocksSheet(viewModel: viewModel, opening: opening) {
             historyImportUI.startsRecordingAfterDismiss = true
@@ -189,10 +194,12 @@ extension MapScreenView {
 /// import (#180 design D1) takes the same slot, replacing either (D8).
 /// The month-end card's Play Recap opens Your Walks on Recap at its month
 /// (#221 PR 3). The milestone medal opens Your Blocks on its milestones list,
-/// at a row (#280 PR 3).
+/// at a row (#280 PR 3), or for neighborhoods' milestones on the
+/// Neighborhoods screen, with one of them over it (#297 PR 2).
 enum StreetsSheet: Identifiable, Hashable {
     case yourBlocks
     case milestones(row: String?)
+    case neighborhoods(code: String?)
     case yourWalks
     case yourWalksRecap(RecapMonth)
     case importHistory
