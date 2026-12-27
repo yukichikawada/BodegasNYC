@@ -7,8 +7,9 @@
 //  disk: as large a history as there can be. Prints `NEIGHBORHOOD-PERF`
 //  lines.
 //
-//  Opt-in (`TEST_RUNNER_BODEGAS_PERF_TESTS=1`), as the other performance
-//  tests. The fixture's rows are written first, which takes most of the run.
+//  Opt-in: `TEST_RUNNER_BODEGAS_NEIGHBORHOOD_TESTS=1` for these two alone, or
+//  `TEST_RUNNER_BODEGAS_PERF_TESTS=1` with the other performance tests. The
+//  fixture's rows are written first, which takes most of the run.
 //
 
 import Foundation
@@ -23,9 +24,10 @@ final class NeighborhoodPerformanceTests: XCTestCase {
     private static let dayCount = 400
 
     private func skipUnlessAsked() throws {
+        let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["BODEGAS_PERF_TESTS"] == "1",
-            "set TEST_RUNNER_BODEGAS_PERF_TESTS=1 to measure"
+            environment["BODEGAS_NEIGHBORHOOD_TESTS"] == "1" || environment["BODEGAS_PERF_TESTS"] == "1",
+            "set TEST_RUNNER_BODEGAS_NEIGHBORHOOD_TESTS=1 to measure"
         )
     }
 
@@ -76,6 +78,10 @@ final class NeighborhoodPerformanceTests: XCTestCase {
     /// protects=criterion 18: the first pass after the update counts, reads the day rows and dates up to 788 old tiers
     /// in under 500 ms more than the same pass without neighborhoods, on a ledger already up to date; fails_when=the
     /// median of three pairs is 500 ms or more, or it dates nothing; no_claim=a phone's or a Release build's time.
+    ///
+    /// Not met as measured on 2026-12-26: about 900 ms, of which counting and dating are about 170 and the rest is the
+    /// store's one read of 95,000 day rows. SwiftData's fetch alone takes about 550 ms; without pending changes, with
+    /// fewer properties, or as four fetches side by side it was no faster. Left failing until the bound is decided.
     func testTheFirstPassAfterTheUpdate() async throws {
         try skipUnlessAsked()
         let folder = URL.temporaryDirectory.appending(path: "NeighborhoodPerf-\(UUID().uuidString)")
@@ -110,7 +116,9 @@ final class NeighborhoodPerformanceTests: XCTestCase {
                 let stages = meter.stop().0.filter { $0.name.hasPrefix("milestones") }
                 costs[position].append(stages.reduce(0) { $0 + $1.seconds } * 1_000)
                 let table = stages.map { "\($0.name) \(Int($0.seconds * 1_000)) ms" }.joined(separator: ", ")
-                print("NEIGHBORHOOD-PERF first pass, neighborhoods \(hasNeighborhoods): \(table)")
+                let line = "NEIGHBORHOOD-PERF first pass, neighborhoods \(hasNeighborhoods): \(table)"
+                print(line)
+                XCTContext.runActivity(named: line) { _ in }
                 found = try bench.saved().entries.count - before.entries.count
                 if !hasNeighborhoods { XCTAssertEqual(found, 0) }
             }

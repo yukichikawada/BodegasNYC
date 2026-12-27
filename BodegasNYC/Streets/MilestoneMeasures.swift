@@ -55,7 +55,7 @@ nonisolated struct MilestoneMeasures: Sendable, Equatable {
         grid: StreetGrid,
         region: Region
     ) {
-        self.neighborhoods = neighborhoods?.shares(walked: summary.walkedIDs, grid: grid) ?? [:]
+        self.neighborhoods = neighborhoods?.shares(walked: summary.walkedIDs) ?? [:]
         for row in AreaProgress.counted(summary.progress, modeCounts: summary.modeCounts, in: region) {
             areas[row.area.code] = Share(count: row.walked, total: row.total)
             self.region.count += row.walked
