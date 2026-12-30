@@ -20,9 +20,9 @@ nonisolated extension AppCopy {
         case blocksWalked, milesWalked
         /// A finished freeway's state.
         case earned
-        /// A freeway's one tier on its own screen (#323 PR 2), and the ways
-        /// under it.
-        case eachWay, north, east, south, west
+        /// A freeway's one tier on its own screen (#323 PR 2), with direction
+        /// data and without, and the ways under it.
+        case eachWay, mainLanes, north, east, south, west
 
         var copy: CopyString {
             switch self {
@@ -39,6 +39,7 @@ nonisolated extension AppCopy {
             case .milesWalked: CopyString(kind: .value, text: "Miles walked")
             case .earned: CopyString(kind: .value, text: "Earned")
             case .eachWay: CopyString(kind: .value, text: "Each way")
+            case .mainLanes: CopyString(kind: .value, text: "Main lanes")
             case .north: CopyString(kind: .value, text: "North")
             case .east: CopyString(kind: .value, text: "East")
             case .south: CopyString(kind: .value, text: "South")
@@ -164,9 +165,7 @@ nonisolated extension AppCopy {
     ) -> MilestoneLine {
         let now = mainLanes(percent)
         if isEarned { return MilestoneLine(parts: [part(Milestones.earned.copy.text, spoken: "earned"), now]) }
-        let goal = hasDirections ? "each way next" : "next"
-        let line = MilestoneTiers.freewayPercent
-        return MilestoneLine(parts: [now, part("\(line)% \(goal)", spoken: "\(line) percent \(goal)")])
+        return MilestoneLine(parts: [now, freewayGoal(hasDirections ? "each way next" : "next")])
     }
 
     /// The sheet's "—" while the first count runs (DS9).
@@ -227,13 +226,16 @@ nonisolated extension AppCopy {
         MilestoneLine(parts: [mainLanes(AreaProgress.percent(walked: share.count, total: share.total))])
     }
 
-    /// A tier's row: "5%", "1,000 blocks", "10 miles", "Each way".
-    static func milestoneTier(_ goal: MilestoneGoal) -> MilestoneLine {
+    /// A tier's row: "5%", "1,000 blocks", "10 miles", "Each way", or "Main
+    /// lanes" for a freeway not known to have direction data, which is judged
+    /// on both ways together.
+    static func milestoneTier(_ goal: MilestoneGoal, hasDirections: Bool = false) -> MilestoneLine {
         switch goal {
         case .percent(let tier): MilestoneLine(parts: [part("\(tier)%", spoken: "\(tier) percent")])
         case .blocks(let tier): MilestoneLine(parts: [part("\(groupedCount(tier)) blocks")])
         case .miles(let tier): MilestoneLine(parts: [part("\(groupedCount(tier)) miles")])
-        case .freeway: MilestoneLine(parts: [part(Milestones.eachWay.copy.text)])
+        case .freeway:
+            MilestoneLine(parts: [part((hasDirections ? Milestones.eachWay : .mainLanes).copy.text)])
         // Their ladders have no such screen.
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway: MilestoneLine(parts: [])
         case .neighborhoodPercent, .neighborhoodFinished: MilestoneLine(parts: [part(neighborhoodTier(goal).text)])
@@ -241,8 +243,9 @@ nonisolated extension AppCopy {
     }
 
     /// What the next tier still asks for: "46 more blocks", "137.6 more
-    /// miles", a freeway's "95% each way". `nil` for one already reached,
-    /// which waits for the pass that records it.
+    /// miles", a freeway's "95% each way", or its row's "95% next" with no
+    /// direction data. `nil` for one already reached, which waits for the pass
+    /// that records it.
     static func milestoneLeft(to milestone: Milestone, _ measures: MilestoneMeasures) -> MilestoneLine? {
         func blocks(_ left: Int) -> MilestoneLine? {
             left > 0 ? MilestoneLine(parts: [part(moreBlocks(left).text)]) : nil
@@ -257,8 +260,7 @@ nonisolated extension AppCopy {
             let left = tier * 10 - milesInTenths(measures.walkedMillimeters)
             return left > 0 ? MilestoneLine(parts: [part(miles(tenths: left, "more "))]) : nil
         case .freeway:
-            let tier = MilestoneTiers.freewayPercent
-            return MilestoneLine(parts: [part("\(tier)% each way", spoken: "\(tier) percent each way")])
+            return MilestoneLine(parts: [freewayGoal(measures.hasDirections(milestone.subject) ? "each way" : "next")])
         case .firstCounted, .firstWalked, .firstDriven, .firstFreeway, .neighborhoodPercent, .neighborhoodFinished:
             return nil
         }
@@ -289,6 +291,12 @@ nonisolated extension AppCopy {
     }
 
     // MARK: Pieces
+
+    /// "95% each way", "95% next".
+    private static func freewayGoal(_ of: String) -> MilestoneLinePart {
+        let tier = MilestoneTiers.freewayPercent
+        return part("\(tier)% \(of)", spoken: "\(tier) percent \(of)")
+    }
 
     private static func mainLanes(_ percent: AreaProgress.Percent) -> MilestoneLinePart {
         part("\(percentText(percent)) of main lanes", spoken: "\(spokenPercent(percent)) of main lanes")

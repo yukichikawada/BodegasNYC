@@ -45,7 +45,11 @@ struct MilestoneDetailContent: Equatable {
         )
         let next = ladderTiers.first { kept[$0.id] == nil }
         tiers = ladderTiers.map { milestone in
-            let title = AppCopy.milestoneTier(milestone.goal)
+            // With no count it is not known whether the ways are told apart,
+            // so nothing is said of them.
+            let title = AppCopy.milestoneTier(
+                milestone.goal, hasDirections: known?.hasDirections(milestone.subject) ?? false
+            )
             let earned = kept[milestone.id]
             var trailing = earned.map { AppCopy.milestoneDate($0.entry.day, isDayKnown: $0.entry.isDayKnown) }
             if milestone == next, let measures { trailing = AppCopy.milestoneLeft(to: milestone, measures) }

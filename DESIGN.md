@@ -991,8 +991,9 @@ is and cut out in `systemGroupedBackground`; the name in `.title2` bold ("Manhat
 (with the tenth the cell leaves out), "48% of main lanes". Then a row per tier, lowest first, "1%" to "100%", "100
 blocks", "10 miles": the day it was earned trailing, on the next one "46 more blocks" or "137.6 more miles", which with
 the number now adds up to the tier, and nothing on a later one. A freeway has one row, "Each way", with its date, or
-"95% each way", and where its two ways are told apart "North 62%" and "South 34%" under it in `.subheadline`
-`textMuted`. No line of a freeway here either. A big tier earned has a chevron and opens its medal, hint "Opens the
+"95% each way", and "North 62%" and "South 34%" under it in `.subheadline` `textMuted`. One whose two ways are not told
+apart (the Bay's 4, 80, 160, 205 and 980, the 47) is judged on both together, so nothing is said of a way: "Main
+lanes", with its date or its Your Blocks row's "95% next"; so is any freeway's row in a region with no count. No line of a freeway here either. A big tier earned has a chevron and opens its medal, hint "Opens the
 medal."; Done there comes back to the row. The tiers are what was earned and stay; the number is the one now.
 *What leads where* (DS11, DS12): a place's, a distance's and a freeway's cell opens its own screen, hint "Shows the
 milestone."; one with a big milestone not celebrated yet opens that medal first, hint "Opens the medal.", and Done
@@ -1012,7 +1013,8 @@ none under Reduce Motion, which is the only motion.
 VoiceOver: a cell is one element with the record's sentence, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next,
 October 30, 2026.", "The 405, 48 percent of main lanes, 95 percent each way next."; region names and subheads are headings.
 On a milestone's own screen a tier's row is "5 percent, October 30, 2026.", "10 percent, 46 more blocks.", "25 percent, not
-yet." or "Each way, 95 percent each way, North 62 percent, South 34 percent.", and the name is a heading.
+yet." or "Each way, 95 percent each way, North 62 percent, South 34 percent." ("Main lanes, 95 percent
+next."), and the name is a heading.
 
 **Milestone medal on the map** (`MilestoneMedalLayer`, `MilestoneMapMedal`, `MilestoneOffer`, #307; it replaces the
 milestone card of #280 PR 3): the bottom slot's object for milestones not yet seen, with no card, button or close. It

@@ -175,12 +175,32 @@ struct MilestoneDetailContentTests {
             == "Each way, December 19, 2026, North 98 percent, South 96 percent.")
     }
 
-    /// protects=a freeway with no direction data has no directions under its row; fails_when=an empty or a zero way
-    /// shows; no_claim=which freeways have none.
-    @Test func aFreewayWithNoDirections() throws {
-        let content = try Self.losAngeles(Self.the405, routes: [405: 480])
-        #expect(content.directions.isEmpty && content.tiers.count == 1)
-        #expect(content.tiers[0].accessibilityLabel == "Each way, 95 percent each way.")
+    /// protects=the six freeways with no direction data (`FreewayDirectionsTests` has the list from the bundled files),
+    /// judged on both ways together: their row is "Main lanes" and "95% next", its date once earned, with no direction
+    /// under it, and their cell says "95 percent next"; the 405 beside the 47 keeps "Each way"; fails_when="each way" is
+    /// said of one of the six, on its screen or in its cell; no_claim=the medal's and the notification's words.
+    @Test(arguments: [(2, 47), (3, 4), (3, 80), (3, 160), (3, 205), (3, 980)] as [(Int, UInt16)])
+    func aFreewayWithNoDirections(region id: Int, route: UInt16) throws {
+        let region: Region = id == 2 ? .lancaster : .bayArea
+        var measures = Trophies.losAngeles([route: 480, 405: 480])
+        if id == 3 { measures.directions = [:] }
+        for earned in [[], [try Trophies.earned("freeway.\(id).\(route)", 20261219)]] {
+            let snapshot = Trophies.snapshot([region: measures], earned), blocks = Trophies.yourBlocks(region)
+            let content = try #require(Self.detail(.freeway(region: id, route: route), snapshot, blocks))
+            #expect(content.share?.text == "48% of main lanes" && content.directions.isEmpty)
+            #expect(content.tiers.map(\.title) == ["Main lanes"])
+            #expect(content.tiers.map(\.trailing) == [earned.isEmpty ? "95% next" : "Dec 19, 2026"])
+            #expect(content.tiers[0].accessibilityLabel
+                == (earned.isEmpty ? "Main lanes, 95 percent next." : "Main lanes, December 19, 2026."))
+            let cell = content.cell.accessibilityLabel
+            #expect(!cell.contains("each way"))
+            #expect(earned.isEmpty == cell.hasSuffix(", 48 percent of main lanes, 95 percent next."))
+            if id == 2 {
+                let the405 = try #require(Self.detail(Self.the405, snapshot, blocks))
+                #expect(the405.tiers.map(\.title) == ["Each way"] && the405.tiers.map(\.trailing) == ["95% each way"])
+                #expect(the405.cell.accessibilityLabel.hasSuffix(", 95 percent each way next."))
+            }
+        }
     }
 
     // MARK: States
@@ -205,11 +225,11 @@ struct MilestoneDetailContentTests {
             Trophies.yourBlocks(.lancaster, state: .counting, hasCounted: false)
         ))
         #expect(freeway.share?.text == "\u{2014}" && freeway.directions.isEmpty)
-        #expect(freeway.tiers.map(\.trailing) == ["Dec 19, 2026"])
+        #expect(freeway.tiers.map(\.trailing) == ["Dec 19, 2026"] && freeway.tiers[0].title == "Each way")
     }
 
-    /// protects=a region with no count: the dates, no number, nothing left to do and no direction; fails_when=a zero or
-    /// "95% each way" shows for what is unknown; no_claim=how long a region goes without a count.
+    /// protects=a region with no count: the dates, no number, nothing left to do and no direction; fails_when=a zero, or
+    /// anything of a freeway's two ways, shows for what is unknown; no_claim=how long a region goes without a count.
     @Test func aRegionWithNoCount() throws {
         let snapshot = Trophies.snapshot([.newYorkCity: Trophies.newYork([1: 480])], [
             try Trophies.earned("freeway.2.405", 20261219), try Trophies.earned("coverage.2.1.1", 20261207),
@@ -222,7 +242,7 @@ struct MilestoneDetailContentTests {
         let miles = try #require(Self.detail(.distance(region: 2), snapshot, blocks))
         #expect(miles.share == nil && miles.tiers.map(\.trailing) == ["Dec 8, 2026", nil, nil, nil, nil, nil])
         let freeway = try #require(Self.detail(Self.the405, snapshot, blocks))
-        #expect(freeway.share == nil && freeway.directions.isEmpty)
+        #expect(freeway.share == nil && freeway.directions.isEmpty && freeway.tiers[0].title == "Main lanes")
         #expect(freeway.tiers.map(\.trailing) == ["Dec 19, 2026"])
     }
 
