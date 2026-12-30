@@ -17,7 +17,7 @@ extension StreetsWalkedViewModel {
             neighborhoods: neighborhoodsRegion.flatMap { region in
                 neighborhoodsRow.map { TrophyCaseContent.Neighborhoods(region: region.id, row: $0) }
             },
-            phase: yourBlocks.phase, catalog: matcher.catalog
+            phase: yourBlocks.phase, lastActive: region, catalog: matcher.catalog
         )
     }
 

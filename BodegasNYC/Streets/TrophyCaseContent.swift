@@ -125,9 +125,11 @@ struct TrophyCaseContent: Equatable {
     ///     numbers.
     ///   - neighborhoods: Your Blocks' row; `nil` when it has none.
     ///   - phase: the active region's, for why there is nothing to list.
+    ///   - lastActive: whose palette a first of no region takes, as its
+    ///     medal on the map does (`MilestoneMedal.onMap`).
     init(
         _ milestones: MilestonesContent, snapshot: MilestoneSnapshot?, neighborhoods: Neighborhoods?,
-        phase: YourBlocksContent.Phase, catalog: RegionCatalog = .shipped
+        phase: YourBlocksContent.Phase, lastActive: Region, catalog: RegionCatalog = .shipped
     ) {
         state = switch milestones.state {
         case .hidden: .failed(phase)
@@ -138,7 +140,9 @@ struct TrophyCaseContent: Equatable {
             let cells = group.rows.map { row in
                 let region = row.ladder.regionID.flatMap { catalog.region(id: $0) }
                 let numbers = row.ladder.regionID.flatMap { snapshot?.regions[$0] }
-                return (Family(row.ladder), Cell(row, in: region, measures: numbers?.measures))
+                var cell = Cell(row, in: region, measures: numbers?.measures)
+                if region == nil { cell.palette = lastActive.palette }
+                return (Family(row.ladder), cell)
             }
             let sections = [Family.places, .distance, .freeways, .firsts].compactMap { family -> Section? in
                 var own = cells.filter { $0.0 == family }.map(\.1)

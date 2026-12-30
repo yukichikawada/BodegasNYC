@@ -85,10 +85,12 @@ struct TrophyCaseContentTests {
     /// Both contents of one snapshot.
     private static func make(
         _ snapshot: MilestoneSnapshot?, _ yourBlocks: YourBlocksContent, tile: Content.Neighborhoods? = nil,
-        failed: Set<Int> = []
+        failed: Set<Int> = [], lastActive: Region = .newYorkCity
     ) -> (rows: MilestonesContent, trophies: Content) {
         let rows = MilestonesContent(snapshot: snapshot, yourBlocks: yourBlocks, failedRegions: failed)
-        return (rows, Content(rows, snapshot: snapshot, neighborhoods: tile, phase: yourBlocks.phase))
+        return (rows, Content(
+            rows, snapshot: snapshot, neighborhoods: tile, phase: yourBlocks.phase, lastActive: lastActive
+        ))
     }
 
     private static func cells(_ content: Content) -> [Content.Cell] {
@@ -232,6 +234,18 @@ struct TrophyCaseContentTests {
         let first = try Self.cell(trophies, "first.walked")
         #expect(first.name == "First block walked" && first.caption == "Oct 23, 2026" && first.badge == .first(.walked))
         #expect(try Self.cell(trophies, "first.counted.2.1").badge == .first(.place))
+    }
+
+    /// protects=DS5's "the region's walked colour": a first of a place takes its region's, and one of no region the last
+    /// active region's, as its medal on the map does; fails_when=someone who walks only in Los Angeles sees New York's
+    /// cyan; no_claim=the drawing.
+    @Test(arguments: [Region.newYorkCity, .lancaster, .bayArea])
+    func aFirstOfNoRegionTakesTheLastActiveOnes(lastActive: Region) throws {
+        let trophies = Self.make(
+            try Self.everything(), Self.yourBlocks(.lancaster, [.newYorkCity, .bayArea]), lastActive: lastActive
+        ).trophies
+        #expect(try Self.cell(trophies, "first.walked").palette == lastActive.palette)
+        #expect(try Self.cell(trophies, "first.counted.2.1").palette == Region.lancaster.palette)
     }
 
     /// protects=criterion 5: VoiceOver hears the row's own label in a cell, a freeway's with a capital;
