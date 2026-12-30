@@ -57,8 +57,8 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
     }
 
     /// Where a milestone leads: one big one to its screen; the rest to the
-    /// Milestones list, a small one at its row. Neighborhoods have no row in
-    /// the list (#297 DS9): a small one leads to its neighborhood, and
+    /// trophy case (#323), a small one at its cell. Neighborhoods have no cell
+    /// there (#297 DS9): a small one leads to its neighborhood, and
     /// several that are all theirs to the Neighborhoods screen.
     nonisolated enum Destination: Hashable, Sendable {
         case screen(EarnedMilestone)
@@ -84,8 +84,8 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
 }
 
 nonisolated extension MilestoneSnapshot {
-    /// What the one card for the old milestones counts: those of the list it
-    /// opens. Neighborhoods have no such card (#297 DS10).
+    /// What the one card for the old milestones counts: those of the trophy
+    /// case it opens. Neighborhoods have no such card (#297 DS10).
     var revealed: [EarnedMilestone] { earned.filter { $0.milestone.family != .neighborhood } }
 
     /// The line under `milestone`'s name, by the region's last numbers;

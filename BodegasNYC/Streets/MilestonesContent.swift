@@ -108,7 +108,7 @@ nonisolated struct MilestoneRow: Sendable, Equatable, Identifiable {
     /// first and for a region with no count.
     var numbers: AppCopy.MilestoneLine?
     var date: AppCopy.MilestoneLine?
-    /// The milestone its row in the full list opens (#280 PR 3): the newest
+    /// The milestone its trophy case cell opens (#280 PR 3, #323): the newest
     /// big one, or first one whose celebration has not played (DS7).
     var opens: EarnedMilestone?
 
@@ -123,14 +123,16 @@ nonisolated struct MilestoneRow: Sendable, Equatable, Identifiable {
     }
 }
 
-/// A region's rows in the full list, or the firsts after every region.
+/// A region's rows in the trophy case (`TrophyCaseContent`), or the firsts
+/// after every region.
 nonisolated struct MilestoneGroup: Sendable, Equatable, Identifiable {
     let id: Int
     let title: String
     let rows: [MilestoneRow]
 }
 
-/// The Milestones section of Your Blocks and the full list (#280 design DS4,
+/// The Milestones section of Your Blocks and every row there is, which the
+/// trophy case makes its cells from (#323 eng E1; #280 design DS4,
 /// DS9), as a pure function of what is known, so what is chosen, its order
 /// and its states are tested without a view.
 struct MilestonesContent: Equatable {
@@ -152,7 +154,7 @@ struct MilestonesContent: Equatable {
     var latest: [MilestoneRow] = []
     /// Then up to three of the others, nearest their next tier first.
     var next: [MilestoneRow] = []
-    /// The full list. A neighborhood has a row in the section only (#297
+    /// Every row. A neighborhood has one in the section only (#297
     /// DS5): 197 of them have a screen of their own.
     var groups: [MilestoneGroup] = []
 
@@ -314,7 +316,8 @@ private struct MilestoneRowBuilder {
 
     /// The region's places, then its distance, then each freeway started or
     /// earned, by number. A region with no numbers lists only what the
-    /// ledger has.
+    /// ledger has, but while its own first count runs every place is there
+    /// at once (#323 states).
     func group(_ region: Region) -> MilestoneGroup? {
         let places = MilestoneCatalog.places(in: region).map { MilestoneLadder.place($0) }
         let started = (snapshot.regions[region.id]?.measures.routes ?? [:]).filter { $0.value.count > 0 }.map(\.key)
@@ -322,8 +325,9 @@ private struct MilestoneRowBuilder {
             if case .freeway(region.id, let route) = ladder { route } else { nil }
         }
         let freeways = Set(started + finished).sorted().map { MilestoneLadder.freeway(region: region.id, route: $0) }
+        let isListed = snapshot.regions[region.id] != nil || phases[region.id] == .counting
         let rows = (places + [.distance(region: region.id)] + freeways)
-            .filter { snapshot.regions[region.id] != nil || earned[$0] != nil }
+            .filter { isListed || earned[$0] != nil }
             .map { row($0, in: region, title: AppCopy.milestoneLadderTitle($0, in: region, namesPlace: false)) }
         return rows.isEmpty ? nil : MilestoneGroup(id: region.id, title: region.placeName, rows: rows)
     }

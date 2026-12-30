@@ -42,7 +42,7 @@ struct MilestoneOfferState {
             if snapshot.reveal != .pending { spend() }
             return
         }
-        // One of them may have been opened from the list meanwhile. The
+        // One of them may have been opened from the trophy case meanwhile. The
         // counts under the name stay as they were, or the card would blink.
         let left = MilestoneOffer(snapshot, limitedTo: shown.ids)
         if left == nil { spend() } else if left?.ids != shown.ids { offer = left }
@@ -114,7 +114,7 @@ extension StreetsWalkedViewModel {
         }
     }
 
-    /// The screen for `earned`, from the card or the list; opening it is
+    /// The screen for `earned`, from the card or the trophy case; opening it is
     /// seeing it. `nil` for a small one.
     func openMilestone(_ earned: EarnedMilestone) -> MilestoneMoment? {
         guard let moment = MilestoneMoment(
@@ -129,7 +129,7 @@ extension StreetsWalkedViewModel {
         markMilestones { await $0.markCelebrated(moment.id) }
     }
 
-    /// Writes to the ledger, then reads it back for the list and the card.
+    /// Writes to the ledger, then reads it back for the trophy case and the card.
     private func markMilestones(_ mark: @escaping (MilestoneLedger) async -> Void) {
         guard let ledger = matcher.milestones?.ledger else { return }
         Task {

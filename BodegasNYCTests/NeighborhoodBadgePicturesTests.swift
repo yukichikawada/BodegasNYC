@@ -29,7 +29,8 @@ struct NeighborhoodBadgePicturesTests {
     private static let annadale = "SI0304"
     private static let underWay = [annadale: 0.6, "MN0601": 0.55, "MN0801": 0.3, "QN1403": 0.4]
 
-    private struct Look {
+    /// Also the trophy case's (`TrophyCasePicturesTests`).
+    struct Look {
         let name: String
         var isDark = false
         var isHighContrast = false
@@ -135,7 +136,7 @@ struct NeighborhoodBadgePicturesTests {
         #expect(try Self.cyan(image) > 0.1)
     }
 
-    private static func picture(_ look: Look, @ViewBuilder _ content: () -> some View) async throws -> UIImage {
+    static func picture(_ look: Look, @ViewBuilder _ content: () -> some View) async throws -> UIImage {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: look.size)

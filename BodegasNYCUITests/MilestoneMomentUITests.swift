@@ -125,7 +125,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// protects=DS2 and DS7 end to end: ten percent of Manhattan drops its medal, no card, See It or close, and
     /// VoiceOver hears its count; nothing opens by itself; a drag of 20 pt, held, leaves the medal where it was and
     /// marks nothing; a tap opens the screen, which comes to rest on the name, count, date, Share and Done; Done returns
-    /// to the map with no medal; a relaunch shows neither, and the list's row still opens it, at rest;
+    /// to the map with no medal; a relaunch shows neither, and the trophy case's cell still opens it, at rest;
     /// fails_when=the celebration starts without a tap, never comes to rest, leaves the medal up, or comes back,
     /// or a short drag dismisses it; no_claim=the motion itself (`MilestoneMapMedalTests`, `MilestoneMomentTests`,
     /// recordings), the haptics and VoiceOver.
@@ -180,7 +180,7 @@ final class MilestoneMomentUITests: XCTestCase {
         }
     }
 
-    /// The relaunch of `medalOpensTheCelebration`, which has its claims. Ends in the list.
+    /// The relaunch of `medalOpensTheCelebration`, which has its claims. Ends in the trophy case.
     @MainActor
     private func aRelaunchDoesNotBringItBack(_ relaunched: XCUIApplication) {
         waitForCount(relaunched)
@@ -189,28 +189,30 @@ final class MilestoneMomentUITests: XCTestCase {
         }, "it came back after a relaunch")
 
         let row = manhattanRow(relaunched)
-        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Manhattan's row opens nothing")
+        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Manhattan's cell opens nothing")
         row.tap()
         // At rest from the start: its date is there before a celebration (4 s and more to its date) could show it.
         XCTAssertTrue(waitForRest(relaunched, timeout: 3), "it played again")
         relaunched.buttons["milestone.done"].tap()
-        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Done did not return to the list")
+        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Done did not return to the trophy case")
     }
 
-    /// protects=DS6 for a small milestone: a tap opens the list with its row on screen and no celebration, and
-    /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
+    /// protects=DS6 for a small milestone: a tap opens the trophy case with its cell on screen and no celebration, and
+    /// the medal is gone after; fails_when=it celebrates, or opens at the top; no_claim=the medal's look and size
     /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
-    /// The way out of the list is Back, to the Start Recording part (#311), whose button closes the sheet. Done from the
-    /// list is `severalOpenTheList`'s. Ends in Your Blocks, recording.
+    /// The way out of the trophy case is Back, to the Start Recording part (#311), whose button closes the sheet. Done from the
+    /// trophy case is `severalOpenTheList`'s. Ends in Your Blocks, recording.
     @MainActor
     private func smallMilestoneOpensTheListAndStartsRecording(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
-        XCTAssertTrue(medal.label.hasPrefix("Five percent of Manhattan."), "it reads \"\(medal.label)\"")
+        XCTAssertTrue(medal.label.hasPrefix("500 blocks in New York City."), "it reads \"\(medal.label)\"")
         medal.tapAtRest()
-        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
+        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the trophy case did not open")
+        // Under every place, so below the sheet's edge unless the trophy case opened at it.
         XCTAssertTrue(
-            app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its row is off screen"
+            app.descendants(matching: .any)["milestones.row.1.distance"].waitUntilHittable(timeout: 5),
+            "it did not open at its cell"
         )
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
         tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
@@ -250,7 +252,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(status.waitUntilGone(timeout: 5), "Done left Your Blocks up")
     }
 
-    /// protects=owner O3: three new ones are one medal by that name, and a tap opens the list, with no celebration,
+    /// protects=owner O3: three new ones are one medal by that name, and a tap opens the trophy case, with no celebration,
     /// and marks them all: nothing is left on the map; fails_when=one of them is offered alone, or a tap opens the
     /// screen; no_claim=the fan's look (recording) and its order (`MilestoneMapMedalTests`).
     @MainActor
@@ -259,7 +261,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
         XCTAssertEqual(medal.label, "Three new milestones.")
         medal.tapAtRest()
-        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
+        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the trophy case did not open")
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "several celebrated")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["map.streetsWalked"].waitUntilHittable(timeout: 5), "Done did not close the sheet")
@@ -281,7 +283,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertFalse(beside.contains { $0.intersects(medal.frame) }, "\(medal.frame) is over \(beside)")
         dragDown(medal, by: 70)
         XCTAssertTrue(medal.waitUntilGone(timeout: 5), "the flick left it up")
-        XCTAssertTrue(staysFalse(for: 1) { app.navigationBars["Milestones"].exists }, "the flick opened the list")
+        XCTAssertTrue(staysFalse(for: 1) { app.navigationBars["Milestones"].exists }, "the flick opened the trophy case")
         XCTAssertEqual(railFrames(app), beside, "the medal moved the buttons")
         XCTAssertTrue(rotate(app, to: .portrait), "the window never settled in portrait")
 
@@ -301,7 +303,7 @@ final class MilestoneMomentUITests: XCTestCase {
     }
 
     /// protects=a way out while the place is still being read: Dismiss shows, leaves, and does not spend the
-    /// celebration, which plays from the list's row after; fails_when=there is no close during the hold, or closing
+    /// celebration, which plays from the trophy case's cell after; fails_when=there is no close during the hold, or closing
     /// marks it seen, so the row opens at rest; no_claim=how long a real read takes.
     /// The celebration that the row plays is the one the second part leaves (#311), so it comes to rest there.
     @MainActor
@@ -317,7 +319,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(title.waitUntilGone(timeout: 5), "Dismiss left the screen up")
 
         let row = manhattanRow(app)
-        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Manhattan's row opens nothing")
+        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Manhattan's cell opens nothing")
         row.tap()
         XCTAssertTrue(title.waitUntilExists(timeout: 5), "the row opened nothing")
         XCTAssertTrue(close.waitUntilExists(timeout: 3), "it did not hold again, so it opened at rest")
@@ -344,7 +346,7 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(waitForRest(app, timeout: 15), "it never came to rest")
     }
 
-    /// Manhattan's row of the full list, from the map.
+    /// Manhattan's cell of the trophy case, from the map.
     @MainActor
     private func manhattanRow(_ app: XCUIApplication) -> XCUIElement {
         app.buttons["map.streetsWalked"].tapAtRest()

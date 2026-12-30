@@ -33,7 +33,8 @@ nonisolated extension UITestFixtures {
         /// Ten percent of Lancaster and of Castro Valley, for each region's
         /// colours, over walks that reach them.
         case losAngeles, bayArea
-        /// Five percent of Manhattan, a small one.
+        /// 500 blocks in New York City, a small one whose trophy case cell is
+        /// below the places, off screen until it is scrolled to.
         case small
         /// The first block in Manhattan (#307, for captures).
         case first
@@ -145,7 +146,7 @@ nonisolated extension UITestFixtures {
     /// Which of `milestoneRecord`'s one of these seeds leaves to be seen.
     private static func unseenIDs(for seed: MilestoneCardSeed?) -> Set<String> {
         switch seed {
-        case .small: ["coverage.1.1.5"]
+        case .small: ["blocks.1.500"]
         case .first: ["first.counted.1.1"]
         default: ["coverage.1.1.5", "blocks.1.500", undatedID]
         }
