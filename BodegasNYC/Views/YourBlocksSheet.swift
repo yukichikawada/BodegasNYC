@@ -14,7 +14,8 @@ import UIKit
 /// `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display
 /// register; the Milestones section (#280, `+Milestones.swift`) after the
 /// counts has the only colour, its tiers' dots, and pushes the trophy case
-/// (#323), the Neighborhoods screen and one neighborhood's own (#297 PR 2).
+/// (#323), one milestone's own screen, the Neighborhoods screen and one
+/// neighborhood's own (#297 PR 2).
 /// Opaque (`systemGroupedBackground`) at both detents, since the
 /// counts are `textMuted`.
 ///
@@ -40,7 +41,11 @@ struct YourBlocksSheet: View {
     @Environment(\.openURL) private var openURL
     /// "Counting your blocks…" waits 0.5s, so a quick count never flashes it.
     @State private var showsCountingStatus = false
-    @State private var path: [Page]
+    @State var path: [Page]
+    /// The medal a trophy case cell opened, and whose screen its Done lands on
+    /// (#323 DS12).
+    @State var moment: MilestoneMoment?
+    @State var landing: MilestoneLadder?
     /// Coming back from a page returns VoiceOver to the row that opened it
     /// (#280 design DS11, #297 DS9).
     @AccessibilityFocusState var focusedRow: Page?
@@ -50,8 +55,9 @@ struct YourBlocksSheet: View {
     static let countingStatusDelay: Duration = .milliseconds(500)
 
     /// `opening` are the pages it opens on, the last on top: the milestone
-    /// medal's trophy case (#280 PR 3, #323), or a neighborhood over the Neighborhoods
-    /// screen (#297 PR 2).
+    /// medal's trophy case (#280 PR 3, #323), with one milestone's own screen
+    /// over it (DS11), or a neighborhood over the Neighborhoods screen (#297
+    /// PR 2).
     init(viewModel: StreetsWalkedViewModel, opening: [Page] = [], onStartRecording: @escaping () -> Void) {
         self.viewModel = viewModel
         self.onStartRecording = onStartRecording
@@ -100,9 +106,9 @@ struct YourBlocksSheet: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .milestones(let row):
-                    TrophyCaseScreen(viewModel: viewModel, openingRow: row) {
-                        path.append(.neighborhoods)
-                    } onDone: { dismiss() }
+                    TrophyCaseScreen(viewModel: viewModel, openingRow: row, onOpen: open) { dismiss() }
+                case .milestone(let ladder):
+                    MilestoneDetailScreen(viewModel: viewModel, ladder: ladder) { dismiss() }
                 case .neighborhoods:
                     NeighborhoodsScreen(viewModel: viewModel, openedOver: openedOver) {
                         path.append(.neighborhood(code: $0))
@@ -112,6 +118,7 @@ struct YourBlocksSheet: View {
                 }
             }
         }
+        .milestoneCover(medal, viewModel: viewModel) {}
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         // Opaque at every detent: the counts are `textMuted` data lines, which
         // DESIGN.md allows on opaque surfaces only; iOS 26 draws a `.medium`

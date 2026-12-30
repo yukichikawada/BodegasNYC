@@ -90,11 +90,7 @@ nonisolated extension AppCopy {
                 value("\(percentText(percent)) now", spoken: "\(spokenPercent(percent)) now")
             ])
         }
-        let blocks = share.total == 1 ? "block" : "blocks"
-        return MilestoneLine(parts: [
-            value(percentText(percent), spoken: spokenPercent(percent)),
-            value("\(groupedCount(share.count)) of \(groupedCount(share.total)) \(blocks)")
-        ])
+        return milestonePlaceNow(share)
     }
 
     /// A tier's name on a neighborhood's screen: "Half".

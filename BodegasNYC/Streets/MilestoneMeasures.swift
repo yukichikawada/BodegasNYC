@@ -86,6 +86,12 @@ nonisolated struct MilestoneMeasures: Sendable, Equatable {
         days.values.reduce(0) { $0 + millimeters($1) }
     }
 
+    /// Whether `subject` is a freeway whose two ways are told apart, and so
+    /// judged each on its own.
+    func hasDirections(_ subject: MilestoneSubject) -> Bool {
+        if case .route(_, let id) = subject { directions[id] != nil } else { false }
+    }
+
     /// What `subject` has of its whole. A route with known directions is as
     /// far along as the direction with least driven.
     func share(of subject: MilestoneSubject) -> Share {

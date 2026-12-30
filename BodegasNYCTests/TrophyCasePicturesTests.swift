@@ -47,11 +47,40 @@ struct TrophyCasePicturesTests {
             for (part, row) in [("top", nil), ("middle", "2.freeway.405"), ("end", "first.walked")] {
                 let image = try await Pictures.picture(look) {
                     NavigationStack {
-                        TrophyCaseScreen(viewModel: viewModel, openingRow: row, onOpenNeighborhoods: {}, onDone: {})
+                        TrophyCaseScreen(viewModel: viewModel, openingRow: row, onOpen: { _ in }, onDone: {})
                     }
                 }
                 try Self.record(image, "\(look.name)-\(part)")
                 #expect(try #require(image.pngData()).count > 60_000, "\(look.name) \(part)")
+            }
+        }
+    }
+
+    /// protects=PR 2: a detail of each family comes up in light, dark and both Increase Contrast appearances and at the
+    /// largest type, with every tier; fails_when=a picture is of one colour; no_claim=how it looks, which is for eyes.
+    @Test func everyDetailIsDrawn() async throws {
+        let viewModel = try #require(try TrophyCity.everyBadge(version: 323_500)).viewModel()
+        viewModel.milestoneRecord.snapshot?.regions[2]?.measures.directions = [
+            405: ["north": .init(count: 62, total: 100), "south": .init(count: 34, total: 100)]
+        ]
+        let details: [(String, MilestoneLadder)] = [
+            ("place", .place(.area(region: 2, code: 1))), ("finished", .place(.area(region: 3, code: 2))),
+            ("blocks", .distance(region: 1)), ("miles", .distance(region: 2)),
+            ("freeway", .freeway(region: 2, route: 405)), ("earned", .freeway(region: 2, route: 14))
+        ]
+        let size = CGSize(width: 402, height: 780), tall = CGSize(width: 402, height: 1_300)
+        for look in [
+            Pictures.Look(name: "light", size: size), .init(name: "dark", isDark: true, size: size),
+            .init(name: "light-contrast", isHighContrast: true, size: size),
+            .init(name: "dark-contrast", isDark: true, isHighContrast: true, size: size),
+            .init(name: "ax5", type: .accessibilityExtraExtraExtraLarge, size: tall)
+        ] {
+            for (name, ladder) in details {
+                let image = try await Pictures.picture(look) {
+                    NavigationStack { MilestoneDetailScreen(viewModel: viewModel, ladder: ladder, onDone: {}) }
+                }
+                try Self.record(image, "detail-\(name)-\(look.name)")
+                #expect(try #require(image.pngData()).count > 30_000, "\(look.name) \(name)")
             }
         }
     }

@@ -221,8 +221,8 @@ struct NeighborhoodContentTests {
     // MARK: Where they lead
 
     /// protects=DS9 as amended: a big tier alone opens its medal, a small one alone its neighborhood, several that are
-    /// all neighborhoods' the Neighborhoods screen, and several with another family among them the list, from the map's
-    /// medal and a notification alike, each with the hint that says so; fails_when=neighborhoods lead to the list, where
+    /// all neighborhoods' the Neighborhoods screen, and several with another family among them the trophy case at the
+    /// first cell one of them has (#323), from the map's medal and a notification alike, each with the hint that says so; fails_when=neighborhoods lead to the list, where
     /// they have no row, or a mixed fan leaves it; no_claim=that the screens open (`NeighborhoodsUITests`).
     @Test func whatATapOpens() throws {
         for (tier, big) in [("25", false), ("50", true), ("75", false), ("finished", true)] {
@@ -238,7 +238,7 @@ struct NeighborhoodContentTests {
         let two = [N.earned(N.id("50")), N.earned(N.id("25", N.westVillage))]
         let fans: [([EarnedMilestone], MilestoneOffer.Destination, AppCopy.MilestoneMoment)] = [
             (two, .neighborhoods(region: 1), .neighborhoodsHint),
-            (two + [N.earned("coverage.1.1.1")], .list(row: nil), .listHint)
+            (two + [N.earned("coverage.1.1.1")], .list(row: "1.1"), .listHint)
         ]
         for (earned, expected, hint) in fans {
             let snapshot = try Self.snapshot(120, earned: earned)

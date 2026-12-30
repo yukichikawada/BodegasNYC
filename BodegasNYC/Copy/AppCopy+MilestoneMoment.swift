@@ -14,9 +14,11 @@ nonisolated extension AppCopy {
         /// A neighborhood's (#297 DS7): never "all", since finished is 95
         /// percent.
         case ofItsBlocks, finished
-        /// What a cell of the trophy case does, and the map's medal for a big
-        /// milestone (VoiceOver).
+        /// What the map's medal for a big milestone, a tier's row and a trophy
+        /// case cell not yet celebrated do (VoiceOver).
         case rowHint
+        /// What every other cell and the map's small medal do (#323 DS11).
+        case milestoneHint
         /// What the map's medal does for the others (#307).
         case listHint
         /// What a neighborhood's small medal, its row in Your Blocks and its
@@ -38,6 +40,7 @@ nonisolated extension AppCopy {
             case .ofItsBlocks: CopyString(kind: .label, text: "Of Its Blocks")
             case .finished: CopyString(kind: .label, text: "Finished")
             case .rowHint: CopyString(kind: .body, text: "Opens the medal.")
+            case .milestoneHint: CopyString(kind: .body, text: "Shows the milestone.")
             case .listHint: CopyString(kind: .body, text: "Opens Milestones.")
             case .neighborhoodHint: CopyString(kind: .body, text: "Shows the neighborhood.")
             case .neighborhoodsHint: CopyString(kind: .body, text: "Opens Neighborhoods.")

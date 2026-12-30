@@ -77,6 +77,10 @@ extension MapScreenView {
                 return
             }
             row = MilestoneLadder(earned.milestone)?.id
+        case .milestone(let ladder): // its own screen (#323 DS11)
+            streetsSheetOrigin = .mapButton
+            streetsSheet = .milestone(ladder)
+            return
         case .list(let id):
             row = id
         case .neighborhood(_, let code): // its own screen (#297 DS9)

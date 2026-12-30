@@ -6,6 +6,8 @@ extension YourBlocksSheet {
         /// The trophy case (#323), at the cell of `row` (`MilestoneRow.id`)
         /// or from the top.
         case milestones(row: String?)
+        /// #323 PR 2: a place's, a distance's or a freeway's own screen.
+        case milestone(MilestoneLadder)
         /// #297 PR 2: every neighborhood with progress, and one's own.
         case neighborhoods
         case neighborhood(code: String)
@@ -13,6 +15,34 @@ extension YourBlocksSheet {
         /// The row that opens it.
         var row: Page {
             if case .milestones = self { .milestones(row: nil) } else { self }
+        }
+    }
+
+    /// What a trophy case cell opens. A medal's Done lands on its milestone's
+    /// screen (#323 DS12): the cover is the whole sheet's and not the trophy
+    /// case's, which that screen covers.
+    func open(_ opens: TrophyCaseContent.Opens) {
+        switch opens {
+        case .neighborhoods: path.append(.neighborhoods)
+        case .detail(let ladder): path.append(.milestone(ladder))
+        case .medal(let earned, let ladder):
+            guard let opened = viewModel.openMilestone(earned) else { return path.append(.milestone(ladder)) }
+            landing = ladder
+            moment = opened
+        }
+    }
+
+    /// `moment`, whose closing puts that screen under the cover before it
+    /// leaves, so the trophy case never shows in between.
+    var medal: Binding<MilestoneMoment?> {
+        Binding { moment } set: { next in
+            if next == nil, let ladder = landing {
+                landing = nil
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { path.append(.milestone(ladder)) }
+            }
+            moment = next
         }
     }
 
@@ -55,7 +85,7 @@ extension YourBlocksSheet {
     }
 
     /// A neighborhood's row opens its own screen (#297 DS9); the others' are
-    /// in the trophy case, which opens them.
+    /// opened from the trophy case.
     @ViewBuilder
     private func milestoneRow(_ row: MilestoneRow) -> some View {
         if case .place(.neighborhood(_, let code)) = row.ladder {

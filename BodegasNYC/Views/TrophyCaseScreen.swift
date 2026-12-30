@@ -3,17 +3,16 @@ import SwiftUI
 /// The trophy case (#323 PR 1), pushed from See All in Your Blocks, or opened
 /// by the map's medal or a notification at its milestone's cell. A panel per
 /// region, its badges under a subhead per family, then the firsts, laid out
-/// as the Neighborhoods screen is (DS13). A cell with a big milestone earned
-/// opens that milestone's screen (#280 DS2, DS7), which is where it is shared
-/// from. Showing it marks nothing seen.
+/// as the Neighborhoods screen is (DS13). A cell opens its milestone's own
+/// screen, or first the medal of a big one not celebrated yet (DS11, DS12).
+/// Showing it marks nothing seen.
 struct TrophyCaseScreen: View {
     let viewModel: StreetsWalkedViewModel
     /// The cell the map's milestone medal stood for: shown in the middle.
     var openingRow: String?
-    let onOpenNeighborhoods: () -> Void
+    let onOpen: (TrophyCaseContent.Opens) -> Void
     /// Closes the whole sheet.
     let onDone: () -> Void
-    @State private var moment: MilestoneMoment?
     /// The last content with numbers, which stays if a count fails under it.
     @State private var last: TrophyCaseContent?
     @State private var width: CGFloat = 0
@@ -44,10 +43,9 @@ struct TrophyCaseScreen: View {
         .onChange(of: latest, initial: true) { _, latest in
             if latest.hasCounts { last = latest }
         }
-        .milestoneCover($moment, viewModel: viewModel) { focused = opened }
     }
 
-    /// Back from Neighborhoods to its tile, or first to the cell it opened at.
+    /// Back from a screen to the cell it opened from, or first to the cell it opened at.
     private func showCell(_ reader: ScrollViewProxy, in content: TrophyCaseContent) async {
         guard let cell = opened ?? openingRow else { return }
         if opened == nil, let panel = content.panel(ofCell: cell) {
@@ -116,15 +114,15 @@ struct TrophyCaseScreen: View {
             TrophyBadgeView(cell: cell, places: viewModel.milestoneRecord.places)
         }
         Group {
-            if let open = action(of: cell) {
+            if let opens = cell.opens {
                 Button {
                     opened = cell.id
-                    open()
+                    onOpen(opens)
                 } label: { label }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(hint(of: cell))
+                    .accessibilityHint(opens.hint.copy.text)
             } else {
                 label.accessibilityElement(children: .ignore)
             }
@@ -132,16 +130,5 @@ struct TrophyCaseScreen: View {
         .accessibilityLabel(cell.accessibilityLabel)
         .accessibilityIdentifier(cell.accessibilityIdentifier)
         .accessibilityFocused($focused, equals: cell.id)
-    }
-
-    /// `nil` for a cell that opens nothing, which is not a button.
-    private func action(of cell: TrophyCaseContent.Cell) -> (() -> Void)? {
-        if cell.badge == .neighborhoods { return onOpenNeighborhoods }
-        return cell.opens.map { earned in { moment = viewModel.openMilestone(earned) } }
-    }
-
-    private func hint(of cell: TrophyCaseContent.Cell) -> String {
-        let hint: AppCopy.MilestoneMoment = cell.badge == .neighborhoods ? .neighborhoodsHint : .rowHint
-        return hint.copy.text
     }
 }

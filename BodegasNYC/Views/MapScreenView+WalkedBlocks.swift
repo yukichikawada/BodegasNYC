@@ -71,6 +71,10 @@ extension MapScreenView {
                             yourBlocksSheet(streetsWalkedViewModel)
                         case .milestones(let row): // the milestone medal (#280 PR 3, #307)
                             yourBlocksSheet(streetsWalkedViewModel, opening: [.milestones(row: row)])
+                        case .milestone(let ladder): // a small one's (#323 DS11)
+                            yourBlocksSheet(
+                                streetsWalkedViewModel, opening: [.milestones(row: ladder.id), .milestone(ladder)]
+                            )
                         case .neighborhoods(let code): // neighborhood milestones (#297 DS9)
                             yourBlocksSheet(
                                 streetsWalkedViewModel,
@@ -193,12 +197,14 @@ extension MapScreenView {
 /// and Your Walks never compete, and the intro's gate reads one flag. An
 /// import (#180 design D1) takes the same slot, replacing either (D8).
 /// The month-end card's Play Recap opens Your Walks on Recap at its month
-/// (#221 PR 3). The milestone medal opens Your Blocks on its milestones list,
-/// at a row (#280 PR 3), or for neighborhoods' milestones on the
-/// Neighborhoods screen, with one of them over it (#297 PR 2).
+/// (#221 PR 3). The milestone medal opens Your Blocks on the trophy case, at a
+/// cell (#280 PR 3), with one milestone's own screen over it (#323 DS11), or
+/// for neighborhoods' milestones on the Neighborhoods screen, with one of them
+/// over it (#297 PR 2).
 enum StreetsSheet: Identifiable, Hashable {
     case yourBlocks
     case milestones(row: String?)
+    case milestone(MilestoneLadder)
     case neighborhoods(code: String?)
     case yourWalks
     case yourWalksRecap(RecapMonth)

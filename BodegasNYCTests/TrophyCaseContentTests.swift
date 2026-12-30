@@ -15,19 +15,22 @@ import Testing
 @Suite
 @MainActor
 struct TrophyCaseContentTests {
-    private typealias Content = TrophyCaseContent
+    typealias Content = TrophyCaseContent
 
-    private static func earned(_ id: String, _ day: Int = 20261030) throws -> EarnedMilestone {
+    static func earned(_ id: String, _ day: Int = 20261030, celebrated: Bool = false) throws -> EarnedMilestone {
         EarnedMilestone(
             milestone: try #require(MilestoneCatalog.milestone(id: id)),
-            entry: MilestoneEntry(id: id, earnedDay: day, isDayKnown: true, recordedAt: Date(timeIntervalSince1970: 0))
+            entry: MilestoneEntry(
+                id: id, earnedDay: day, isDayKnown: true, recordedAt: Date(timeIntervalSince1970: 0), seen: celebrated,
+                celebrated: celebrated
+            )
         )
     }
 
     /// The 2026-10 header counts.
     private static let totals: [UInt8: Int] = [1: 9_300, 2: 13_987, 3: 23_462, 4: 37_882, 5: 14_729]
 
-    private static func newYork(_ walked: [UInt8: Int]) -> MilestoneMeasures {
+    static func newYork(_ walked: [UInt8: Int]) -> MilestoneMeasures {
         var measures = MilestoneMeasures()
         for (code, total) in totals {
             measures.areas[code] = .init(count: walked[code] ?? 0, total: total)
@@ -39,7 +42,7 @@ struct TrophyCaseContentTests {
     }
 
     /// 112 miles walked, and per route tenths driven of 1,000.
-    private static func losAngeles(_ routes: [UInt16: Int]) -> MilestoneMeasures {
+    static func losAngeles(_ routes: [UInt16: Int]) -> MilestoneMeasures {
         var measures = MilestoneMeasures()
         measures.areas[1] = .init(count: 1_217, total: 8_112)
         measures.region = .init(count: 1_217, total: 283_835)
@@ -49,7 +52,7 @@ struct TrophyCaseContentTests {
         return measures
     }
 
-    private static func snapshot(_ measures: [Region: MilestoneMeasures], _ earned: [EarnedMilestone]) -> MilestoneSnapshot {
+    static func snapshot(_ measures: [Region: MilestoneMeasures], _ earned: [EarnedMilestone]) -> MilestoneSnapshot {
         var snapshot = MilestoneSnapshot(earned: earned)
         for (region, measures) in measures {
             snapshot.regions[region.id] = .init(measures: measures, next: MilestoneStep.next(
@@ -62,7 +65,7 @@ struct TrophyCaseContentTests {
         return snapshot
     }
 
-    private static func yourBlocks(
+    static func yourBlocks(
         _ region: Region, _ others: [Region] = [], state: StreetsWalkedViewModel.CountState = .ready,
         hasCounted: Bool = true
     ) -> YourBlocksContent {
@@ -83,7 +86,7 @@ struct TrophyCaseContentTests {
     )
 
     /// Both contents of one snapshot.
-    private static func make(
+    static func make(
         _ snapshot: MilestoneSnapshot?, _ yourBlocks: YourBlocksContent, tile: Content.Neighborhoods? = nil,
         failed: Set<Int> = [], lastActive: Region = .newYorkCity
     ) -> (rows: MilestonesContent, trophies: Content) {
@@ -93,11 +96,11 @@ struct TrophyCaseContentTests {
         ))
     }
 
-    private static func cells(_ content: Content) -> [Content.Cell] {
+    static func cells(_ content: Content) -> [Content.Cell] {
         content.panels.flatMap(\.sections).flatMap(\.cells)
     }
 
-    private static func cell(_ content: Content, _ id: String) throws -> Content.Cell {
+    static func cell(_ content: Content, _ id: String) throws -> Content.Cell {
         try #require(cells(content).first { $0.id == id }, "no cell \(id)")
     }
 
@@ -115,7 +118,7 @@ struct TrophyCaseContentTests {
 
     private static let everyRegion: [Region] = [.newYorkCity, .lancaster, .bayArea]
 
-    private static func everything() throws -> MilestoneSnapshot {
+    static func everything() throws -> MilestoneSnapshot {
         var bay = MilestoneMeasures()
         bay.region = .init(count: 40, total: 219_000)
         bay.routes = [80: .init(count: 1, total: 900), 280: .init(count: 880, total: 900)]
@@ -263,17 +266,37 @@ struct TrophyCaseContentTests {
         #expect(Self.cells(trophies).allSatisfy { $0.accessibilityLabel.first?.isLowercase == false })
     }
 
-    /// protects=what a tap opens in PR 1: the newest big medal, as the row did; a first and a cell without one open
-    /// nothing; fails_when=a first opens a medal, or the older one does; no_claim=the screen it opens.
-    @Test func aCellOpensItsNewestMedal() throws {
-        let snapshot = Self.snapshot(
-            [.newYorkCity: Self.newYork([1: 1_000])],
-            [try Self.earned("coverage.1.1.10"), try Self.earned("coverage.1.1.1"), try Self.earned("first.walked")]
-        )
-        let trophies = Self.make(snapshot, Self.yourBlocks(.newYorkCity)).trophies
-        #expect(try Self.cell(trophies, "1.1").opens?.id == "coverage.1.1.10")
-        #expect(try Self.cell(trophies, "first.walked").opens == nil)
-        #expect(try Self.cell(trophies, "1.3").opens == nil)
+    /// protects=DS11, DS12 and their hints: a place, a distance and a freeway open their detail, with nothing earned, with
+    /// a small one not celebrated and with a big one that was; a big one not celebrated opens its medal first, the newest
+    /// such, and lands on the detail; the tile opens Neighborhoods; a first opens nothing; fails_when=a celebrated
+    /// medal still comes first, one not celebrated is buried, or a first is a button; no_claim=the screens they open.
+    @Test func whatACellOpens() throws {
+        let manhattan = MilestoneLadder.place(.area(region: 1, code: 1))
+        func opens(_ id: String, _ earned: [(id: String, celebrated: Bool)]) throws -> Content.Opens? {
+            let earned = try earned.map { try Self.earned($0.id, celebrated: $0.celebrated) }
+            let snapshot = Self.snapshot([.newYorkCity: Self.newYork([1: 2_400])], earned)
+            return try Self.cell(Self.make(snapshot, Self.yourBlocks(.newYorkCity), tile: Self.tile).trophies, id).opens
+        }
+        #expect(try opens("1.1", []) == .detail(manhattan))
+        #expect(try opens("1.distance", []) == .detail(.distance(region: 1)))
+        #expect(try opens("1.1", [("coverage.1.1.5", false)]) == .detail(manhattan))
+        #expect(try opens("1.1", [("coverage.1.1.10", true), ("coverage.1.1.5", false)]) == .detail(manhattan))
+        for older in [true, false] {
+            let new = try Self.earned("coverage.1.1.25", celebrated: false)
+            #expect(try opens("1.1", [("coverage.1.1.25", false), ("coverage.1.1.10", older)])
+                == .medal(new, then: manhattan))
+        }
+        let buried = try Self.earned("coverage.1.1.10", celebrated: false)
+        #expect(try opens("1.1", [("coverage.1.1.25", true), ("coverage.1.1.10", false)])
+            == .medal(buried, then: manhattan))
+        #expect(try opens("first.walked", [("first.walked", false)]) == nil)
+        #expect(try opens("neighborhoods", []) == .neighborhoods)
+        #expect(try Self.cell(Self.make(Self.everything(), Self.yourBlocks(.lancaster, [.bayArea])).trophies, "2.freeway.405")
+            .opens == .detail(.freeway(region: 2, route: 405)))
+
+        #expect(Content.Opens.detail(manhattan).hint.copy.text == "Shows the milestone.")
+        #expect(Content.Opens.medal(buried, then: manhattan).hint.copy.text == "Opens the medal.")
+        #expect(Content.Opens.neighborhoods.hint.copy.text == "Opens Neighborhoods.")
     }
 
     // MARK: States

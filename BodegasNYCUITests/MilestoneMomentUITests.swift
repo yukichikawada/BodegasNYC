@@ -125,7 +125,7 @@ final class MilestoneMomentUITests: XCTestCase {
     /// protects=DS2 and DS7 end to end: ten percent of Manhattan drops its medal, no card, See It or close, and
     /// VoiceOver hears its count; nothing opens by itself; a drag of 20 pt, held, leaves the medal where it was and
     /// marks nothing; a tap opens the screen, which comes to rest on the name, count, date, Share and Done; Done returns
-    /// to the map with no medal; a relaunch shows neither, and the trophy case's cell still opens it, at rest;
+    /// to the map with no medal; a relaunch shows neither, and its tier's row still opens it, at rest;
     /// fails_when=the celebration starts without a tap, never comes to rest, leaves the medal up, or comes back,
     /// or a short drag dismisses it; no_claim=the motion itself (`MilestoneMapMedalTests`, `MilestoneMomentTests`,
     /// recordings), the haptics and VoiceOver.
@@ -188,18 +188,14 @@ final class MilestoneMomentUITests: XCTestCase {
             self.medal(relaunched).exists || relaunched.staticTexts["milestone.title"].exists
         }, "it came back after a relaunch")
 
-        let row = manhattanRow(relaunched)
-        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Manhattan's cell opens nothing")
-        row.tap()
-        // At rest from the start: its date is there before a celebration (4 s and more to its date) could show it.
-        XCTAssertTrue(waitForRest(relaunched, timeout: 3), "it played again")
-        relaunched.buttons["milestone.done"].tap()
-        XCTAssertTrue(row.waitUntilHittable(timeout: 5), "Done did not return to the trophy case")
+        XCTContext.runActivity(named: "testACellOpensItsDetail") { _ in
+            MilestoneDetailParts.aCellOpensItsDetail(relaunched, manhattanRow(relaunched))
+        }
     }
 
-    /// protects=DS6 for a small milestone: a tap opens the trophy case with its cell on screen and no celebration, and
-    /// the medal is gone after; fails_when=it celebrates, or opens at the top; no_claim=the medal's look and size
-    /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
+    /// protects=DS6 for a small milestone: a tap opens its detail (`MilestoneDetailParts`) and the medal is gone after;
+    /// fails_when=it stays; no_claim=the medal's look and size (`MilestoneMapMedalTests`, recordings), and that it stays
+    /// gone after a relaunch.
     /// The way out of the trophy case is Back, to the Start Recording part (#311), whose button closes the sheet. Done from the
     /// trophy case is `severalOpenTheList`'s. Ends in Your Blocks, recording.
     @MainActor
@@ -207,14 +203,9 @@ final class MilestoneMomentUITests: XCTestCase {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
         XCTAssertTrue(medal.label.hasPrefix("500 blocks in New York City."), "it reads \"\(medal.label)\"")
-        medal.tapAtRest()
-        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the trophy case did not open")
-        // Under every place, so below the sheet's edge unless the trophy case opened at it.
-        XCTAssertTrue(
-            app.descendants(matching: .any)["milestones.row.1.distance"].waitUntilHittable(timeout: 5),
-            "it did not open at its cell"
-        )
-        XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
+        XCTContext.runActivity(named: "testASmallMedalOpensItsDetail") { _ in
+            MilestoneDetailParts.aSmallMedalOpensItsDetail(app, medal)
+        }
         tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
         XCTContext.runActivity(named: "testStartRecordingFromTheMedalsList") { _ in
             startRecordingFromTheMedalsList(app, medal)
@@ -327,6 +318,9 @@ final class MilestoneMomentUITests: XCTestCase {
         XCTAssertTrue(close.waitUntilGone(timeout: 10), "the hold never ended")
         XCTContext.runActivity(named: "testLeavingRestartsTheCelebration") { _ in leavingRestartsTheCelebration(app) }
         XCTAssertFalse(close.exists)
+        XCTContext.runActivity(named: "testDoneLandsOnTheDetail") { _ in
+            MilestoneDetailParts.doneLandsOnTheDetail(app, row)
+        }
     }
 
     /// protects=a celebration left as it starts: it is not over on return, it plays

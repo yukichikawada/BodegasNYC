@@ -2,8 +2,7 @@ import Foundation
 
 // A tapped milestone notification (#280 PR 4): what it opens.
 extension StreetsWalkedViewModel {
-    /// What `tap` opens: a big milestone's screen, the trophy case, at a small
-    /// one's cell, or for neighborhoods their own screens (#297). The record
+    /// What `tap` opens (`MilestoneOffer.Destination`). The record
     /// is read here, since after a cold launch nothing has read it. `nil`
     /// when Clear History took them.
     ///

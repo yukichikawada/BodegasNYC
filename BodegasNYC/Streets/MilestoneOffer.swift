@@ -56,30 +56,39 @@ nonisolated struct MilestoneOffer: Hashable, Sendable {
         if case .one(_, let detail) = kind { detail } else { nil }
     }
 
-    /// Where a milestone leads: one big one to its screen; the rest to the
-    /// trophy case (#323), a small one at its cell. Neighborhoods have no cell
-    /// there (#297 DS9): a small one leads to its neighborhood, and
-    /// several that are all theirs to the Neighborhoods screen.
+    /// Where a milestone leads: one big one to its screen, a small one to its
+    /// ladder's (#323 DS11); the rest to the trophy case, several at the first
+    /// one's cell and a first, which has no screen, at its own. Neighborhoods
+    /// have no cell there (#297 DS9): a small one leads to its neighborhood,
+    /// and several that are all theirs to the Neighborhoods screen.
     nonisolated enum Destination: Hashable, Sendable {
         case screen(EarnedMilestone)
+        case milestone(MilestoneLadder)
         case list(row: String?)
         case neighborhood(region: Int, code: String)
         case neighborhoods(region: Int)
     }
 
-    /// For the medal's milestones or a notification's (#280 PR 4).
+    /// For the medal's milestones or a notification's (#280 PR 4), newest
+    /// first.
     static func destination(for milestones: [EarnedMilestone]) -> Destination {
         guard milestones.count == 1, let earned = milestones.first else {
             let regions = Set(milestones.map(\.milestone.subject.regionID))
             guard milestones.allSatisfy({ $0.milestone.family == .neighborhood }), regions.count == 1,
-                  case .some(.some(let region)) = regions.first else { return .list(row: nil) }
+                  case .some(.some(let region)) = regions.first else {
+                return .list(row: milestones.lazy.filter { $0.milestone.family != .neighborhood }
+                    .compactMap { MilestoneLadder($0.milestone)?.id }.first)
+            }
             return .neighborhoods(region: region)
         }
         if earned.milestone.size == .big { return .screen(earned) }
         if case .neighborhood(let region, let code) = earned.milestone.subject {
             return .neighborhood(region: region, code: code)
         }
-        return .list(row: MilestoneLadder(earned.milestone)?.id)
+        guard let ladder = MilestoneLadder(earned.milestone), !ladder.isFirst else {
+            return .list(row: MilestoneLadder(earned.milestone)?.id)
+        }
+        return .milestone(ladder)
     }
 }
 

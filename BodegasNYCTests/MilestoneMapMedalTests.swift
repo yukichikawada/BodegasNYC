@@ -57,7 +57,7 @@ struct MilestoneMapMedalTests {
 
         let small = try Self.face(["coverage.1.1.5"])
         #expect(small.medals.map(\.number) == ["5%"] && small.diameter == 72 && !small.hasRays)
-        #expect(small.title == "Five percent of Manhattan." && small.hint.copy.text == "Opens Milestones.")
+        #expect(small.title == "Five percent of Manhattan." && small.hint.copy.text == "Shows the milestone.")
 
         let freeway = try Self.face(["freeway.2.405"])
         #expect(freeway.medals.map(\.number) == ["405"] && freeway.medals[0].metal == .gold && freeway.diameter == 96)
@@ -149,17 +149,25 @@ struct MilestoneMapMedalTests {
         }
     }
 
-    /// protects=what a tap opens: the screen for one big one, the list at its row for a small one, the list from its
-    /// top for the rest; fails_when=a small one celebrates or a row is lost; no_claim=that the screen or the list
-    /// then shows (`MilestoneMomentUITests`), or that a tap is taken (`MilestoneCardTests`).
+    /// protects=what a tap opens ("Where things lead", #323): the screen for one big one, its detail for a small place,
+    /// distance or freeway, the trophy case at its cell for a first, at the first one's for several, and from its top for
+    /// the reveal; fails_when=a small one celebrates or opens the trophy case, or a cell is lost; no_claim=that they
+    /// then show (`MilestoneMomentUITests`), or that a tap is taken (`MilestoneCardTests`).
     @Test func whatATapOpens() throws {
         func opens(_ ids: [String], reveal: Bool = false) throws -> MilestoneOffer.Destination? {
             MilestoneOffer(try Self.snapshot(ids, reveal: reveal))?.opens
         }
         let big = try Self.snapshot(["coverage.1.1.10"]).earned[0]
         #expect(try opens(["coverage.1.1.10"]) == .screen(big))
-        #expect(try opens(["coverage.1.1.5"]) == .list(row: "1.1"))
-        #expect(try opens(["coverage.1.1.10", "blocks.1.500"]) == .list(row: nil))
+        #expect(try opens(["coverage.1.1.5"]) == .milestone(.place(.area(region: 1, code: 1))))
+        #expect(try opens(["blocks.1.500"]) == .milestone(.distance(region: 1)))
+        #expect(try opens(["miles.2.10"]) == .milestone(.distance(region: 2)))
+        #expect(try opens(["coverage.2.all.1"]) == .milestone(.place(.region(2))))
+        for first in ["first.counted.1.3", "first.walked", "first.driven", "first.freeway"] {
+            #expect(try opens([first]) == .list(row: first))
+        }
+        #expect(try opens(["coverage.1.1.10", "blocks.1.500"]) == .list(row: "1.1"))
+        #expect(try opens(["blocks.1.500", "coverage.1.1.10"]) == .list(row: "1.distance"))
         #expect(try opens(["coverage.1.1.10"], reveal: true) == .list(row: nil))
     }
 

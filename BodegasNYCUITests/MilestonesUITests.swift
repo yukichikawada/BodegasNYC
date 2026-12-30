@@ -104,7 +104,7 @@ enum MilestonesParts {
     /// protects=DS4, DS8, DS11: with a ledger, Your Blocks' Milestones section lists the three latest places
     /// newest first, each titled as an event with its tiers, number now, next tier and date (month and year
     /// alone where no day is known), then what is next; See All pushes the trophy case, one cell per place with the
-    /// firsts last, and Back returns to the section; fails_when=the section is missing or below the status
+    /// firsts last and no button, and Back returns to the section; fails_when=the section is missing or below the status
     /// line, a row is out of order or repeats a place, or See All or Back leads elsewhere; no_claim=the dots'
     /// drawing and the largest sizes (captures), VoiceOver's focus after Back (`AccessibilityFocusState` does
     /// nothing without VoiceOver).
@@ -138,6 +138,7 @@ enum MilestonesParts {
         let firstWalk = element(app, "milestones.row.first.walked")
         XCTAssertTrue(scrollSheet(app, to: firstWalk), "the first walk is not listed")
         XCTAssertEqual(firstWalk.label, "First block walked, September 2, 2026.")
+        XCTAssertFalse(app.buttons["milestones.row.first.walked"].exists, "a first has no screen, and is a button")
         tapBack(app, from: "Milestones", to: seeAll)
         XCTAssertFalse(firstWalk.exists, "Back left the trophy case up")
     }
