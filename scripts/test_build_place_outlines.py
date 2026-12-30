@@ -10,6 +10,7 @@ import importlib.util
 import io
 import os
 import struct
+import sys
 import unittest
 import urllib.error
 from unittest import mock
@@ -18,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("build_place_outlines", os.path.join(HERE, "build-place-outlines.py"))
 po = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(po)
+sys.path.insert(0, HERE)
+from test_build_region_streets import _dbf, _shp  # noqa: E402  (beside this file)
 
 
 def box(x, y, width=1.0, height=1.0):
@@ -53,14 +56,21 @@ class DissolveTests(unittest.TestCase):
         self.assertEqual(([len(ring) for ring in drawn], left_out), ([8], []))
 
     def test_a_border_whose_vertices_differ_stops_the_build(self):
-        # protects=a shared border with a vertex only one side has stops the build instead of leaving a line across the place; fails_when=it is accepted; no_claim=borders more than 1 m apart, which are drawn as a gap
+        # protects=a shared border with a vertex only one side has stops the build instead of leaving a line across the place, where the rings meet at a point and where they only run side by side; fails_when=either is accepted, or the check for land on both sides is not made; no_claim=borders more than 1 m apart, which are drawn as a gap
         left = [(0.0, 0.0), (0.0, 2.0), (1.0, 2.0), (1.0, 0.0)]
         right = [(1.0, 0.0), (1.0, 1.0), (1.0, 2.0), (3.0, 2.0), (3.0, 0.0)]
-        with self.assertRaises(po.BuildError):
-            po.dissolve([[left], [right]])
         shifted = [(1.0, 0.0), (1.0, 1.9), (3.0, 1.9), (3.0, 0.0)]
-        with self.assertRaises(po.BuildError):
-            po.dissolve([[left], [shifted]])
+        for other in (right, shifted):
+            with self.assertRaisesRegex(po.BuildError, "two rings meet"):
+                po.dissolve([[left], [other]])
+        beside = [(1.0, 0.5), (1.0, 1.5), (3.0, 1.5), (3.0, 0.5)]
+        with self.assertRaisesRegex(po.BuildError, "land on both sides"):
+            po.dissolve([[left], [beside]])
+
+    def test_a_shape_there_twice_stops_the_build(self):
+        # protects=an edge two shapes run the same way, so land counted twice, stops the build; fails_when=the second copy is taken as nothing; no_claim=overlaps that share no edge
+        with self.assertRaisesRegex(po.BuildError, "twice the same way"):
+            po.dissolve([[box(0, 0)], [box(0, 0)]])
 
 
 class PieceTests(unittest.TestCase):
@@ -104,6 +114,14 @@ class StreetCheckTests(unittest.TestCase):
         with self.assertRaises(po.BuildError):
             self.check([other])
 
+    def test_a_regions_total_counts_the_blocks_of_every_area(self):
+        # protects=E3 for a region's total, area 0: all its street blocks are asked, whatever their area code; fails_when=only blocks coded 0 are, or a block far outside in any area is passed over; no_claim=none beyond protects
+        total = po.Place(1, 0, "Everywhere", "streets.bin")
+        points = [(1, (0.25, 0.5))] * 60 + [(2, (0.75, 0.5))] * 39 + [(3, (9.0, 9.0))]
+        self.assertEqual(po.check_streets(total, [box(0, 0)], [], points), (0.99, 0.99, 100))
+        with self.assertRaisesRegex(po.BuildError, "Everywhere: 98.020% of 101"):
+            po.check_streets(total, [box(0, 0)], [], points + [(1, (9.0, 9.0))])
+
     def test_blocks_on_a_piece_left_out_are_counted_apart(self):
         # protects=blocks on an island E4 leaves out pass the check but lower the second share; fails_when=they stop the build, or the report hides them; no_claim=that a badge leaves them out (PR 1)
         points = [(2, (0.5, 0.5))] * 90 + [(2, (5.05, 0.05))] * 10
@@ -126,6 +144,67 @@ class StreetCheckTests(unittest.TestCase):
             for _, middle in found:
                 self.assertAlmostEqual(middle[0], 1)
                 self.assertEqual(middle[1], 1)
+
+
+class CountyTests(unittest.TestCase):
+    @staticmethod
+    def files(*counties):
+        """(.dbf, .shp) of made-up counties, (GEOID, ring) each, rings closed
+        as Census writes them."""
+        dbf = _dbf([("GEOID", "C", 5)], [[geoid] for geoid, _ in counties])
+        return dbf, _shp([[ring + ring[:1]] for _, ring in counties], 5)
+
+    def test_counties_are_read_by_geoid_with_open_rings(self):
+        # protects=each wanted county gets its own record's rings, without the repeated last point, and others are not read; fails_when=records are shifted, or a ring keeps its closing point (an edge from a point to itself); no_claim=Census's own files (`test_build_region_streets` reads real bytes)
+        dbf, shp = self.files(("06999", box(9, 9)), ("06001", box(0, 0)), ("06013", box(1, 0)))
+        counties = po.read_counties(dbf, shp, {"06001", "06013"})
+        self.assertEqual(counties, {"06001": [box(0, 0)], "06013": [box(1, 0)]})
+        self.assertEqual(len(po.dissolve(list(counties.values()))), 1)
+
+    def test_a_county_missing_from_the_file_or_there_twice_stops_the_build(self):
+        # protects=a wanted county that is not found once stops the build by name; fails_when=the place is made of the rest; no_claim=none beyond protects
+        dbf, shp = self.files(("06001", box(0, 0)), ("06013", box(1, 0)), ("06013", box(2, 0)))
+        for wanted in ({"06001", "06075"}, {"06001", "06013"}):
+            with self.assertRaisesRegex(po.BuildError, "counties found: .*wanted: "):
+                po.read_counties(dbf, shp, wanted)
+
+
+class PlacesTests(unittest.TestCase):
+    # A town in each county: Oakland, Walnut Creek, San Francisco, San Mateo, San Jose.
+    BAY = {"06001": (-122.22, 37.80), "06013": (-122.06, 37.90), "06075": (-122.44, 37.76),
+           "06081": (-122.33, 37.55), "06085": (-121.89, 37.33)}
+    # A place in each borough's middle: the Bronx Zoo, Prospect Park, Bryant Park, Fresh Meadows, New Springville.
+    NYC = {"36005": (-73.877, 40.8506), "36047": (-73.969, 40.6602), "36061": (-73.984, 40.7549),
+           "36081": (-73.7949, 40.7282), "36085": (-74.1502, 40.5795)}
+
+    def test_the_merged_places_are_made_of_their_five_counties(self):
+        # protects=New York City and The Bay are each built from all five of their counties; fails_when=one is dropped, here or in the region's table, or another is added; no_claim=the bundled file (next test)
+        merged = {place.name: sorted(place.counties) for place in po.PLACES if len(place.counties) > 1}
+        self.assertEqual(merged, {"New York City": sorted(self.NYC), "The Bay": sorted(self.BAY)})
+
+    def test_the_bundled_totals_hold_a_point_in_each_county(self):
+        # protects=the bundled New York City and Bay outlines reach into each of their counties; fails_when=the file was built without one; no_claim=the outlines' edges
+        with open(po.DEFAULT_OUTPUT, "rb") as handle:
+            outlines = self.read(handle.read())
+        for key, towns in {(1, 0): self.NYC, (3, 0): self.BAY}.items():
+            boundary = po.REGION_STREETS.Boundary(outlines[key])
+            for county, town in towns.items():
+                self.assertTrue(boundary.contains(town), county)
+
+    @staticmethod
+    def read(data):
+        """{(region id, area code): rings}, by the layout in the script's header."""
+        outlines, offset = {}, 8
+        for _ in range(struct.unpack_from("<H", data, 6)[0]):
+            region, area, rings = struct.unpack_from("<HBH", data, offset)
+            offset += 5
+            outlines[region, area] = []
+            for _ in range(rings):
+                count = struct.unpack_from("<H", data, offset)[0]
+                offset += 2
+                outlines[region, area].append(list(struct.iter_unpack("<ff", data[offset:offset + count * 8])))
+                offset += count * 8
+        return outlines
 
 
 class FileTests(unittest.TestCase):
