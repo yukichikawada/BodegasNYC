@@ -30,7 +30,7 @@ struct TrophyCaseScreenTests {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 700)
         window.rootViewController = UIHostingController(rootView: NavigationStack {
-            TrophyCaseScreen(viewModel: viewModel, openingRow: row, onOpenNeighborhoods: {}, onDone: {})
+            TrophyCaseScreen(viewModel: viewModel, openingRow: row, onOpen: { _ in }, onDone: {})
         })
         window.isHidden = false
         defer { window.isHidden = true }

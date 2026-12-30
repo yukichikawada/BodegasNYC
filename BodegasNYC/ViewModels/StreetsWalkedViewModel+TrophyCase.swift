@@ -21,6 +21,11 @@ extension StreetsWalkedViewModel {
         )
     }
 
+    /// One milestone's own screen (#323 PR 2).
+    func milestoneDetail(_ ladder: MilestoneLadder) -> MilestoneDetailContent? {
+        MilestoneDetailContent(ladder, in: milestones, snapshot: milestoneRecord.snapshot, catalog: matcher.catalog)
+    }
+
     /// When this changes, the streets are asked for again
     /// (`loadTrophyCase`): a region was counted again, or judged for the first
     /// time (`NeighborhoodsLoad`).

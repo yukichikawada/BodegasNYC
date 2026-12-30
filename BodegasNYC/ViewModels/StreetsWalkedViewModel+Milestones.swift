@@ -22,15 +22,22 @@ extension StreetsWalkedViewModel {
     /// The Milestones section and every row, beside the counts in `yourBlocks`.
     var milestones: MilestonesContent {
         guard matcher.milestones != nil else { return .hidden }
-        let failed = regionCounts.filter { _, count in
-            count.state == .unavailable || (count.state == .failed && !count.hasCounted)
-        }
         return MilestonesContent(
             snapshot: milestoneRecord.snapshot,
             yourBlocks: yourBlocks,
-            failedRegions: Set(failed.keys),
+            failedRegions: Set(regionCounts.keys.filter { countFailure(ofRegion: $0) != nil }),
             catalog: matcher.catalog
         )
+    }
+
+    /// Your Blocks' line for a region whose count cannot show; its milestones
+    /// hide with it.
+    func countFailure(ofRegion id: Int) -> AppCopy.YourBlocks? {
+        regionCounts[id].flatMap { count in
+            YourBlocksSheet.failureLine(YourBlocksContent.phase(
+                countState: count.state, hasCounted: count.hasCounted, progress: count.progress
+            ))
+        }
     }
 
     /// Your Blocks opened: what is known now, without waiting for the pass

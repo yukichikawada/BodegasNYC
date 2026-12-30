@@ -191,7 +191,7 @@ struct MilestoneNotificationTests {
         #expect(viewModel.milestoneOffer.offer?.ids.contains("coverage.1.1.10") != true)
     }
 
-    /// protects=the other taps: a small one opens the list at its row, several the list; one that Clear History took
+    /// protects=the other taps: a small one opens its detail (#323 DS11), several the trophy case at the first one's cell; one that Clear History took
     /// opens nothing; a newer tap replaces one waiting; fails_when=any opens elsewhere; no_claim=the list itself.
     @Test func whatTheOtherTapsOpen() async throws {
         let container = try makeInMemoryModelContainer()
@@ -206,8 +206,8 @@ struct MilestoneNotificationTests {
             return await viewModel.destination(of: try #require(notifications.tapped))
         }
         let small = try #require(MilestoneCatalog.milestone(id: "coverage.1.1.5"))
-        #expect(try await opens(["coverage.1.1.5"]) == .list(row: MilestoneLadder(small)?.id))
-        #expect(try await opens(["coverage.1.1.10", "coverage.1.1.5"]) == .list(row: nil))
+        #expect(try await opens(["coverage.1.1.5"]) == MilestoneLadder(small).map { .milestone($0) })
+        #expect(try await opens(["coverage.1.1.10", "coverage.1.1.5"]) == .list(row: MilestoneLadder(small)?.id))
         #expect(try await opens(["coverage.1.1.75"]) == nil)
         #expect(notifications.tapped?.milestones == ["coverage.1.1.75"])
         center.onTap?([])

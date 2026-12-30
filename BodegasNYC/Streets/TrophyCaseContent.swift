@@ -51,6 +51,25 @@ struct TrophyCaseContent: Equatable {
         let isEarned: Bool
     }
 
+    /// What a tap on a cell opens (DS11, DS12); a first's opens nothing.
+    enum Opens: Equatable {
+        /// Its own screen (#323 PR 2).
+        case detail(MilestoneLadder)
+        /// A big milestone whose celebration has not played comes first; its
+        /// Done lands on that screen.
+        case medal(EarnedMilestone, then: MilestoneLadder)
+        case neighborhoods
+
+        /// For VoiceOver.
+        var hint: AppCopy.MilestoneMoment {
+            switch self {
+            case .detail: .milestoneHint
+            case .medal: .rowHint
+            case .neighborhoods: .neighborhoodsHint
+            }
+        }
+    }
+
     /// The four kinds of first, each with its glyph (DS5).
     enum First: Equatable, CaseIterable {
         case place, walked, driven, freeway
@@ -67,8 +86,8 @@ struct TrophyCaseContent: Equatable {
         var tiers: [Bool] = []
         var palette = RegionPalette.newYork
         let accessibilityLabel: String
-        /// The medal it opens; with none, and no screen, it is not a button.
-        var opens: EarnedMilestone?
+        /// With none it is not a button.
+        var opens: Opens?
         /// `caption` is a number of the last count.
         var hasCount = false
 
@@ -178,12 +197,23 @@ private extension TrophyCaseContent.Family {
     }
 }
 
-private extension TrophyCaseContent.Cell {
-    init(_ neighborhoods: NeighborhoodsContent.Row) {
+private extension TrophyCaseContent.Opens {
+    init?(_ row: MilestoneRow) {
+        if row.ladder.isFirst { return nil }
+        if let medal = row.opens, !medal.entry.celebrated {
+            self = .medal(medal, then: row.ladder)
+        } else {
+            self = .detail(row.ladder)
+        }
+    }
+}
+
+extension TrophyCaseContent.Cell {
+    fileprivate init(_ neighborhoods: NeighborhoodsContent.Row) {
         self.init(
             id: TrophyCaseContent.Neighborhoods.cellID, badge: .neighborhoods,
             name: AppCopy.Neighborhoods.title.copy.text, caption: neighborhoods.value,
-            accessibilityLabel: neighborhoods.accessibilityLabel
+            accessibilityLabel: neighborhoods.accessibilityLabel, opens: .neighborhoods
         )
     }
 
@@ -219,8 +249,8 @@ private extension TrophyCaseContent.Cell {
         }
         self.init(
             id: row.id, badge: badge, name: AppCopy.trophyName(row.title), caption: caption, tiers: row.tiers,
-            palette: row.palette, accessibilityLabel: AppCopy.capitalized(row.accessibilityLabel), opens: row.opens,
-            hasCount: counted != nil
+            palette: row.palette, accessibilityLabel: AppCopy.capitalized(row.accessibilityLabel),
+            opens: TrophyCaseContent.Opens(row), hasCount: counted != nil
         )
     }
 }

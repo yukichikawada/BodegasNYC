@@ -50,6 +50,7 @@ extension MilestoneMapMedal {
             accessibilityLabel = AppCopy.spokenPlaces([title, offer.message].compactMap(\.self).joined(separator: " "))
             hint = switch offer.opens {
             case .screen: .rowHint
+            case .milestone: .milestoneHint
             case .list: .listHint
             case .neighborhood: .neighborhoodHint
             case .neighborhoods: .neighborhoodsHint
