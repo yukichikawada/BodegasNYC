@@ -293,9 +293,9 @@ nonisolated extension AppCopy {
     // MARK: Pieces
 
     /// "95% each way", "95% next".
-    private static func freewayGoal(_ of: String) -> MilestoneLinePart {
+    private static func freewayGoal(_ rest: String) -> MilestoneLinePart {
         let tier = MilestoneTiers.freewayPercent
-        return part("\(tier)% \(of)", spoken: "\(tier) percent \(of)")
+        return part("\(tier)% \(rest)", spoken: "\(tier) percent \(rest)")
     }
 
     private static func mainLanes(_ percent: AreaProgress.Percent) -> MilestoneLinePart {
