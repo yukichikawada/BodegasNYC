@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// One milestone row (#280 design DS4), in Your Blocks and in the full list:
-/// the place (`.body`), its tiers as the trail's dots, then the number now
-/// and the next tier with the latest date trailing (`.subheadline`
-/// `textMuted`); a first has its date on the title's line. One VoiceOver element (DS11). Text wraps at every size, and
-/// a line with a date stacks when it does not fit and at the accessibility sizes.
+/// One milestone row of Your Blocks (#280 design DS4): the place (`.body`),
+/// its tiers as the trail's dots, then the number now and the next tier with
+/// the latest date trailing (`.subheadline` `textMuted`); a first has its date
+/// on the title's line. One VoiceOver element (DS11). Text wraps at every
+/// size, and a line with a date stacks when it does not fit and at the
+/// accessibility sizes.
 struct MilestoneRowView: View {
     let row: MilestoneRow
-    /// "yourBlocks.milestone" or "milestones.row"; `nil` in a link that has
-    /// the identifier itself, since it would be on two elements.
+    /// "yourBlocks.milestone"; `nil` in a link that has the identifier
+    /// itself, since it would be on two elements.
     let identifierPrefix: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -84,21 +85,30 @@ private struct RowIdentifier: ViewModifier {
 }
 
 /// A place's tiers as breadcrumbs: a filled dot when earned, a ring when
-/// not, so the difference is a shape and not a tint. 9pt at every text size
-/// (design DS12); the count is in the row's label.
+/// not, so the difference is a shape and not a tint. The same size at every
+/// text size (design DS12); the count is in the row's label.
 struct MilestoneTierDots: View {
+    enum Size {
+        /// 9pt, 8pt apart.
+        case record
+        /// 6pt, 4pt apart: seven fit under a badge (#323 DS2).
+        case trophy
+
+        var dot: CGFloat { self == .record ? 9 : 6 }
+        var spacing: CGFloat { self == .record ? 8 : 4 }
+    }
+
     let tiers: [Bool]
     let color: Color
-
-    static let size: CGFloat = 9
+    var size = Size.record
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: size.spacing) {
             ForEach(tiers.indices, id: \.self) { index in
                 if tiers[index] {
-                    Circle().fill(color).frame(width: Self.size, height: Self.size)
+                    Circle().fill(color).frame(width: size.dot, height: size.dot)
                 } else {
-                    Circle().strokeBorder(color, lineWidth: 1.5).frame(width: Self.size, height: Self.size)
+                    Circle().strokeBorder(color, lineWidth: 1.5).frame(width: size.dot, height: size.dot)
                 }
             }
         }

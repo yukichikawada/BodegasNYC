@@ -33,6 +33,8 @@ nonisolated struct MilestoneCache {
         var measures = MilestoneMeasures()
         /// What the badges draw, made when a screen first asks (#297 PR 2).
         var streets: NeighborhoodStreets?
+        /// The same for the trophy case's place badges (#323).
+        var placeStreets: PlaceStreets?
         /// The summary `measures` came from (`WalkedSummary.runsVersion`).
         var runsVersion: Int?
         /// The store's rebuilds and backfills when its days were last

@@ -13,8 +13,8 @@ import UIKit
 /// digits; it stacks at the accessibility sizes and otherwise uses
 /// `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display
 /// register; the Milestones section (#280, `+Milestones.swift`) after the
-/// counts has the only colour, its tiers' dots, and pushes the full list,
-/// and the Neighborhoods screen and one neighborhood's own (#297 PR 2).
+/// counts has the only colour, its tiers' dots, and pushes the trophy case
+/// (#323), the Neighborhoods screen and one neighborhood's own (#297 PR 2).
 /// Opaque (`systemGroupedBackground`) at both detents, since the
 /// counts are `textMuted`.
 ///
@@ -50,7 +50,7 @@ struct YourBlocksSheet: View {
     static let countingStatusDelay: Duration = .milliseconds(500)
 
     /// `opening` are the pages it opens on, the last on top: the milestone
-    /// medal's list (#280 PR 3), or a neighborhood over the Neighborhoods
+    /// medal's trophy case (#280 PR 3, #323), or a neighborhood over the Neighborhoods
     /// screen (#297 PR 2).
     init(viewModel: StreetsWalkedViewModel, opening: [Page] = [], onStartRecording: @escaping () -> Void) {
         self.viewModel = viewModel
@@ -61,7 +61,6 @@ struct YourBlocksSheet: View {
 
     var body: some View {
         let content = viewModel.yourBlocks
-        let milestones = viewModel.milestones
         NavigationStack(path: $path) {
             List {
                 if content.isOutside {
@@ -86,7 +85,7 @@ struct YourBlocksSheet: View {
                 ForEach(content.regions) { section in
                     regionSections(section, content: content, isLast: section.id == content.regions.last?.id)
                 }
-                milestonesSection(milestones)
+                milestonesSection(viewModel.milestones)
                 motionSection(content.motionRow, drivesNote: content.showsDrivesNeedMotion)
                 statusSection(content.status)
             }
@@ -101,7 +100,9 @@ struct YourBlocksSheet: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .milestones(let row):
-                    MilestonesList(viewModel: viewModel, openingRow: row) { dismiss() }
+                    TrophyCaseScreen(viewModel: viewModel, openingRow: row) {
+                        path.append(.neighborhoods)
+                    } onDone: { dismiss() }
                 case .neighborhoods:
                     NeighborhoodsScreen(viewModel: viewModel, openedOver: openedOver) {
                         path.append(.neighborhood(code: $0))
@@ -127,11 +128,6 @@ struct YourBlocksSheet: View {
         .onAppear { viewModel.yourBlocksDidOpen() }
         .onDisappear { viewModel.yourBlocksDidClose() }
         .onChange(of: path) { old, new in if new.isEmpty { focusedRow = old.first?.row } }
-        .onChange(of: milestones.state) { _, state in
-            // The counts failed under the open list: it hides with them. A
-            // neighborhoods page keeps the last numbers (#297 states).
-            if state == .hidden || state == .loading, case .milestones = path.first { path = [] }
-        }
     }
 
     /// The one line that replaces both sections when counts can't show.

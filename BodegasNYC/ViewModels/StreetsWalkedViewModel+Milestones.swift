@@ -2,7 +2,8 @@ import Foundation
 import os
 import SwiftData
 
-/// What Your Blocks' Milestones section and list are drawn from (#280 PR 2).
+/// What Your Blocks' Milestones section and the screens it opens are drawn
+/// from (#280 PR 2).
 struct MilestoneRecordState {
     /// The last read, kept across openings as the counts are; `nil` before
     /// the first one and after Clear History.
@@ -11,12 +12,14 @@ struct MilestoneRecordState {
     var isOpen = false
     /// What the Neighborhoods screen draws (#297 PR 2, `+Neighborhoods.swift`).
     var neighborhoods = NeighborhoodsRecord()
+    /// What the trophy case draws (#323, `+TrophyCase.swift`).
+    var places = PlacesRecord()
 }
 
 // The record (#280 PR 2). Reading marks nothing seen or celebrated: showing
-// Your Blocks or the list is not opening a milestone (design DS7).
+// Your Blocks or the trophy case is not opening a milestone (design DS7).
 extension StreetsWalkedViewModel {
-    /// The Milestones section and list, beside the counts in `yourBlocks`.
+    /// The Milestones section and every row, beside the counts in `yourBlocks`.
     var milestones: MilestonesContent {
         guard matcher.milestones != nil else { return .hidden }
         let failed = regionCounts.filter { _, count in
@@ -47,6 +50,7 @@ extension StreetsWalkedViewModel {
     func milestonesDidClear() async {
         milestoneRecord.snapshot = nil
         milestoneRecord.neighborhoods.streets = nil
+        milestoneRecord.places.streets = [:]
         milestoneOffer.offer = nil
         notifications?.historyDidClear()
         if milestoneRecord.isOpen { await readMilestones() }

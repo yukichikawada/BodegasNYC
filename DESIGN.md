@@ -257,15 +257,17 @@ corner at night; the map tiles already switch, so the chrome follows the system 
   first-add card, the noBodegas empty state), and the Streets Walked intro's symbol (#126 D3). Yellow is stars and only stars,
   and the driven line in Los Angeles and the Bay Area (#251 DS1, #252 DS1: the `driven` gold, its stripes
   and the calendar's drive dash), and a finished freeway's medal with its rays and coins, which is driving
-  (#280 DS2). The gold never appears on a control.
+  (#280 DS2), and the trophy case's freeway markers and the driven streets in its place badges (#323 DS1, DS3).
+  The gold never appears on a control.
 - Pink is the bathroom pin and nothing else (#210): a bodega with a bathroom and no cat. A cat
   wins, so a bodega with both keeps the orange pin. The bathroom symbol elsewhere (filters, the
   detail data points, onboarding) is not pink.
 - Cyan is the walked trail and the marks of walked history, Your Walks' day dots, its chart line
   and its per-day bars, Rewind's ruler dots and its selected day's new-block line, the Milestones
   record's tier dots, a walking milestone's medal with its rays and coins (on the map too, #307), the
-  Neighborhoods screen's badges and borough maps (#297 DS15), and nothing else
-  (#154, superseding #108 D1; widened by #170 D2, #188, #220, #280 and #297): the
+  Neighborhoods screen's badges and borough maps (#297 DS15), the trophy case's place, distance and first badges
+  and their dots (#323), and nothing else
+  (#154, superseding #108 D1; widened by #170 D2, #188, #220, #280, #297 and #323): the
   `walked` asset, #0891B2 light and #5AE3FF dark, with Increase Contrast slots #066A85 / #A0F0FF.
   In Los Angeles County every one of those marks of a walk there takes the `walkedPacific` blue instead
   (#251 DS1): the trail, the calendar's dots, Rewind's ruler and new-block line, the Progress line and
@@ -844,8 +846,9 @@ owner decision 2026-11-30, shared with the floating button): 0 walked "0%"; a no
 0.1% "<0.1%"; under 10% one decimal rounded down ("3.2%"); from 10% a whole number rounded down
 ("10%"); computed in integers and printed with a fixed ".". Rows stack at accessibility sizes and otherwise use
 `ViewThatFits` (the `BodegaRow` idiom). No progress bars, no display register, no cyan (the sheet
-is numbers, not the overlay), with two exceptions: the tier dots of the Milestones section and its list
-(#280 DS4, below), and the badge artwork and borough maps of the Neighborhoods screens it pushes (#297 DS15). A status section comes last, below the counts (and the Motion row,
+is numbers, not the overlay), with two exceptions: the tier dots of the Milestones section
+(#280 DS4, below), and the badge artwork of the screens it pushes, the trophy case (#323) and Neighborhoods, with its
+borough maps (#297 DS15). A status section comes last, below the counts (and the Motion row,
 when it shows) and in every count state, failures included (#213 PR 3; first until the owner moved it
 the same day, since the counts are what the sheet is opened for): one `.body` `.primary` line, "Recording is on.", "Recording is
 off. Your blocks stay." or "Recording is paused. Your blocks stay.", with a plain tint action row
@@ -865,16 +868,14 @@ Someone already recording whose Motion & Fitness was never asked gets an Allow M
 after a denial it is Open Settings. VoiceOver: each row is one element, "Manhattan, 412 of 9,300
 blocks, 4.4 percent."; "<0.1%" reads "less than 0.1 percent", "—" reads "counting".
 
-**Milestones record** (`MilestonesContent`, `MilestoneRowView`, `MilestonesList`, #280 PR 2, DS1, DS4, DS7
+**Milestones record** (`MilestonesContent`, `MilestoneRowView`, #280 PR 2, DS1, DS4, DS7
 to DS9, DS11 to DS13): a "Milestones" section in Your Blocks, after every region's areas and freeways and
-before the Motion row and status, and the full list its last row, See All, pushes in the same sheet (same
-ground and detents, Back and Done). The section holds the three latest earned, newest first, each
+before the Motion row and status. Its last row, See All, opens the trophy case (#323, below), which has every
+place where the section has six. The section holds the three latest earned, newest first, each
 titled as an event ("Reached ten percent of Manhattan."), then up to three others under way, nearest
 their next tier first; one row per place, so a place's newer tier replaces its older one. At most one of
 the latest is a first, the newest, so a day of firsts leaves the other slots to tiers (or empty); it stands
-for the place it names, which is then not under next, and gives way when that place has a tier. The list has
-one section per region in Your Blocks' order (total, areas, "Blocks walked" or "Miles walked", then
-freeways started or finished, by number) and Firsts last, newest first. Row: the name in `.body`; its
+for the place it names, which is then not under next, and gives way when that place has a tier. Row: the name in `.body`; its
 tiers as the trail's dots, 9pt at every text size, 8pt apart, in the region's walked colour (Increase
 Contrast by the asset's slots), a filled dot earned and a 1.5pt ring not, so shape carries it and not
 tint; then "3.2% now · 5% next" in `.subheadline` `textMuted` with the latest tier's date trailing ("Oct 30,
@@ -884,17 +885,15 @@ main lanes"; the words say what the percent is of, because the Freeways row abov
 (#280 D6). A freeway with no direction data says "95% next". The number is always the one now, so
 a count that dropped reads as it is beside the tiers kept. A line with a date stacks when it does not fit and at the
 accessibility sizes. States: a first count shows "—" (as each number does if the ledger already has rows);
-nothing earned is "Nothing yet. One percent of Manhattan is 93 blocks." in `.primary` over the nearest three,
-and heads the list over every place at no tiers; a region with no count shows its earned rows without a
-number; when the counts fail the section hides with them. Showing either surface marks nothing seen.
-In the full list a place with a big milestone earned is a button with a chevron, hint "Opens the medal.", and
-opens the milestone screen for its newest one (one not celebrated yet first); Your Blocks' own section rows
+nothing earned is "Nothing yet. One percent of Manhattan is 93 blocks." in `.primary` over the nearest three;
+a region with no count shows its earned rows without a
+number; when the counts fail the section hides with them. Showing it marks nothing seen. Its rows
 do not open, but for a neighborhood's and the Neighborhoods row (#297, below).
 VoiceOver: each row is one element, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next, October 30,
 2026."; Back returns focus to See All.
 A neighborhood (#297 DS5, DS8, DS11) has a row in the section only, like any other: "Walked half of Greenwich
 Village.", four dots (a quarter, half, three quarters, finished), "59% now · 75% next"; under way from its first
-walked block; it opens the neighborhood's own screen, hint "Shows the neighborhood.". The full list has none: there are
+walked block; it opens the neighborhood's own screen, hint "Shows the neighborhood.". The trophy case has none: there are
 197, on a screen of their own. Its dots are what was earned and stay; the percent is the
 number now, rounded down, so it never shows a tier's number before the tier is earned. VoiceOver reads the dot
 between the places of one neighborhood ("SoHo · Little Italy") as a pause, here and in every other name.
@@ -938,7 +937,7 @@ one, and nothing on a later one. An earned Half or Finished has a chevron and op
 Done there comes back. One finished whose count has dropped reads "Finished · 91% now".
 What leads where (DS9): a neighborhood's small medal and notification open its own screen with Neighborhoods behind it; a
 fan or a notification that is all neighborhoods' opens Neighborhoods (hint "Opens Neighborhoods."), and one with any other
-milestone in it the Milestones list; half and finished open the milestone screen. Back, and VoiceOver with it, returns to
+milestone in it the trophy case; half and finished open the milestone screen. Back, and VoiceOver with it, returns to
 the badge or row it came from.
 States: a first count shows every borough's map and name with "—" for each number, and "—" in the row; nothing walked is
 "0 of 197 started", and "Nothing yet. Walk a block and its neighborhood shows up here." on the screen; a refused sidecar has
@@ -950,6 +949,48 @@ VoiceOver: a badge is one button, "Greenwich Village, 58 percent now, 2 of 4 tie
 Village, finished October 30, 2026, 97 percent now.", hint "Shows the neighborhood."; a borough's map is one element,
 "Manhattan, 9 of 32 neighborhoods started, 1 finished.", and its name a heading. A tier's row is "Half, November 21,
 2026." or "Three quarters, 46 more blocks."; a later one says "not yet", since "Finished" alone would say it is.
+
+**Trophy case** (`TrophyCaseScreen`, `TrophyCaseContent`, `TrophyBadgeView`, `BadgeGrid`, #323 PR 1, DS1 to DS13; the
+looks are the owner's, from a board): titled "Milestones", pushed by See All in the same sheet, with Back and Done. It
+is every milestone there is but the neighborhoods', as badges drawn from the walker's own data, never from an image.
+*Layout* (DS10, DS13): the Neighborhoods screen's. One 12pt panel per region on the grouped ground, in Your Blocks'
+order, 24pt apart, 16pt inside; the region's name in `.title2` bold; then a grid per family under its subhead in
+`.subheadline` semibold `textMuted`: "Places" (the total, the areas, and in New York City the Neighborhoods tile last),
+"Distance", "Freeways" (those started or finished, by number). A family with no cell has no subhead. "Firsts", newest
+first, is the last panel and has none. Columns, gaps and what happens at the accessibility sizes are Neighborhoods'.
+*A cell* (DS6) is the badge, its dots, the name (`.caption` semibold, up to three lines) and one line in `.caption`
+`textMuted`: a place "5.1%"; a freeway "48%", or "Earned"; distance "733 blocks" or "112 miles"; a first its date.
+*Place* (DS1): its outline in the region's walked colour, 1.8pt at 80pt (2.4pt under Increase Contrast), with its walked
+streets in it at 1.1pt and, where the region drives, its driven streets over them in the `driven` gold; nothing walked is the
+outline alone. The outlines are generalised and leave out a piece under 2 percent of the largest (Governors, Liberty and
+City Islands, Catalina): a street more than 200 m outside the outline is on one of those and is not drawn, though it is
+counted. With every tier (DS7) it is cut out of a solid circle, streets in it at 0.9pt and no dots, as a finished
+neighborhood is.
+*Dots* (DS2): a place's seven tiers and a distance's five or six are dots of 6pt, 4pt apart, here only; the record's are
+9pt.
+*Freeway* (DS3): its number on the app's own plain marker, not a route shield, outlined in gold at 2.4 hundredths of the
+badge and filled from the bottom, gold at 30%, by the share its caption shows (main lanes, both ways). No line of it is drawn
+anywhere. Earned (DS7), the marker is solid with the number cut out.
+*Distance* (DS4): a struck medal: a solid circle in the walked colour with the newest tier earned and "BLOCKS" or "MILES" cut
+out inside a hairline ring. None earned: the same face as an outline, with the next tier's number.
+*Firsts* (DS5): a ring of 2.25 hundredths and a glyph in the walked colour, lighter than a tier on purpose: a pin (first block
+in a place), footprints (walked), a car (driven), a road (freeway).
+Under way and earned differ by shape, never by tint alone. Every solid badge is cut out in white in light mode and, in
+dark mode, in the surface it sits on (DS8). Numbers in a badge scale with it and not with the text size: the cell says the
+same. Marker, medal and what is cut out of them are 3 to 1 or better in light, dark and both Increase Contrast appearances
+(`TrophyBadgeTests`).
+A cell with a big milestone earned is a button, hint "Opens the medal.", and opens the milestone screen for its newest one
+(one not celebrated yet first); the tile, hint "Opens Neighborhoods."; any other cell opens nothing and is not a button.
+Back and Done return to the cell, VoiceOver too. A small milestone's medal and notification, and those for several,
+open it, one at its cell, by scrolling to the panel and then to the cell.
+States: a first count shows every panel and name at once with "—" for each number, and on the distance face; nothing earned is
+"Nothing yet. One percent of Manhattan is 93 blocks." in a panel over the others, the places as outlines with seven rings; a
+region with no count has only what was earned, with dates and no numbers; a failed first count is Your Blocks' line, and
+one that fails while the screen is open keeps the last numbers. Showing it marks nothing seen.
+Pictures are drawn off the main actor for what is on screen: the outline first, then the streets with a 0.15s cross-fade,
+none under Reduce Motion, which is the only motion.
+VoiceOver: a cell is one element with the record's sentence, "Manhattan, 2 of 7 tiers, 5.1 percent now, 10 percent next,
+October 30, 2026.", "The 405, 48 percent of main lanes, 95 percent each way next."; region names and subheads are headings.
 
 **Milestone medal on the map** (`MilestoneMedalLayer`, `MilestoneMapMedal`, `MilestoneOffer`, #307; it replaces the
 milestone card of #280 PR 3): the bottom slot's object for milestones not yet seen, with no card, button or close. It
@@ -969,8 +1010,8 @@ Label: the milestone's name ("Ten percent of Manhattan."), "Three new milestones
 the medal's edge. From the accessibility sizes, or where a word would not fit beside the medal, it stands above it,
 leading aligned, up to 4 lines; a word too wide for the line, or a title too tall for landscape, shrinks the text
 instead of breaking or cutting it. Increase Contrast adds a 1pt separator stroke. The count line is not on the map.
-A tap opens the milestone screen for a big one and the full list, scrolled to the row, for a small one; several and
-the reveal open the list. Neighborhoods lead to their own screens instead (#297 DS9, above). A tap with something over the map does nothing. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
+A tap opens the milestone screen for a big one and the trophy case (#323), scrolled to its cell, for a small one;
+several and the reveal open the trophy case. Neighborhoods lead to their own screens instead (#297 DS9, above). A tap with something over the map does nothing. A flick down sends it away. Either marks what it stood for seen; showing it marks nothing,
 and it stays up until one of the two. One per open of the app: one on the map never grows, and one held back spends nothing.
 Held back in placement, the first add and Rewind. VoiceOver: one button, "Ten percent of Manhattan. 960 of 9,300
 blocks.", hint "Opens the medal." or "Opens Milestones." ("Shows the neighborhood." for a neighborhood's small one,
@@ -979,7 +1020,7 @@ the title is said once when it drops. Its motion is under Motion.
 
 **Milestone screen** (`MilestoneMomentView`, `MilestoneStage`, `MilestoneMedalView`, #280 PR 3, DS2, DS3, DS8,
 DS9, DS11, DS12): a full-screen cover for big milestones only (a finished freeway, 10 percent or more of a place,
-1,000 blocks, 100 miles, half of a neighborhood or a finished one), opened only by a tap, on the medal, a list row or a notification. `MilestoneStageLayout` places it. The burst's
+1,000 blocks, 100 miles, half of a neighborhood or a finished one), opened only by a tap, on the medal, a trophy case cell or a notification. `MilestoneStageLayout` places it. The burst's
 coins and open rays pass behind the words while they fly; once the medal has settled, its faint rays end before
 the words and buttons, and nothing is behind them. Portrait: on top a map of the place in the phone's appearance, 0.46 of the height (0.27 at the
 accessibility sizes), its blocks fitted above the medal, which rests at 0.38 of the width (0.22) on the map's
@@ -1458,8 +1499,8 @@ card's tip is flicked away like the other cards and has a close only where it sc
 - Don't: add emoji, illustrations, confetti, badges, or a second mascot moment; the cat is sparing. One
   exception (#280 DS2): a big milestone's medal and its coins, on the milestone screen and its picture, after a
   tap; and one place more (#307, owner): the medal waiting on the map, with no coins. Another (#297 DS15, owner): a
-  neighborhood's badge, its own shape, on the Neighborhoods screen and on that neighborhood's. No medal, coin or count
-  badge anywhere else.
+  neighborhood's badge, its own shape, on the Neighborhoods screen and on that neighborhood's. And (#323 DS14, owner):
+  the badges of the trophy case. No medal, coin or count badge anywhere else.
 - Don't: put an x on a message that fits its card, or a grabber on a card that stays (#313).
 - Don't: show a raw error string; use the voice (`emptyLoadFailedBody`) and a Retry.
 
@@ -1673,3 +1714,4 @@ card's tip is flicked away like the other cards and has a close only where it sc
 | 2026-12-25 | #280 PR 4 milestone notifications (design DS7, DS10, DS13; owner D3): a local notification for milestones earned while recording in the background, in the medal's words, passive while driving; one permission row, "Get these when they happen." with Notify Me, on the first new milestone's resting screen; Milestone Notifications in the Settings menu only after a no, or once the row was passed over, when it raises the prompt; a tap opens the milestone and its celebration still plays | The owner wants to hear about a milestone with the phone in a pocket. A prompt out of nowhere is refused, and once refused only Settings can undo it, so the ask comes when its worth has just been seen; a banner or sound at the wheel is a distraction |
 | 2026-12-26 | #297 PR 1 neighborhood milestones (design DS5, DS7 to DS11, DS13; owner O1 to O4, E5): a quarter, half, three quarters and finished (95%) of each of New York City's 197 neighborhoods; half and finished celebrate, the others are quiet; "Walked half of {name}." everywhere; rows in Your Blocks only; the finished medal is a checkmark over FINISHED; the shared picture is the outline | A borough's percent moves too slowly to reward a week of walking. A picture that leaves the phone shows a published boundary and never where someone walked |
 | 2026-12-26 | #297 PR 2 the Neighborhoods screen (design DS1 to DS6, DS9 to DS15): a badge that is the neighborhood's shape with its walked streets in it, on a solid circle once finished (white in light mode, the ground's colour in dark); one panel per borough with its map; a neighborhood's own screen with its four tiers; amends "no badges" and the Your Blocks sheet's "no cyan" for these two screens | The owner chose the shape and the layout from a board. A grid of started neighborhoods shows how far a walk has filled each one, which a percent does not; 197 rows in the Milestones list would bury the rest |
+| 2026-12-30 | #323 the trophy case (owner O1 to O5; design DS1 to DS14, board picks 1A 2A 3C 4A 5A 6A 7A): See All opens a screen of badges in place of the Milestones list; a place is its own shape with its streets in it, a freeway a marker that fills, a distance a struck medal, a first a ring and a glyph; panels per region with a subhead per family; solid once earned, cut out in the ground's colour in dark mode; amends "no badges" and the Your Blocks sheet's "no cyan" for this screen | The owner chose each look by eye from three. The list said what was reached and showed none of it; the badge shows which streets. Both outside design voices asked for labels inside a region's group of up to 30 badges |

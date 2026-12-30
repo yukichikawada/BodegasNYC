@@ -26,6 +26,7 @@ struct NeighborhoodBadgeView: View {
     static let outlineWidth: CGFloat = 1.8
     static let highContrastOutlineWidth: CGFloat = 2.4
     static let walkedWidth: CGFloat = 1.1
+    static let finishedWalkedWidth: CGFloat = 0.9
     static let unwalkedWidth: CGFloat = 0.5
 
     var body: some View {
@@ -72,8 +73,8 @@ struct NeighborhoodBadgeView: View {
     }
 }
 
-/// A finished badge's circle (#297 DS2, amended 2026-12-26): the shape on a
-/// circle of the walked colour, its streets in that colour too.
+/// A finished neighborhood's circle (#297 DS2, amended 2026-12-26): its
+/// streets are in the circle's colour too.
 struct NeighborhoodFinishedFace: View {
     let code: String
     let outline: NeighborhoodBadgeOutline
@@ -82,26 +83,45 @@ struct NeighborhoodFinishedFace: View {
     let color: Color
     let inside: Color
 
-    static let walkedWidth: CGFloat = 0.9
+    var body: some View {
+        FinishedShapeFace(outline: outline.kept, side: side, color: color, inside: inside) { lineWidth in
+            NeighborhoodStreetLines(
+                codes: [code], outline: outline.kept, leftOut: outline, isWalked: true, style: .inCircle,
+                size: CGSize(width: side, height: side), lineWidth: lineWidth, color: color, streets: streets
+            )
+        }
+    }
+
+    static func inside(_ scheme: ColorScheme, ground: Color) -> Color {
+        FinishedShapeFace<EmptyView>.inside(scheme, ground: ground)
+    }
+}
+
+/// A shape on a solid circle of the walked colour that fills the frame, with
+/// `streets` at the width it gives: a finished neighborhood's badge, and a
+/// place's with every tier (#323 DS7).
+struct FinishedShapeFace<Streets: View>: View {
+    let outline: ProjectedOutline
+    let side: CGFloat
+    let color: Color
+    let inside: Color
+    @ViewBuilder let streets: (CGFloat) -> Streets
 
     /// White, but in dark mode, where the walked colour is a pale one, the
-    /// surface the badge sits on: the shape is cut out of the circle.
+    /// surface the badge sits on: the shape is cut out of the circle. So for
+    /// every solid badge (#323 DS8).
     static func inside(_ scheme: ColorScheme, ground: Color) -> Color { scheme == .dark ? ground : .white }
 
     var body: some View {
         let growth = side / NeighborhoodBadgeView.gridSide
-        let shape = NeighborhoodShape(outline: outline.kept, style: .inCircle)
+        let shape = NeighborhoodShape(outline: outline, style: .inCircle)
         ZStack {
             Circle().fill(color)
             shape.fill(inside)
             shape.stroke(
                 inside, style: StrokeStyle(lineWidth: NeighborhoodBadgeView.outlineWidth * growth, lineJoin: .round)
             )
-            NeighborhoodStreetLines(
-                codes: [code], outline: outline.kept, leftOut: outline, isWalked: true, style: .inCircle,
-                size: CGSize(width: side, height: side), lineWidth: Self.walkedWidth * growth, color: color,
-                streets: streets
-            )
+            streets(NeighborhoodBadgeView.finishedWalkedWidth * growth)
         }
         .frame(width: side, height: side)
     }

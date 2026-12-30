@@ -3,7 +3,8 @@ import SwiftUI
 extension YourBlocksSheet {
     /// What Your Blocks pushes.
     nonisolated enum Page: Hashable {
-        /// At `row` (`MilestoneRow.id`), or from the top.
+        /// The trophy case (#323), at the cell of `row` (`MilestoneRow.id`)
+        /// or from the top.
         case milestones(row: String?)
         /// #297 PR 2: every neighborhood with progress, and one's own.
         case neighborhoods
@@ -45,6 +46,7 @@ extension YourBlocksSheet {
                     NavigationLink(AppCopy.Milestones.seeAll.copy.text, value: Page.milestones(row: nil))
                         .accessibilityIdentifier("yourBlocks.milestones.seeAll")
                         .accessibilityFocused($focusedRow, equals: .milestones(row: nil))
+                        .task(id: viewModel.trophyCaseLoad) { await viewModel.loadTrophyCase() }
                 }
             } header: {
                 Text(AppCopy.Milestones.title.copy.text)
@@ -53,7 +55,7 @@ extension YourBlocksSheet {
     }
 
     /// A neighborhood's row opens its own screen (#297 DS9); the others' are
-    /// in the full list, which opens them.
+    /// in the trophy case, which opens them.
     @ViewBuilder
     private func milestoneRow(_ row: MilestoneRow) -> some View {
         if case .place(.neighborhood(_, let code)) = row.ladder {

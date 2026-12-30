@@ -45,8 +45,8 @@ final class MilestonesUITests: XCTestCase {
     }
 
     /// protects=DS9's empty state on both surfaces: nothing earned reads "Nothing yet. One percent of
-    /// Manhattan is 93 blocks." over the nearest three, and the list opens with the same line and every place at
-    /// no tiers; fails_when=the section hides, a row reads as earned, or the list leaves a place out;
+    /// Manhattan is 93 blocks." over the nearest three, and the trophy case opens with the same line and every
+    /// place at no tiers; fails_when=the section hides, a cell reads as earned, or the trophy case leaves a place out;
     /// no_claim=the state after Clear History (`MilestonesRecordViewModelTests`).
     @MainActor
     private func nothingEarned(_ app: XCUIApplication) {
@@ -60,18 +60,18 @@ final class MilestonesUITests: XCTestCase {
         )
         seeAll.tap()
         let listed = MilestonesParts.element(app, "milestones.empty")
-        XCTAssertTrue(listed.waitUntilExists(timeout: 5), "the list has no empty line")
+        XCTAssertTrue(listed.waitUntilExists(timeout: 5), "the trophy case has no empty line")
         XCTAssertEqual(listed.label, line)
         for place in ["all", "1", "3", "4", "2", "5"] {
             let row = MilestonesParts.element(app, "milestones.row.1.\(place)")
-            XCTAssertTrue(scrollSheet(app, to: row), "no row for \(place)")
+            XCTAssertTrue(scrollSheet(app, to: row), "no cell for \(place)")
             XCTAssertTrue(row.label.contains(", 0 of 7 tiers, 0 percent now"), row.label)
         }
-        // The region's last row, then the end of the list, where the firsts would be.
+        // The region's last cell, then the end of the screen, where the firsts would be.
         let last = MilestonesParts.element(app, "milestones.row.1.distance")
-        XCTAssertTrue(scrollSheet(app, to: last), "no row for the blocks walked")
-        app.collectionViews.firstMatch.swipeUp()
-        XCTAssertTrue(last.waitUntilHittable(timeout: 5), "the end of the list does not show its last row")
+        XCTAssertTrue(scrollSheet(app, to: last), "no cell for the blocks walked")
+        app.swipeUp()
+        XCTAssertTrue(last.waitUntilHittable(timeout: 5), "the end of the trophy case does not show its last cell")
         let first = MilestonesParts.element(app, "milestones.row.first.walked")
         XCTAssertTrue(staysFalse(for: 1) { first.exists }, "a first is listed with nothing earned")
         app.buttons["Done"].tap()
@@ -103,7 +103,7 @@ enum MilestonesParts {
     ///
     /// protects=DS4, DS8, DS11: with a ledger, Your Blocks' Milestones section lists the three latest places
     /// newest first, each titled as an event with its tiers, number now, next tier and date (month and year
-    /// alone where no day is known), then what is next; See All pushes the list, one row per place with the
+    /// alone where no day is known), then what is next; See All pushes the trophy case, one cell per place with the
     /// firsts last, and Back returns to the section; fails_when=the section is missing or below the status
     /// line, a row is out of order or repeats a place, or See All or Back leads elsewhere; no_claim=the dots'
     /// drawing and the largest sizes (captures), VoiceOver's focus after Back (`AccessibilityFocusState` does
@@ -139,7 +139,7 @@ enum MilestonesParts {
         XCTAssertTrue(scrollSheet(app, to: firstWalk), "the first walk is not listed")
         XCTAssertEqual(firstWalk.label, "First block walked, September 2, 2026.")
         tapBack(app, from: "Milestones", to: seeAll)
-        XCTAssertFalse(firstWalk.exists, "Back left the list up")
+        XCTAssertFalse(firstWalk.exists, "Back left the trophy case up")
     }
 
     /// `scrollSheet` in steps shorter than the list's part of the screen, slow enough that it hardly coasts: in
@@ -155,12 +155,12 @@ enum MilestonesParts {
         return element.exists && element.isHittable
     }
 
-    /// Starts on the map, in portrait, and ends in the list. Over a ledger whose Manhattan row opens its milestone: that
+    /// Starts on the map, in portrait, and ends in the trophy case. Over a ledger whose Manhattan row opens its milestone: that
     /// row is a button with its label inside, both with the identifier, so only `app.buttons` finds one element. Recording
     /// may be on or off, which changes only the status line below See All, and Brooklyn's row is not read.
     ///
-    /// protects=DS12: at the largest text in landscape, See All, the list's rows and a first are reached by
-    /// scrolling, and each row stays inside the window's width; fails_when=a row runs past an edge, or the
+    /// protects=DS12: at the largest text in landscape, See All and the trophy case's cells are reached by
+    /// scrolling, and each stays inside the window's width; fails_when=a row runs past an edge, or the
     /// list cannot be opened there; no_claim=text cut inside a row's own frame (the kept captures are for
     /// the eye).
     static func largestTextInLandscape(_ app: XCUIApplication) {
@@ -181,6 +181,6 @@ enum MilestonesParts {
         check(seeAll, "see-all")
         seeAll.tap()
         XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "See All opened nothing")
-        check(app.buttons["milestones.row.1.1"], "list")
+        check(app.buttons["milestones.row.1.1"], "trophy-case")
     }
 }

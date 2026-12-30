@@ -10,7 +10,7 @@
 import XCTest
 
 /// Half of Greenwich Village, on `NeighborhoodsUITests`' launch (#328) with its medal the one new milestone. Leaves the
-/// full list open.
+/// trophy case open.
 @MainActor
 enum NeighborhoodMilestoneParts {
     static func halfOfANeighborhood(_ app: XCUIApplication) {
@@ -47,9 +47,10 @@ enum NeighborhoodMilestoneParts {
         XCTAssertTrue(staysFalse(for: 1) { medal.exists }, "the medal stayed")
     }
 
-    /// protects=DS5: its row in Your Blocks has its sentence, two of four tiers and the number now, and the full list
-    /// has no row for it; fails_when=the row is missing or has a borough's tiers, or See All lists it; no_claim=what
-    /// a tap on the row opens (`NeighborhoodsUITests`).
+    /// protects=DS5: its row in Your Blocks has its sentence, two of four tiers and the number now, and the trophy
+    /// case has no cell for it but the Neighborhoods tile (#323 criterion 10), which says what their row does, opens
+    /// that screen and is there on Back; fails_when=the row is missing or has a borough's tiers, See All lists it, or
+    /// the tile leads elsewhere; no_claim=what a tap on the row opens (`NeighborhoodsUITests`).
     private static func itsRowIsInYourBlocksOnly(_ app: XCUIApplication) {
         app.buttons["map.streetsWalked"].tapAtRest()
         let row = app.descendants(matching: .any)["yourBlocks.milestone.1.MN0202"]
@@ -62,16 +63,25 @@ enum NeighborhoodMilestoneParts {
         capture("neighborhood-row")
         let seeAll = app.descendants(matching: .any)["yourBlocks.milestones.seeAll"]
         XCTAssertTrue(scrollSheet(app, to: seeAll), "no See All")
+        let started = app.buttons["yourBlocks.neighborhoods"].label
         seeAll.tap()
-        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the list did not open")
+        XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the trophy case did not open")
         let manhattan = app.descendants(matching: .any)["milestones.row.1.1"]
-        XCTAssertTrue(manhattan.waitUntilExists(timeout: 5), "the list is empty")
+        XCTAssertTrue(manhattan.waitUntilExists(timeout: 5), "the trophy case is empty")
+        let tile = app.buttons["milestones.neighborhoods"]
+        XCTAssertTrue(scrollSheet(app, to: tile), "no Neighborhoods tile")
+        XCTAssertTrue(started.hasSuffix(" of 197 started."), "the row reads \"\(started)\"")
+        XCTAssertEqual(tile.label, started, "the tile does not say what the row says")
+        capture("trophy-case")
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Neighborhoods"].waitUntilExists(timeout: 5), "the tile opened nothing")
+        tapBack(app, from: "Neighborhoods", to: tile)
         let listed = app.descendants(matching: .any)["milestones.row.1.MN0202"]
         for _ in 0 ..< 3 {
-            XCTAssertFalse(listed.exists, "the full list has the neighborhood")
+            XCTAssertFalse(listed.exists, "the trophy case has the neighborhood")
             app.swipeUp()
         }
-        XCTAssertTrue(staysFalse(for: 1) { listed.exists }, "the full list has the neighborhood")
+        XCTAssertTrue(staysFalse(for: 1) { listed.exists }, "the trophy case has the neighborhood")
     }
 
     private static func capture(_ name: String) {

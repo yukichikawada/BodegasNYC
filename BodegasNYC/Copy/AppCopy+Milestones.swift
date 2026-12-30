@@ -7,12 +7,14 @@ nonisolated extension AppCopy {
     /// Nested like `YourBlocks`: one case per string, an exhaustive `copy`,
     /// and `allCases` in `AppCopyVoiceTests`.
     nonisolated enum Milestones: CaseIterable, Hashable, Sendable {
-        /// Your Blocks' section header and the full list's title.
+        /// Your Blocks' section header and the trophy case's title (#323 DS9).
         case title
-        /// Opens the full list.
+        /// Opens the trophy case.
         case seeAll
-        /// The full list's last section.
+        /// The trophy case's last panel.
         case firstsHeader
+        /// Its subheads inside a region's panel (#323 DS10).
+        case placesHeader, distanceHeader, freewaysHeader
         case firstWalked, firstDriven, firstFreeway
         /// A distance row's name under its region's header.
         case blocksWalked, milesWalked
@@ -24,6 +26,9 @@ nonisolated extension AppCopy {
             case .title: CopyString(kind: .label, text: "Milestones")
             case .seeAll: CopyString(kind: .label, text: "See All")
             case .firstsHeader: CopyString(kind: .label, text: "Firsts")
+            case .placesHeader: CopyString(kind: .label, text: "Places")
+            case .distanceHeader: CopyString(kind: .label, text: "Distance")
+            case .freewaysHeader: CopyString(kind: .label, text: "Freeways")
             case .firstWalked: CopyString(kind: .body, text: "First block walked.")
             case .firstDriven: CopyString(kind: .body, text: "First block driven.")
             case .firstFreeway: CopyString(kind: .body, text: "First freeway block driven.")
@@ -82,7 +87,7 @@ nonisolated extension AppCopy {
         }
     }
 
-    /// A row's name in the full list: "Manhattan", "Blocks walked", "the
+    /// A row's name under its region's: "Manhattan", "Blocks walked", "the
     /// 405". With `namesPlace`, for Your Blocks' section, which has no
     /// region headers: "Blocks walked in New York City".
     static func milestoneLadderTitle(_ ladder: MilestoneLadder, in region: Region, namesPlace: Bool) -> String {
@@ -126,16 +131,21 @@ nonisolated extension AppCopy {
     static func milestoneDistance(
         _ measures: MilestoneMeasures, style: DistanceStyle, next: MilestoneGoal?
     ) -> MilestoneLine {
-        let now = switch style {
-        case .blocks: measures.walkedBlocks == 1 ? "1 block" : "\(groupedCount(measures.walkedBlocks)) blocks"
-        case .miles: milesWalked(measures.walkedMillimeters)
-        }
-        var parts = [part("\(now) now")]
+        var parts = [part("\(distanceWalked(measures, style: style).text) now")]
         switch next {
         case .blocks(let tier), .miles(let tier): parts.append(part("\(groupedCount(tier)) next"))
         default: break
         }
         return MilestoneLine(parts: parts)
+    }
+
+    /// Under a distance badge (#323 DS6): "733 blocks", "112 miles".
+    static func distanceWalked(_ measures: MilestoneMeasures, style: DistanceStyle) -> CopyString {
+        let text = switch style {
+        case .blocks: measures.walkedBlocks == 1 ? "1 block" : "\(groupedCount(measures.walkedBlocks)) blocks"
+        case .miles: milesWalked(measures.walkedMillimeters)
+        }
+        return CopyString(kind: .value, text: text)
     }
 
     /// "48% of main lanes · 95% each way next"; "95% next" for a freeway with
@@ -178,6 +188,11 @@ nonisolated extension AppCopy {
     /// The loading row's: "Milestones, counting.".
     static var milestonesCountingLabel: CopyString {
         CopyString(kind: .body, text: "\(Milestones.title.copy.text), \(countingSpoken).")
+    }
+
+    /// A row's name under its badge (#323): "The 405", "First block walked".
+    static func trophyName(_ title: String) -> String {
+        capitalized(title.hasSuffix(".") ? String(title.dropLast()) : title)
     }
 
     // MARK: Pieces

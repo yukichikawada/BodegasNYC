@@ -14,7 +14,7 @@ nonisolated extension AppCopy {
         /// A neighborhood's (#297 DS7): never "all", since finished is 95
         /// percent.
         case ofItsBlocks, finished
-        /// What a row of the list does, and the map's medal for a big
+        /// What a cell of the trophy case does, and the map's medal for a big
         /// milestone (VoiceOver).
         case rowHint
         /// What the map's medal does for the others (#307).
@@ -104,7 +104,7 @@ nonisolated extension AppCopy {
         count < 100 ? capitalized(spelledOut(count)) : groupedCount(count)
     }
 
-    private static func capitalized(_ text: String) -> String {
+    static func capitalized(_ text: String) -> String {
         text.prefix(1).uppercased() + text.dropFirst()
     }
 }
