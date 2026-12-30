@@ -9,8 +9,19 @@ struct TrophyCaseContent: Equatable {
         case listed
         /// Nothing earned: this line over the panels.
         case empty(line: String)
-        /// No count to show: Your Blocks' line for it.
+        /// No count to show: Your Blocks' line for it. Always a phase that
+        /// has one, or the screen would be blank.
         case failed(YourBlocksContent.Phase)
+
+        /// The active region's own reason; when its count did not fail, the
+        /// one that did is another region's: outside every region with
+        /// nothing walked in the active one, that is all there was to list.
+        static func failure(_ active: YourBlocksContent.Phase) -> State {
+            switch active {
+            case .unavailable, .countFailed: .failed(active)
+            case .counting, .zero, .counted: .failed(.countFailed)
+            }
+        }
     }
 
     /// What a cell's badge draws; the tiers under it are the cell's.
@@ -132,7 +143,7 @@ struct TrophyCaseContent: Equatable {
         phase: YourBlocksContent.Phase, lastActive: Region, catalog: RegionCatalog = .shipped
     ) {
         state = switch milestones.state {
-        case .hidden: .failed(phase)
+        case .hidden: .failure(phase)
         case .empty(let line): .empty(line: line)
         case .loading, .earned: .listed
         }

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A big milestone, full screen (#280 PR 3, design DS2, DS3): the app's
 /// second authored moment. It opens only from a tap, on the map's medal or on
-/// a row of the milestones list.
+/// a cell of the trophy case.
 ///
 /// The first time it celebrates: a place's blocks light up outward from the
 /// first one walked and a counter runs up to its share (DS3), then the medal

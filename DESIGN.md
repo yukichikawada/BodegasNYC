@@ -973,6 +973,11 @@ badge and filled from the bottom, gold at 30%, by the share its caption shows (m
 anywhere. Earned (DS7), the marker is solid with the number cut out.
 *Distance* (DS4): a struck medal: a solid circle in the walked colour with the newest tier earned and "BLOCKS" or "MILES" cut
 out inside a hairline ring. None earned: the same face as an outline, with the next tier's number.
+*Neighborhoods tile* (DS10): New York City's last place, and no badge of its own: Manhattan's and Brooklyn's outlines side by
+side and overlapping a little, 40 hundredths each, in `textMuted` with their walked streets in the walked colour, both at
+0.65 hundredths, centred on a rounded rectangle of `tertiarySystemGroupedBackground` with corners of 10 hundredths. No dots;
+their space is kept so its name stands on the row's line. Under it "Neighborhoods" and the caption of its row in Your
+Blocks, "9 of 197 started".
 *Firsts* (DS5): a ring of 2.25 hundredths and a glyph in the walked colour, lighter than a tier on purpose: a pin (first block
 in a place), footprints (walked), a car (driven), a road (freeway).
 Under way and earned differ by shape, never by tint alone. Every solid badge is cut out in white in light mode and, in

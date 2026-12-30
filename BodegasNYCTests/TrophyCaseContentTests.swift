@@ -340,4 +340,24 @@ struct TrophyCaseContentTests {
         #expect(bad.shown(over: good) == good && bad.shown(over: nil) == bad)
         #expect(good.shown(over: bad) == good)
     }
+
+    /// protects=a failed trophy case always says why: outside every region with nothing walked in the active one, a
+    /// milestone's own region that fails leaves nothing to list and no failure in the active region's phase;
+    /// fails_when=that screen is blank; no_claim=which region's failure it is.
+    @Test(arguments: [true, false])
+    func aFailureElsewhereHasItsLine(hasCounted: Bool) throws {
+        let outside = YourBlocksContent(
+            countState: hasCounted ? .ready : .counting, hasCounted: hasCounted, region: .newYorkCity,
+            progress: hasCounted ? Region.newYorkCity.countedAreas.map { .init(area: $0, walked: 0, total: 100) } : [],
+            isRecording: true, motion: .authorized, isOutside: true
+        )
+        #expect(outside.phase == (hasCounted ? .zero : .counting) && outside.regions.isEmpty)
+        let trophies = Self.make(Self.snapshot([:], [try Self.earned("coverage.2.1.5")]), outside, failed: [2]).trophies
+        #expect(trophies.panels.isEmpty)
+        guard case .failed(let phase) = trophies.state else {
+            Issue.record("\(trophies.state)")
+            return
+        }
+        #expect(YourBlocksSheet.failureLine(phase) == .countFailed)
+    }
 }

@@ -198,7 +198,7 @@ final class MilestoneMomentUITests: XCTestCase {
     }
 
     /// protects=DS6 for a small milestone: a tap opens the trophy case with its cell on screen and no celebration, and
-    /// the medal is gone after; fails_when=it celebrates, or opens elsewhere; no_claim=the medal's look and size
+    /// the medal is gone after; fails_when=it celebrates, or opens at the top; no_claim=the medal's look and size
     /// (`MilestoneMapMedalTests`, recordings), and that it stays gone after a relaunch.
     /// The way out of the trophy case is Back, to the Start Recording part (#311), whose button closes the sheet. Done from the
     /// trophy case is `severalOpenTheList`'s. Ends in Your Blocks, recording.
@@ -206,11 +206,13 @@ final class MilestoneMomentUITests: XCTestCase {
     private func smallMilestoneOpensTheListAndStartsRecording(_ app: XCUIApplication) {
         let medal = medal(app)
         XCTAssertTrue(medal.waitUntilExists(timeout: 60), "no medal")
-        XCTAssertTrue(medal.label.hasPrefix("Five percent of Manhattan."), "it reads \"\(medal.label)\"")
+        XCTAssertTrue(medal.label.hasPrefix("500 blocks in New York City."), "it reads \"\(medal.label)\"")
         medal.tapAtRest()
         XCTAssertTrue(app.navigationBars["Milestones"].waitUntilExists(timeout: 5), "the trophy case did not open")
+        // Under every place, so below the sheet's edge unless the trophy case opened at it.
         XCTAssertTrue(
-            app.descendants(matching: .any)["milestones.row.1.1"].waitUntilHittable(timeout: 5), "its cell is off screen"
+            app.descendants(matching: .any)["milestones.row.1.distance"].waitUntilHittable(timeout: 5),
+            "it did not open at its cell"
         )
         XCTAssertTrue(staysFalse(for: 1) { app.staticTexts["milestone.title"].exists }, "a small milestone celebrated")
         tapBack(app, from: "Milestones", to: app.navigationBars["Your Blocks"])
