@@ -41,13 +41,15 @@ there. The app keeps only that answer, such as walking or driving, with each
 saved point. Motion data stays on your device.
 
 **Milestones.** The app keeps a record of milestones in the streets you
-have walked and driven, such as your first block or a share of a borough. It
-is worked out on your phone from your Streets Walked history and stays
-there; Clear History removes it. If you turn on milestone notifications,
-they are made by the app on your phone; none are sent from our server. You
-can share a picture of a milestone. It shows the medal, its name, a count
-and a date, with no map or route, and goes only to whoever you pick in the
-share sheet.
+have walked and driven, such as your first block or a share of a borough or
+a neighborhood. It is worked out on your phone from your Streets Walked
+history and stays there; Clear History removes it. If you turn on milestone
+notifications, they are made by the app on your phone; none are sent from
+our server. You can share a picture of a milestone. It shows the medal, its
+name, a count and a date, with no map or route, and goes only to whoever you
+pick in the share sheet. For a neighborhood, the picture shows the
+neighborhood's outline in place of the medal, with none of the streets you
+walked.
 
 **Your account.** Signing in uses Sign in with Apple. We receive a user
 identifier and the email address Apple provides, which may be Apple's private
