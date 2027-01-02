@@ -248,6 +248,35 @@ What else changes for 1.5.0:
   Retaking it is the owner's call. The Header and Search Results images show
   the map without a bottom message, so the missing x does not date them.
 
+**What's New for 1.6.0** (#297 and #323; pasted when its build is attached,
+`docs/RELEASE.md` step 8):
+
+> Neighborhoods. Each of New York City's 197 residential neighborhoods now has milestones of its own: a quarter, half and three quarters of its blocks, then finished, at 95%. The new Neighborhoods screen, in Your Blocks, has a map of each borough you've walked in and a badge for each neighborhood you've started: its shape, with the streets you've walked drawn inside. Tap one to see how many blocks are left to the next.
+>
+> Milestones as badges. See All, in Your Blocks, now shows your milestones as badges instead of a list. A city, county or borough is its outline with your streets in it. A freeway is a marker that fills as you drive it. Distances are medals. Tap one of these to see each step, when you reached it, and what's left to the next.
+>
+> Walks and drives from before this update count: what you'd already reached is there when you open it.
+
+What else changes for 1.6.0:
+
+- **Description, promotional text, keywords:** unchanged. The Milestones
+  sentence and the Your Blocks sentence in the description are still true.
+- **App Privacy:** unchanged. Neighborhoods and the badges are worked out and
+  drawn on the phone from the walk history, with outlines bundled in the app
+  (`nyc-neighborhoods.bin` and `place-outlines.bin`, about 210 KB together).
+  Telemetry says that a neighborhood milestone was earned and whether it was
+  big or small, never which. `PrivacyInfo.xcprivacy`, `Info.plist`, the
+  entitlements, the Swift packages and `supabase/` are unchanged since
+  `v1.5.0-11`.
+- **Privacy policy:** one addition, on the branch
+  `release-1-6-0-privacy-policy`, merged on release day
+  (`docs/RELEASE.md`, After approval): the shared picture of a neighborhood's
+  milestone shows the neighborhood's outline where the others show the medal.
+- **App Review notes:** the Notifications paragraph says where Notify Me is
+  (the full-screen medal), now that milestones also have screens without it.
+- **Screenshots:** none need retaking. No frame shows the Milestones section
+  or the screens behind it.
+
 **Description** (4000 max; this one is about 1,990):
 
 > New York runs on bodegas, and the big map apps treat them as an afterthought: a pin, a wrong closing time, a photo of the awning. My Bodegas is a map of the city's corner stores built by the people who actually use them.
@@ -300,7 +329,7 @@ bodega,deli,new york,manhattan,brooklyn,queens,bronx,cat,hot food,beer,lotto,atm
 >
 > Location: finding nearby bodegas uses When-In-Use location only. "Streets Walked" is an optional feature, off by default, started from its own button in the app (the walking figure in the map's bottom-trailing corner; Start and Stop Recording are also under Settings, the gear in the map's top bar). It records the streets the user walks, and in Los Angeles County and the San Francisco Bay Area the streets and freeways they drive, so they can see them highlighted on their own map, and it is the only thing that asks for Always location and uses the background `location` mode. The walk history stays on the device and is never uploaded. Export History (under Settings, the gear) hands the whole history, as a file, to the system share sheet, and Import History, beside it, reads such a file back; neither sends anything to our servers. A user can share a picture of a walk through the system share sheet; nothing is sent to our servers. The share also carries a link that holds the same walk and opens it in the app on another iPhone; the link is not stored anywhere on our side. The monthly Recap video is made on the device and handed to the system share sheet the same way; the add-only Photos key is there only so the share sheet can offer Save Video and Save Image, and the app never reads the photo library. To try it: on the map, tap the walking-figure button in the bottom corner → Start Recording, grant Always, walk, or on a simulator play a GPX route that moves along streets in New York City, Los Angeles County or the San Francisco Bay Area (a single fixed location never fills in a block; the built-in City Run and Freeway Drive are in Cupertino, which is inside the Bay Area, so only their legs at walking pace count, as walks), then reopen the app. Motion & Fitness is used only to tell walking from driving and cycling; a drive counts only when it says driving, so a simulator, which has no motion data, shows walks only.
 >
-> Notifications: optional and local only. Milestones are a record, in Your Blocks, of what the user has walked and driven, and the app can notify the user when one is reached while it records in the background. The system prompt appears only after the user taps Notify Me on a milestone's screen (or, if they passed that row by, Milestone Notifications under Settings, the gear); the app never asks by itself. Nothing is sent from a server: there is no push and no remote-notification entitlement.
+> Notifications: optional and local only. Milestones are a record, in Your Blocks, of what the user has walked and driven, and the app can notify the user when one is reached while it records in the background. The system prompt appears only after the user taps Notify Me under a milestone's full-screen medal (or, if they passed that row by, Milestone Notifications under Settings, the gear); the app never asks by itself. Nothing is sent from a server: there is no push and no remote-notification entitlement.
 >
 > User-generated content: every bodega, review and photo has a "Flag an Issue" action. Three flags hide the item automatically, and the owner reviews flags. The privacy policy (linked in the app's Settings menu, the gear, and in the listing) carries the contact email. Account deletion is in the app: Settings (the gear) → Your Account → Delete Account. It removes the account, its data and the Sign in with Apple grant.
 >
