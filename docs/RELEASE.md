@@ -311,7 +311,12 @@ promise):
   when submitting.
 - Note anything the reviewer asked for in this file so the next release
   does not re-learn it.
-- **1.5.0 only: publish the privacy policy's Milestones paragraph (#280).**
+- **1.6.0 only: publish the privacy policy's neighborhood wording (#297).**
+  It waits on the branch `release-1-6-0-privacy-policy`. On the day 1.6.0
+  goes live, open a PR from it (rebase on `main` first if `docs/PRIVACY.md`
+  changed since), set "Last updated" to that day, merge, and check the live
+  page's Milestones paragraph says a neighborhood's picture shows its outline.
+- **1.5.0 only (done 2026-12-27, PR #329): publish the privacy policy's Milestones paragraph (#280).**
   It waits on the branch `release-1-5-0-privacy-policy`. On the day 1.5.0
   goes live, open a PR from it (rebase on `main` first if `docs/PRIVACY.md`
   changed since), set "Last updated" to that day, merge, and check the live
